@@ -268,17 +268,34 @@ def upsert_clean_reading(
     turb_rel: float,
     turb_ntu_est: float | None,
     quality_flag: int,
+    ec_us_cm: float | None,
+    salinity_ppt: float | None,
+    do_sat_mg_l: float | None,
 ) -> None:
-    """Insert or recompute one readings_clean row. Chemistry columns (F06) are left untouched.
+    """Insert or recompute one readings_clean row (calibrated values, QC flag, F06 chemistry).
 
     The caller commits.
     """
     conn.execute(
-        "INSERT INTO readings_clean "
-        "(device_id, ts, ph, tds_ppm, temp_c, turb_rel, turb_ntu_est, quality_flag) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+        "INSERT INTO readings_clean (device_id, ts, ph, tds_ppm, temp_c, turb_rel, turb_ntu_est, "
+        "quality_flag, ec_us_cm, salinity_ppt, do_sat_mg_l) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT (device_id, ts) DO UPDATE SET ph = excluded.ph, "
         "tds_ppm = excluded.tds_ppm, temp_c = excluded.temp_c, turb_rel = excluded.turb_rel, "
-        "turb_ntu_est = excluded.turb_ntu_est, quality_flag = excluded.quality_flag",
-        (device_id, ts, ph, tds_ppm, temp_c, turb_rel, turb_ntu_est, quality_flag),
+        "turb_ntu_est = excluded.turb_ntu_est, quality_flag = excluded.quality_flag, "
+        "ec_us_cm = excluded.ec_us_cm, salinity_ppt = excluded.salinity_ppt, "
+        "do_sat_mg_l = excluded.do_sat_mg_l",
+        (
+            device_id,
+            ts,
+            ph,
+            tds_ppm,
+            temp_c,
+            turb_rel,
+            turb_ntu_est,
+            quality_flag,
+            ec_us_cm,
+            salinity_ppt,
+            do_sat_mg_l,
+        ),
     )

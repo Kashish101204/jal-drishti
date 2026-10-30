@@ -1,7 +1,7 @@
-"""Processing pipeline: readings_raw -> calibration (F04) -> QC (F05) -> readings_clean (§2).
+"""Processing pipeline: raw -> calibration (F04) -> QC (F05) -> chemistry (F06) -> readings_clean.
 
-The ingestion worker calls `process(device_id, from_ts)` after storing new raw rows. Later stages
-(chemistry F06, compliance F07, WQI F08) will be added here.
+The ingestion worker calls `process(device_id, from_ts)` after storing new raw rows (blueprint §2).
+Later stages (compliance F07, WQI F08) will be added here.
 
 Which rows are recomputed? The Hampel check uses a CENTRED window, so new rows also change the
 spike flags of up to window//2 rows just before them. Flatline and rate-of-change look backwards.
@@ -26,13 +26,15 @@ import sqlite3
 from backend import store
 from backend.calibration.apply import calibrate_reading
 from backend.calibration.history import calibration_set_for
+from backend.chemistry.derived import derive_chemistry
+from backend.chemistry.settings import chemistry_settings
 from backend.qc.run import run_qc
 from backend.qc.thresholds import Thresholds, load_thresholds
 
 log = logging.getLogger("jal_drishti.pipeline")
 
 
-class QcPipeline:
+class ProcessingPipeline:
     """Implements the ingestion worker's Pipeline interface (backend/ingest/worker.py)."""
 
     def __init__(self, conn: sqlite3.Connection, thresholds: Thresholds) -> None:
@@ -55,8 +57,10 @@ class QcPipeline:
         ]
         flags = run_qc(calibrated, self.th)
 
+        k = chemistry_settings().ec_tds_factor
         write_from = max(0, len(before) - half)
         for reading, flag in zip(calibrated[write_from:], flags[write_from:], strict=True):
+            chem = derive_chemistry(reading.tds_ppm, reading.temp_c, flag, k)  # §5.3, after QC
             store.upsert_clean_reading(
                 self.conn,
                 device_id=reading.device_id,
@@ -67,6 +71,9 @@ class QcPipeline:
                 turb_rel=reading.turb_rel,
                 turb_ntu_est=reading.turb_ntu_est,
                 quality_flag=flag,
+                ec_us_cm=chem.ec_us_cm,
+                salinity_ppt=chem.salinity_ppt,
+                do_sat_mg_l=chem.do_sat_mg_l,
             )
         self.conn.commit()
         written = len(rows) - write_from
@@ -92,7 +99,7 @@ def main(argv: list[str] | None = None) -> None:
         load_dotenv()
         db_path = store.sqlite_path_from_url(os.environ["DATABASE_URL"])
     conn = store.connect(db_path)
-    written = QcPipeline(conn, load_thresholds()).process(args.device, args.from_ts)
+    written = ProcessingPipeline(conn, load_thresholds()).process(args.device, args.from_ts)
     print(f"{args.device}: {written} clean rows written")
 
 

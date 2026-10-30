@@ -1,0 +1,13 @@
+# Chemistry settings that are a modelling choice (F06). Loaded by backend/chemistry/settings.py.
+# Fixed formula constants (Benson-Krause coefficients etc.) stay in code next to their formula,
+# each with its source.
+
+version: "chem-2026-10-30"
+
+# P-11 (decisions.md D-041): ONE factor links EC and TDS everywhere.
+#   TDS (ppm) = k x EC (uS/cm)    and    EC = TDS / k
+# Used by the §3.3 TDS polynomial (backend/calibration/tds.py), the §5.3 EC derivation
+# (backend/chemistry/derived.py) and the F01 firmware.
+# 0.5 is the NaCl scale: it matches the §3.3 "x 0.5" and the 342 ppm NaCl standard of §5.1.
+# Natural waters often sit between 0.55 and 0.75, which is why EC is labelled "derived".
+ec_tds_factor: 0.5

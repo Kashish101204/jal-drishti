@@ -18,7 +18,7 @@ EN / HI / PA PDF reports (blueprint §1, §2).
 detect, predict, explain and communicate. The structured result (Pydantic-validated JSON) is the
 single source of truth for every output.
 
-**Current state (after S-06):** what exists so far:
+**Current state (after S-07):** what exists so far:
 - **F00 project setup:** tooling, CI and the setup checker.
 - **F03 structured result schema** (version 1.1.0).
 - **F02 cloud data layer:** Firebase security rules, an ingestion worker that copies device
@@ -27,8 +27,10 @@ single source of truth for every output.
 - **F04 calibration service:** maths and tools. No real calibration has been done yet.
 - **F05 quality control:** a pipeline that turns raw readings into calibrated, quality-flagged rows
   in `readings_clean`.
+- **F06 derived chemistry:** EC, coarse salinity and theoretical DO saturation, computed in the same
+  pipeline.
 
-Not built yet: the firmware (F01), chemistry, compliance, WQI, analytics and every output channel.
+Not built yet: the firmware (F01), compliance, WQI, analytics and every output channel.
 
 ---
 
@@ -40,7 +42,7 @@ Target pipeline (blueprint §2). Boxes marked `(not built)` do not exist yet.
 flowchart LR
   FW["ESP32 unified firmware (not built, F01)"] --> SD["SD card CSV buffer"]
   FW --> FB["Firebase RTDB /readings + security rules (F02, built)"]
-  FB --> ING["ingest worker -> SQLite readings_raw (F02, built)"] --> CAL["calibrate (F04, built)"] --> QC["QC -> readings_clean (F05, built)"] --> CHEM["chemistry (F06)"]
+  FB --> ING["ingest worker -> SQLite readings_raw (F02, built)"] --> CAL["calibrate (F04, built)"] --> QC["QC -> readings_clean (F05, built)"] --> CHEM["chemistry: EC, salinity, DO saturation (F06, built)"]
   CHEM --> COMP["IS 10500 compliance (F07)"] --> WQI["WQI (F08)"] --> AN["analytics / ML (F11-F15)"]
   AN --> SR[["STRUCTURED RESULT (F03, built: schema 1.0.0)"]]
   SR --> GEN["GenAI (F16-F21)"]
@@ -85,7 +87,9 @@ jal-drishti/
     qc/flags.py                   which bits belong to which sensor; ML / alert helpers (F05)
     qc/series.py                  gaps, short-gap interpolation, spike replacement, on demand (F05)
     qc/health.py                  daily per-sensor flagged fraction (F05)
-    chemistry/ compliance/ wqi/      empty packages
+    chemistry/settings.py         loads config/chemistry.yaml: the one EC<->TDS factor (F06)
+    chemistry/derived.py          EC, salinity, Benson-Krause DO saturation + basis/limitation (F06)
+    compliance/ wqi/      empty packages
     ml/{anomaly,classify,attribution,forecast}/ ml/models/    empty
     genai/ genai/rag/  alerts/ alerts/channels/  reports/{templates,fonts}/  api/
   bot/  dashboard/                empty packages
@@ -96,6 +100,7 @@ jal-drishti/
   config/README.md                config files added by later features
   config/database.rules.json      Firebase Realtime Database security rules (F02)
   config/thresholds.yaml          QC thresholds, each with its source (F05)
+  config/chemistry.yaml           the single EC<->TDS factor k = 0.5 (F06, P-11)
   data/raw/legacy/  data/cleaned/  data/labelled/  data/public/  data/synthetic/
   docs/blueprint/README.md        blueprint PDF must be placed here
   docs/schema/                    JSON Schema, synthetic example, README (F03)
@@ -104,7 +109,7 @@ jal-drishti/
   tests/test_store.py  tests/test_ingest_records.py  tests/test_ingest_worker.py
   tests/test_database_rules.py  tests/test_ingest_emulator.py  tests/test_set_device_claim.py
   tests/test_calibration_{ph,tds,turbidity,metrics,history,apply}.py  tests/test_calibrate_script.py
-  tests/test_qc_{checks,run,series,health}.py  tests/test_pipeline.py
+  tests/test_qc_{checks,run,series,health}.py  tests/test_pipeline.py  tests/test_chemistry.py
 ```
 
 ---
@@ -119,7 +124,7 @@ jal-drishti/
 | F03 | Structured result schema | Must | IMPLEMENTED (schema 1.0.0) |
 | F04 | Calibration service | Must | PROTOTYPE (maths + tools tested; real calibration = HT-11..HT-15, blocked on F01) |
 | F05 | Quality-control pipeline | Must | IMPLEMENTED (thresholds partly PROVISIONAL: tune on real data) |
-| F06 | Derived chemistry | Must | PLANNED |
+| F06 | Derived chemistry | Must | PROTOTYPE (built + tested; DO table values to verify, HT-17) |
 | F07 | IS 10500 compliance engine | Must | PLANNED |
 | F08 | Water Quality Index | Must | PLANNED |
 | F09 | Dashboard | Must / Should | PLANNED |
@@ -359,7 +364,7 @@ jal-drishti/
     It assumes the isopotential point is pH 7 and is applied once, here. F06 will not add a second pH (D-027).
   - **TDS (§3.3):** v = mV/1000; comp = 1 + 0.02 (T - 25); vc = v/comp; ppm = (133.42 vc^3 - 255.86 vc^2
     + 857.39 vc) x 0.5. Then corrected = k x ppm + offset (§5.1), with k = 1 and offset = 0 until fitted.
-    The 0.5 factor is part of CLAUDE.md §9 item 3, decided in F06.
+    The 0.5 factor is the single EC<->TDS factor from `config/chemistry.yaml` (P-11, D-041).
   - **Turbidity (§5.1):** NTU = a x V + b, with f(V) = V (D-028). Valid range = span of the reference
     samples. Values outside it are kept and marked `turb_ntu_in_range = False`, never clipped. No curve
     means no NTU value ("relative turbidity").
@@ -417,8 +422,8 @@ jal-drishti/
   starting values to tune on real data (D-038).
 - **Inputs:** `readings_raw` rows (F02), calibrated with F04; `config/thresholds.yaml`.
 - **Outputs:**
-  - `readings_clean` rows: ph, tds_ppm, temp_c, turb_rel, turb_ntu_est, quality_flag. The chemistry
-    columns stay empty until F06.
+  - `readings_clean` rows: ph, tds_ppm, temp_c, turb_rel, turb_ntu_est, quality_flag (plus the F06
+    chemistry columns, computed after QC).
   - On demand: gap list, gap-filled and spike-replaced series for ML or charts (marked, never stored;
     P-10), and the daily flagged fraction per sensor.
 - **Key files:** `backend/pipeline.py`, `backend/qc/{thresholds,checks,run,flags,series,health}.py`,
@@ -474,6 +479,59 @@ jal-drishti/
   - Gaps are only filled for short gaps, only for ML or charts, and the filled points are marked;
     the stored data contains only real measurements.
   - Thresholds live in one YAML file with their source, so tuning needs no code change.
+
+### 5.5 Derived chemistry (F06)
+
+- **Purpose and status:** calculates the quantities the blueprint allows from TDS and temperature.
+  Each carries the formula it came from and what it cannot tell you. PROTOTYPE: built and tested; the
+  DO-saturation reference values in the test must be checked against the printed table (HT-17).
+- **Inputs:** a quality-checked reading (tds_ppm, temp_c, quality_flag) and k from
+  `config/chemistry.yaml`.
+- **Outputs:**
+  - `readings_clean.ec_us_cm`, `salinity_ppt`, `do_sat_mg_l`, written by the pipeline after QC;
+  - `derived_values()`: the structured-result entries (name, value, unit, basis, limitation) for F07/F16.
+- **Key files:** `backend/chemistry/derived.py`, `backend/chemistry/settings.py`, `config/chemistry.yaml`.
+- **Formulas and constants (§5.3):**
+
+  | Quantity | Formula | Limitation shown with it |
+  |---|---|---|
+  | EC (uS/cm) | TDS / k, k = 0.5 (one factor shared with the §3.3 TDS polynomial, P-11) | derived, not measured; k depends on the ion mix (natural waters often 0.55-0.75); inherits TDS uncertainty |
+  | Salinity (ppt) | TDS / 1000 | rough estimate, not a practical-salinity value |
+  | DO saturation (mg/L) | Benson-Krause freshwater, 1 atm: ln DO = -139.34411 + 1.575701e5/T - 6.642308e7/T^2 + 1.243800e10/T^3 - 8.621949e11/T^4, T in K | theoretical maximum, NOT measured DO; altitude and dissolved salts lower it slightly |
+
+  - When uncorrected TDS is flagged, the EC and salinity text adds "indicative only".
+  - Temperature-compensated pH is not derived here; it is done once, in calibration (P-5).
+- **When a value is left out (D-043):**
+  - no EC or salinity when TDS is out of range (bit 2);
+  - no DO saturation when the temperature sensor failed or is out of range (bits 8 / 64).
+
+  Missing values are omitted, never filled.
+- **Variant used (the blueprint asks us to document it):** the §5.3 form, as in APHA Standard Methods
+  4500-O, freshwater at 1 atm, with no salinity or pressure correction. It gives 7.691 mg/L at 29 C,
+  matching the blueprint's "about 7.69". The screenshot's 7.65 used another variant or pressure.
+- **Tests (25):** `test_chemistry.py`:
+  - the single factor (k = 0.5) is also used by the TDS polynomial; an invalid k is rejected;
+  - EC 920 ppm → 1840 uS/cm; salinity 0.92 ppt;
+  - DO saturation at 9 temperatures (0-40 C) within 0.002 mg/L of the APHA table; 7.69 at 29 C;
+    falls as water warms;
+  - inputs: no DO from a failed or out-of-range temperature; no EC from out-of-range TDS; uncorrected
+    TDS still gives values;
+  - text: basis and limitation on every value; "NOT a measurement" on DO; the uncorrected warning
+    carried through; missing values omitted; no second pH.
+
+  `test_pipeline.py` checks that the chemistry columns are written.
+- **Known limitations:**
+  - The DO reference values are recalled and await HT-17.
+  - No pressure correction (Patiala is about 250 m above sea level, a few percent lower).
+  - EC is only as good as TDS, which is uncorrected until HT-12.
+  - The project report's 0.65 wording must change to 0.5 (P-11).
+- **Viva notes:**
+  - We measure only pH, TDS, turbidity and temperature. Everything here is calculated from TDS and
+    temperature, and labelled so.
+  - DO saturation is the most oxygen water at that temperature could hold. It says nothing about the
+    oxygen actually in the water.
+  - One EC/TDS factor is used everywhere, so the EC we report is consistent with how TDS was calculated.
+  - A value is skipped, not guessed, when its input sensor is faulty.
 
 ---
 
@@ -618,6 +676,7 @@ HT-11..HT-15. Subcommands: `window-stats` (mean/SD of a raw column over a time w
 
 **Recompute clean data (after saving a calibration):** `python -m backend.pipeline --device jd-node-01
 --from 0`. **QC thresholds:** edit `config/thresholds.yaml` (validated on start-up), then recompute.
+**EC/TDS factor:** `config/chemistry.yaml` (P-11); change only with a new decision, then recompute.
 
 **Bot, dashboard:** not built yet.
 
@@ -701,6 +760,14 @@ Open:
 - **HT-14 Repeatability and drift.** On three different days, measure buffer 6.86 for 5 minutes and
   run `window-stats` (SD = repeatability) and `validate`. Report the outputs; the drift per day is then
   computed and recorded.
+- **HT-17 Verify the DO-saturation table (F06; about 10 minutes; no hardware).** In APHA Standard Methods,
+  section 4500-O, find the table of oxygen solubility in fresh water at 1 atm (library or mentor).
+  Compare these values (mg/L) used in `tests/test_chemistry.py`: 0 C 14.621, 5 C 12.770, 10 C 11.288,
+  15 C 10.084, 20 C 9.092, 25 C 8.263, 30 C 7.559, 35 C 6.950, 40 C 6.412. Also compare the five
+  Benson-Krause coefficients in blueprint §5.3 with the source (§13.2 asks for this). Report
+  "all match" or the differences, and the edition you used.
+- **Report wording (P-11):** wherever the project report says EC = TDS / 0.65, change it to the single
+  factor 0.5 and add the one-line reason (it matches the TDS formula and the NaCl standard).
 - **HT-16 Tune QC thresholds (F05, after F01 has logged at least a few days).** Nothing to do now.
   Once real logs exist, Claude Code will report the flag rates per check, and the team decides which
   PROVISIONAL values in `config/thresholds.yaml` to change.
@@ -730,3 +797,4 @@ Open:
 | 2026-10-30 | S-04 | F02: security rules + emulator tests, ingestion worker, SQLite store (all tables + readings_raw); P-2..P-4 approved; PROTOTYPE until live deploy |
 | 2026-10-30 | S-05 | F04: calibration maths (pH + Nernst, TDS, turbidity), metrics, history, apply, calibrate CLI; P-5, P-6 approved; PROTOTYPE until real calibration |
 | 2026-10-30 | S-06 | F05: QC checks, per-sensor flag bits (schema 1.1.0), thresholds.yaml, pipeline raw -> calibrate -> QC -> readings_clean; P-7..P-10 approved |
+| 2026-10-30 | S-07 | F06: EC, salinity, Benson-Krause DO saturation with basis/limitation, in the pipeline; single EC<->TDS factor 0.5 (P-11); PROTOTYPE until HT-17 |

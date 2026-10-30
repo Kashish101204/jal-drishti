@@ -13,7 +13,7 @@ About the example:
 - pH 6.40 is EXCEEDED and TDS 920 is PERMISSIBLE_ONLY, so the overall verdict is EXCEEDED.
 - Turbidity 6.5 is still on the relative scale, so its status is CANNOT_ASSESS.
 - `wqi` is `null` because the WQI formula is decided in F08 (CLAUDE.md §9 item 4).
-- The EC factor (k = 0.65) is decided in F06 (item 3).
+- EC uses the single factor k = 0.5 decided in F06 (P-11): 920 / 0.5 = 1840 uS/cm.
 - The not-assessed list is copied from the blueprint §6.1 table and will be checked in F07 (item 5).
 - The window stats, the event and the forecast are invented, to show the shape of those fields.
 

@@ -27,10 +27,10 @@
   "derived": [
     {
       "name": "ec_us_cm",
-      "value": 1415.38,
+      "value": 1840.0,
       "unit": "uS/cm",
-      "basis": "EC = TDS / k with k = 0.65 (blueprint §5.3; factor to be confirmed in F06)",
-      "limitation": "Derived, not measured: k depends on the ionic mix and EC inherits the TDS uncertainty."
+      "basis": "EC = TDS / k with k = 0.5 (blueprint §5.3; one shared factor, P-11)",
+      "limitation": "Derived, not measured: k depends on the mix of dissolved ions (natural waters are often 0.55-0.75), and EC inherits every uncertainty of the TDS reading."
     },
     {
       "name": "salinity_ppt",

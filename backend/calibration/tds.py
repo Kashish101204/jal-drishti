@@ -5,7 +5,7 @@ Step 1, the §3.3 polynomial for analog TDS modules, recomputed here from the ra
     v    = tds_mv / 1000                       (volts)
     comp = 1 + 0.02 x (T - 25)                 (temperature compensation)
     vc   = v / comp
-    tds  = (133.42 vc^3 - 255.86 vc^2 + 857.39 vc) x 0.5      (ppm)
+    tds  = (133.42 vc^3 - 255.86 vc^2 + 857.39 vc) x k        (ppm, k = 0.5, P-11)
 
 Step 2, a linear correction fitted to reference solutions (§5.1):
 
@@ -22,11 +22,10 @@ from typing import Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict
 
+from backend.chemistry.settings import chemistry_settings
+
 # §3.3 polynomial coefficients ("the widely used polynomial for analog TDS modules").
 POLY_A3, POLY_A2, POLY_A1 = 133.42, -255.86, 857.39
-# §3.3 "* 0.5". Whether one conversion factor should be shared with EC (§5.3 uses 0.65) is
-# CLAUDE.md §9 item 3, decided in F06. The fitted k absorbs any constant factor anyway.
-POLY_FACTOR = 0.5
 # §3.3 temperature compensation 1 + 0.02 x (T - 25).
 TEMP_COEFF_PER_C = 0.02
 REFERENCE_TEMP_C = 25.0
@@ -56,7 +55,9 @@ def tds_polynomial_ppm(tds_mv: float, temp_c: float | None) -> tuple[float, bool
         (temp_c if compensated else REFERENCE_TEMP_C) - REFERENCE_TEMP_C
     )
     vc = (tds_mv / 1000.0) / comp
-    ppm = (POLY_A3 * vc**3 + POLY_A2 * vc**2 + POLY_A1 * vc) * POLY_FACTOR
+    # §3.3 "x 0.5" (EC -> TDS) is the ONE shared factor from config/chemistry.yaml (P-11, D-041),
+    # the same k that the EC derivation divides by (§5.3).
+    ppm = (POLY_A3 * vc**3 + POLY_A2 * vc**2 + POLY_A1 * vc) * chemistry_settings().ec_tds_factor
     return ppm, compensated
 
 

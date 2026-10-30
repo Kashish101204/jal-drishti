@@ -699,3 +699,83 @@ Decision:
 Rationale: Exactly the rows whose result can change are rewritten. Older rows are never touched (tested).
 Consequences / follow-ups: F06-F08 stages are added inside `process`. Saving a calibration does not yet
 trigger reprocessing automatically; the how-to-run docs give the command.
+
+---
+
+## Step S-07 — Derived chemistry   (2026-10-30)
+Feature(s): F06 (Derived chemistry)
+Blueprint sections: §5.3 (EC, salinity, DO saturation, limitations, "unit-test against published tables
+and document which variant you use"), §3.3 (TDS x 0.5), §1.3 (no DO sensor), §13.2 (verify Benson-Krause
+coefficients)
+Goal: EC from TDS, coarse salinity, DO saturation (Benson-Krause, labelled as the theoretical maximum),
+each with its basis and limitation; tests including Benson-Krause against a published DO table.
+What was done:
+- Raised P-11 (CLAUDE.md §9 item 3, one EC<->TDS factor). The team approved option A, k = 0.5 (D-041).
+- Before coding, evaluated the §5.3 Benson-Krause formula at 0-40 C against the freshwater 1 atm table
+  values as recalled from APHA Standard Methods 4500-O. All 9 agree within 0.001 mg/L, and 29 C gives
+  7.691 (blueprint: "about 7.69"). The recalled table still has to be checked by the team (HT-17); no
+  citation is taken on trust.
+- Tests first (25 in tests/test_chemistry.py), then `config/chemistry.yaml`,
+  `backend/chemistry/settings.py` and `backend/chemistry/derived.py`.
+- `backend/calibration/tds.py` now takes its "x 0.5" from the same setting, so it is defined once.
+- The pipeline computes chemistry after QC and stores it in readings_clean. `QcPipeline` is renamed
+  `ProcessingPipeline`.
+- Updated the expectation in tests/test_pipeline.py: the chemistry columns are now filled (F06 changes
+  that behaviour on purpose).
+- Updated the F03 example JSON: EC 1415.38 with k = 0.65 → 1840.0 with k = 0.5, plus the new basis and
+  limitation text and the README line.
+Files created / changed: config/chemistry.yaml; backend/chemistry/settings.py, derived.py;
+backend/calibration/tds.py; backend/pipeline.py; backend/store.py (chemistry columns in the upsert);
+backend/ingest/worker.py (rename); tests/test_chemistry.py; tests/test_pipeline.py;
+docs/schema/structured_result.example.json; docs/schema/README.md; architecture.md; decisions.md
+Tests run (Python 3.11.9, `.venv`, Windows):
+- `REQUIRE_EMULATOR=1 pytest -q` → 289 passed, 0 failed, 0 skipped (25 new)
+- `ruff check .` → All checks passed; `black --check backend scripts tests` → OK
+- Firmware unchanged, so `pio run` was not re-run.
+HUMAN TASKS raised: HT-17 verify the DO table values and Benson-Krause coefficients against APHA 4500-O;
+report wording change from 0.65 to 0.5 (P-11).
+Status: PARTIAL. Built and tested; the published-table check that §5.3 / F06 "Done when" requires is
+recorded only from recall until HT-17 is reported.
+
+### D-041 — One EC<->TDS factor, k = 0.5 (P-11)
+Type: APPROVED (P-11, approved by the team in the Claude Code session, 2026-10-30)
+Context: §3.3 computes TDS = (EC-like polynomial) x 0.5; §5.3 computes EC = TDS / 0.65 (CLAUDE.md §9 item 3).
+Options considered: A) k = 0.5 everywhere; B) k = 0.65 everywhere (changes the TDS polynomial);
+C) the blueprint as is.
+Decision: A. `config/chemistry.yaml: ec_tds_factor: 0.5`, read by `backend/chemistry/settings.py`. It is
+used by the §3.3 polynomial (`backend/calibration/tds.py`) and by EC = TDS / k (`backend/chemistry/derived.py`).
+The F01 firmware must use the same value; F01 adds a test that checks it.
+Rationale: Consistent with the polynomial and with the 342 ppm NaCl calibration standard (NaCl scale).
+Existing TDS behaviour is unchanged.
+Consequences / follow-ups: The project report's 0.65 must be updated (open item in architecture.md §11).
+
+### D-042 — Benson-Krause variant and how it is tested
+Type: IN-SCOPE
+Context: §5.3 asks to "unit-test your implementation against published tables and document which variant
+you use".
+Decision:
+- Variant: the §5.3 equation exactly (Benson & Krause, freshwater, 1 atm; the same form as APHA Standard
+  Methods 4500-O), T = t + 273.15, with no salinity or pressure correction.
+- Tests: 9 table values, 0-40 C, within 0.002 mg/L; the blueprint's 7.69 at 29 C; monotonic decrease.
+- The table values were recalled, not read from the printed source, so HT-17 asks the team to confirm
+  them and the coefficients (§13.2).
+Rationale: Honest about where the reference numbers come from (CLAUDE.md §8: never fabricate citations).
+Consequences / follow-ups: If HT-17 finds a difference, the test values are corrected through a new decision.
+
+### D-043 — Derived values only from usable inputs
+Type: IN-SCOPE
+Decision:
+- EC and salinity are not computed when TDS_OUT_OF_RANGE (bit 2) is set.
+- DO saturation is not computed when TEMP_SENSOR_ERROR (8) or TEMP_OUT_OF_RANGE (64) is set.
+- Uncorrected TDS (bit 128) still gives EC and salinity, with "indicative only" added to their limitation.
+- Missing values are omitted from `derived_values()`, never filled in.
+Rationale: A number calculated from a broken input would be an invented value; an uncorrected-but-working
+TDS is useful if labelled.
+Consequences / follow-ups: none.
+
+### D-044 — Chemistry runs inside the pipeline; class renamed
+Type: IN-SCOPE
+Decision: `ProcessingPipeline` (formerly `QcPipeline`) runs calibration → QC → chemistry and upserts all
+readings_clean columns in one place. `derived_values()` builds the structured-result entries for F07/F16.
+Rationale: One pass per reading; the name says what the class does.
+Consequences / follow-ups: Compliance (F07) and WQI (F08) will be added to the same pipeline.

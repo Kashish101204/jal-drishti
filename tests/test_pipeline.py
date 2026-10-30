@@ -10,7 +10,7 @@ from backend.calibration.history import save_calibration
 from backend.calibration.ph import fit_ph
 from backend.ingest.records import RawReading
 from backend.ingest.worker import ingest_once
-from backend.pipeline import QcPipeline
+from backend.pipeline import ProcessingPipeline
 from backend.qc.thresholds import load_thresholds
 from backend.structured_result import QualityFlag as Q
 
@@ -52,20 +52,23 @@ def _clean(conn) -> list[dict]:
 
 def test_raw_rows_become_calibrated_clean_rows(conn):
     _insert(conn, [raw(i) for i in range(10)])
-    written = QcPipeline(conn, TH).process(DEVICE, T0)
+    written = ProcessingPipeline(conn, TH).process(DEVICE, T0)
     rows = _clean(conn)
     assert written == len(rows) == 10
     assert rows[0]["ph"] == pytest.approx(-5.70 * 0.998 + 12.73)  # initial equation, 998 mV, 25 C
     assert all(r["quality_flag"] & Q.TDS_UNCORRECTED for r in rows)  # no TDS fit yet
-    # chemistry columns belong to F06 and stay empty for now
-    assert all(r["ec_us_cm"] is None and r["do_sat_mg_l"] is None for r in rows)
+    # F06 chemistry: EC = TDS / 0.5 (P-11), salinity = TDS / 1000, DO saturation at 25 C = 8.263
+    for r in rows:
+        assert r["ec_us_cm"] == pytest.approx(r["tds_ppm"] / 0.5)
+        assert r["salinity_ppt"] == pytest.approx(r["tds_ppm"] / 1000)
+        assert r["do_sat_mg_l"] == pytest.approx(8.263, abs=0.002)
 
 
 def test_spike_is_flagged_but_kept(conn):
     rows = [raw(i) for i in range(15)]
     rows[7] = raw(7, tds_mv=2000.0)
     _insert(conn, rows)
-    QcPipeline(conn, TH).process(DEVICE, T0)
+    ProcessingPipeline(conn, TH).process(DEVICE, T0)
     clean = _clean(conn)
     assert clean[7]["quality_flag"] & Q.TDS_SPIKE
     assert clean[7]["tds_ppm"] > 600  # §5.2: value kept, not replaced (P-10)
@@ -74,7 +77,7 @@ def test_spike_is_flagged_but_kept(conn):
 
 def test_backfill_recomputes_only_rows_whose_context_changed(conn):
     _insert(conn, [raw(i) for i in range(20)])
-    pipeline = QcPipeline(conn, TH)
+    pipeline = ProcessingPipeline(conn, TH)
     pipeline.process(DEVICE, T0)
     # mark an old row; it lies far before the new data and must NOT be rewritten
     conn.execute("UPDATE readings_clean SET quality_flag = 999999 WHERE ts = ?", (T0,))
@@ -91,7 +94,7 @@ def test_backfill_recomputes_only_rows_whose_context_changed(conn):
 
 def test_recalibration_reprocesses_old_readings(conn):
     _insert(conn, [raw(i) for i in range(5)])
-    pipeline = QcPipeline(conn, TH)
+    pipeline = ProcessingPipeline(conn, TH)
     pipeline.process(DEVICE, T0)
     before = _clean(conn)[0]["ph"]
     cal = fit_ph([(1800.0, 4.01), (1300.0, 6.86)], calibration_temp_c=25.0)
@@ -104,7 +107,7 @@ def test_recalibration_reprocesses_old_readings(conn):
 
 def test_nothing_new_writes_nothing(conn):
     _insert(conn, [raw(i) for i in range(3)])
-    assert QcPipeline(conn, TH).process(DEVICE, T0 + 60 * 99) == 0
+    assert ProcessingPipeline(conn, TH).process(DEVICE, T0 + 60 * 99) == 0
 
 
 class _OneDeviceSource:
@@ -131,6 +134,6 @@ class _OneDeviceSource:
 
 
 def test_ingestion_worker_feeds_the_pipeline(conn):
-    report = ingest_once(_OneDeviceSource(6), conn, QcPipeline(conn, TH), now_ts=1)
+    report = ingest_once(_OneDeviceSource(6), conn, ProcessingPipeline(conn, TH), now_ts=1)
     assert report.total_inserted == 6
     assert len(_clean(conn)) == 6
