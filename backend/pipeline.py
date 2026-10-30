@@ -1,7 +1,7 @@
-"""Processing pipeline: raw -> calibration (F04) -> QC (F05) -> chemistry (F06) -> IS 10500 (F07).
+"""Processing pipeline: raw -> calibration -> QC -> chemistry -> IS 10500 -> WQI (F04-F08).
 
 The ingestion worker calls `process(device_id, from_ts)` after storing new raw rows (blueprint §2).
-Results go to readings_clean and the compliance table. The WQI stage (F08) will be added here.
+Results go to the readings_clean, compliance and wqi tables.
 
 Which rows are recomputed? The Hampel check uses a CENTRED window, so new rows also change the
 spike flags of up to window//2 rows just before them. Flatline and rate-of-change look backwards.
@@ -32,6 +32,8 @@ from backend.compliance.engine import assess
 from backend.compliance.limits import Is10500Limits, load_limits
 from backend.qc.run import run_qc
 from backend.qc.thresholds import Thresholds, load_thresholds
+from backend.structured_result import Parameter
+from backend.wqi.index import compute_wqi
 
 log = logging.getLogger("jal_drishti.pipeline")
 
@@ -86,6 +88,22 @@ class ProcessingPipeline:
             outcome = assess(reading.ph, reading.tds_ppm, reading.turb_ntu_est, flag, self.limits)
             store.upsert_compliance(
                 self.conn, reading.device_id, reading.ts, outcome.rows, outcome.verdict.value
+            )
+            wqi = compute_wqi(
+                {
+                    Parameter.PH: reading.ph,
+                    Parameter.TDS: reading.tds_ppm,
+                    Parameter.TURBIDITY: reading.turb_ntu_est,
+                },
+                flag,
+                self.limits,
+            )
+            store.upsert_wqi(
+                self.conn,
+                reading.device_id,
+                reading.ts,
+                wqi.value,
+                wqi.wqi_class.value if wqi.wqi_class else None,
             )
         self.conn.commit()
         written = len(rows) - write_from

@@ -338,3 +338,19 @@ def upsert_compliance(
                 overall_verdict,
             ),
         )
+
+
+def upsert_wqi(
+    conn: sqlite3.Connection,
+    device_id: str,
+    ts: int,
+    wqi: float | None,
+    wqi_class: str | None,
+) -> None:
+    """Insert or recompute one row of the §4.2 wqi table (NULL = not computable). Caller commits."""
+    conn.execute(
+        "INSERT INTO wqi (device_id, ts, wqi, wqi_class) VALUES (?, ?, ?, ?) "
+        "ON CONFLICT (device_id, ts) DO UPDATE SET wqi = excluded.wqi, "
+        "wqi_class = excluded.wqi_class",
+        (device_id, ts, wqi, wqi_class),
+    )

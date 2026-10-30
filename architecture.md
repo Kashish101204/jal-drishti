@@ -18,7 +18,7 @@ EN / HI / PA PDF reports (blueprint §1, §2).
 detect, predict, explain and communicate. The structured result (Pydantic-validated JSON) is the
 single source of truth for every output.
 
-**Current state (after S-08):** what exists so far:
+**Current state (after S-09):** what exists so far:
 - **F00 project setup:** tooling, CI and the setup checker.
 - **F03 structured result schema** (version 1.1.0).
 - **F02 cloud data layer:** Firebase security rules, an ingestion worker that copies device
@@ -31,8 +31,11 @@ single source of truth for every output.
   pipeline.
 - **F07 IS 10500 compliance engine:** a per-parameter status and an overall verdict for every
   reading, stored in the `compliance` table.
+- **F08 reduced-parameter WQI:** computed for every reading and stored in the `wqi` table. It is
+  "not computable" until TDS is calibrated (P-15).
 
-Not built yet: the firmware (F01), WQI, analytics and every output channel.
+The deterministic core is therefore complete in software: raw → calibrate → QC → chemistry →
+IS 10500 → WQI. Not built yet: the firmware (F01), analytics/ML and every output channel.
 
 ---
 
@@ -45,7 +48,7 @@ flowchart LR
   FW["ESP32 unified firmware (not built, F01)"] --> SD["SD card CSV buffer"]
   FW --> FB["Firebase RTDB /readings + security rules (F02, built)"]
   FB --> ING["ingest worker -> SQLite readings_raw (F02, built)"] --> CAL["calibrate (F04, built)"] --> QC["QC -> readings_clean (F05, built)"] --> CHEM["chemistry: EC, salinity, DO saturation (F06, built)"]
-  CHEM --> COMP["IS 10500 compliance -> compliance table (F07, built)"] --> WQI["WQI (F08)"] --> AN["analytics / ML (F11-F15)"]
+  CHEM --> COMP["IS 10500 compliance -> compliance table (F07, built)"] --> WQI["WQI -> wqi table (F08, built)"] --> AN["analytics / ML (F11-F15)"]
   AN --> SR[["STRUCTURED RESULT (F03, built: schema 1.0.0)"]]
   SR --> GEN["GenAI (F16-F21)"]
   SR --> TG["Telegram alerts (F10)"]
@@ -93,7 +96,7 @@ jal-drishti/
     chemistry/derived.py          EC, salinity, Benson-Krause DO saturation + basis/limitation (F06)
     compliance/limits.py          loads + validates config/limits_is10500.json (F07)
     compliance/engine.py          IS 10500 statuses, overall verdict, verdict sentences (F07)
-    wqi/      empty package
+    wqi/index.py                  reduced-parameter WQI, class, 24 h rolling average (F08)
     ml/{anomaly,classify,attribution,forecast}/ ml/models/    empty
     genai/ genai/rag/  alerts/ alerts/channels/  reports/{templates,fonts}/  api/
   bot/  dashboard/                empty packages
@@ -115,7 +118,7 @@ jal-drishti/
   tests/test_database_rules.py  tests/test_ingest_emulator.py  tests/test_set_device_claim.py
   tests/test_calibration_{ph,tds,turbidity,metrics,history,apply}.py  tests/test_calibrate_script.py
   tests/test_qc_{checks,run,series,health}.py  tests/test_pipeline.py  tests/test_chemistry.py
-  tests/test_compliance.py
+  tests/test_compliance.py  tests/test_wqi.py
 ```
 
 ---
@@ -132,7 +135,7 @@ jal-drishti/
 | F05 | Quality-control pipeline | Must | IMPLEMENTED (thresholds partly PROVISIONAL: tune on real data) |
 | F06 | Derived chemistry | Must | PROTOTYPE (built + tested; DO table values to verify, HT-17) |
 | F07 | IS 10500 compliance engine | Must | PROTOTYPE (built + tested incl. §6.1 example; limits/list to verify, HT-18) |
-| F08 | Water Quality Index | Must | PLANNED |
+| F08 | Water Quality Index | Must | IMPLEMENTED (P-14 fixes; not computable until TDS is calibrated, P-15) |
 | F09 | Dashboard | Must / Should | PLANNED |
 | F10 | Telegram bot and alert engine | Must | PLANNED |
 | F11 | Anomaly and change-point detection | Should | PLANNED |
@@ -602,6 +605,56 @@ jal-drishti/
     verdict is never mistaken for "safe to drink".
   - The limits live in a versioned JSON file, so they can be corrected without changing code.
 
+### 5.7 Water Quality Index (F08)
+
+- **Purpose and status:** a single 0-100+ score for the dashboard badge and the report. It is
+  secondary to the IS 10500 verdict and always labelled "reduced-parameter WQI". IMPLEMENTED.
+- **Inputs:** pH, TDS (ppm), turbidity (estimated NTU or none) and the quality flag of a reading; the
+  acceptable limits from `config/limits_is10500.json`.
+- **Outputs:**
+  - `WQIResult` (F03 schema): label, computable, value, class, parameters used, reason;
+  - a row in the §4.2 `wqi` table for every reading (NULL when not computable);
+  - `rolling_24h_average()` for the badge;
+  - `WQI_NOTE`, the wording rule every output must use.
+- **Key files:** `backend/wqi/index.py`.
+- **Formulas (§6.2 with P-14, D-051):**
+  - Qi = 100 x |Vi - Videal| / (Si - Videal), with Videal = 7 for pH and 0 otherwise.
+  - Si = acceptable limit: pH 8.5, TDS 500, turbidity 1.
+  - K = 1 / sum(1/Si); Wi = K / Si; WQI = sum(Qi Wi) / sum(Wi).
+  - Classes: <=25 Excellent, <=50 Good, <=75 Poor, <=100 Very poor, >100 Unfit for drinking.
+  - Only present and completely unflagged parameters are used (P-15 strict, so uncorrected TDS is
+    excluded). With fewer than 2 usable parameters the result is "not computable", with a reason that
+    names each excluded parameter.
+  - Rolling average: the mean of the computable WQIs in the last 24 h.
+- **The honest caveat (P-14):** the weights 1/Si make the parameter with the smallest limit dominate.
+  The blueprint's own example water (pH 6.40, TDS 920), which the IS 10500 engine rates EXCEEDED,
+  scores 42.4 "Good". Once turbidity is calibrated, turbidity dominates (the same water at 6.5 NTU
+  scores about 585, "Unfit").
+  - Rule for every output (F09/F10/F16): show the IS 10500 verdict first, never show the WQI alone,
+    and always add `WQI_NOTE`.
+  - The optional CCME WQI comparison (§6.2) is not built (If time).
+- **Tests (25):** `test_wqi.py`:
+  - sub-index: absolute deviation, symmetric around pH 7;
+  - 9 class boundaries;
+  - hand-computed WQIs: 42.407 (pH 6.40 + TDS 920) and 48.949 (three parameters);
+  - acidic water scores worse than neutral; never negative across pH 0-14; the label is fixed;
+  - uncorrected TDS gives "not computable" with a reason; a flagged pH is excluded;
+  - fits the structured-result schema; the WQI_NOTE wording;
+  - the 24 h rolling average ignores old and NULL rows;
+  - in the pipeline: not computable before TDS calibration, computed after it.
+- **Known limitations:**
+  - Not computable until HT-12 (TDS calibration); turbidity is excluded until HT-13.
+  - With pH + TDS only, pH carries about 98 % of the weight.
+  - This is an index of three parameters, not of drinking-water safety.
+- **Viva notes:**
+  - The WQI squeezes the readings into one number for a quick look. The IS 10500 verdict, not the
+    WQI, says whether the limits are met.
+  - We fixed the blueprint formula so acidic water no longer looks better (|Vi - Videal|).
+  - Each weight is 1 / limit, so a parameter with a strict limit dominates. That is why the WQI can
+    look "Good" while the verdict is EXCEEDED, and why the verdict is always shown first.
+  - Flagged or uncalibrated parameters are left out, and with fewer than two left we say "not
+    computable" instead of showing a misleading number.
+
 ---
 
 ## 6. Data model
@@ -845,6 +898,9 @@ Open:
   15 C 10.084, 20 C 9.092, 25 C 8.263, 30 C 7.559, 35 C 6.950, 40 C 6.412. Also compare the five
   Benson-Krause coefficients in blueprint §5.3 with the source (§13.2 asks for this). Report
   "all match" or the differences, and the edition you used.
+- **Report wording (P-14, P-15):** describe the WQI as reduced-parameter, show the |Vi - Videal|
+  fix and Si = acceptable limit, and explain with the example (pH 6.40 + TDS 920 → WQI 42.4 "Good"
+  while the verdict is EXCEEDED) why the verdict always comes first.
 - **Report wording (P-11):** wherever the project report says EC = TDS / 0.65, change it to the single
   factor 0.5 and add the one-line reason (it matches the TDS formula and the NaCl standard).
 - **HT-16 Tune QC thresholds (F05, after F01 has logged at least a few days).** Nothing to do now.
@@ -878,3 +934,4 @@ Open:
 | 2026-10-30 | S-06 | F05: QC checks, per-sensor flag bits (schema 1.1.0), thresholds.yaml, pipeline raw -> calibrate -> QC -> readings_clean; P-7..P-10 approved |
 | 2026-10-30 | S-07 | F06: EC, salinity, Benson-Krause DO saturation with basis/limitation, in the pipeline; single EC<->TDS factor 0.5 (P-11); PROTOTYPE until HT-17 |
 | 2026-10-30 | S-08 | F07: IS 10500 engine (inclusive limits, P-13 flag rules, worst-of + NOT_ASSESSABLE), 44-item not-assessed list (P-12), compliance table, verdict sentences; PROTOTYPE until HT-18 |
+| 2026-10-30 | S-09 | F08: reduced-parameter WQI with P-14 fixes (abs, Si = acceptable, >= 2 params, gap-free classes), strict flags (P-15), wqi table, 24 h average; deterministic core complete |
