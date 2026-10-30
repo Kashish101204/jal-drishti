@@ -294,6 +294,6 @@ def test_event_end_before_start_rejected(example: dict):
 
 
 def test_published_json_schema_is_up_to_date():
-    assert SCHEMA_PATH.read_text(encoding="utf-8") == render_json_schema(), (
-        "docs/schema/structured_result.schema.json is stale: run python -m scripts.export_schema"
-    )
+    assert (
+        SCHEMA_PATH.read_text(encoding="utf-8") == render_json_schema()
+    ), "docs/schema/structured_result.schema.json is stale: run python -m scripts.export_schema"

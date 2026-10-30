@@ -1,0 +1,179 @@
+"""Ingestion worker (F02, blueprint §4.4).
+
+Every POLL_INTERVAL_S seconds, for each device:
+
+1. Find the watermark: the newest timestamp already in readings_raw.
+2. Fetch rows from Firebase with ts > watermark, a page at a time, oldest first.
+3. Validate each row. A bad row is counted and logged, never allowed to crash the worker.
+4. Insert the rows in timestamp order. INSERT OR IGNORE on (device_id, ts) removes duplicates.
+5. Tell the pipeline "recompute this device from <earliest new ts>". That covers late,
+   back-filled rows: windows that were computed before they arrived get recomputed (§4.4).
+
+Why a watermark works for back-fill: the firmware uploads its SD backlog oldest first (§3.1),
+so rows that arrive late are still newer than anything uploaded before the outage. For any
+other case (manual re-upload, firmware bug) run once with --resync, which reads the whole
+history and lets the dedup skip what is already stored.
+
+Run:  python -m backend.ingest.worker          (poll forever)
+      python -m backend.ingest.worker --once   (single pass)
+      python -m backend.ingest.worker --once --resync
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import sqlite3
+import time
+from dataclasses import dataclass, field
+from typing import Protocol
+
+from pydantic import ValidationError
+
+from backend import store
+from backend.ingest.records import RawReading, format_ts_key, parse_record
+from backend.ingest.source import ReadingSource
+
+log = logging.getLogger("jal_drishti.ingest")
+
+# Blueprint §4.4: "polls every 30 s".
+POLL_INTERVAL_S = 30
+# Rows per Firebase request. Big enough to drain a day's backlog (1440 rows at one per minute)
+# in a few requests, small enough to keep each response a few hundred kB.
+PAGE_SIZE = 500
+
+
+class Pipeline(Protocol):
+    """The processing stages after ingestion (F04 calibration onward)."""
+
+    def process(self, device_id: str, from_ts: int) -> None:
+        """(Re)compute everything for `device_id` from `from_ts` onward, in timestamp order."""
+        ...
+
+
+class NoPipeline:
+    """Placeholder until the processing stages exist (F04/F05). Only logs."""
+
+    def process(self, device_id: str, from_ts: int) -> None:
+        log.info("pipeline not built yet: %s would be processed from ts=%d", device_id, from_ts)
+
+
+@dataclass
+class DeviceReport:
+    device_id: str
+    fetched: int = 0
+    inserted: int = 0
+    duplicates: int = 0
+    rejected: int = 0
+    earliest_new_ts: int | None = None
+
+
+@dataclass
+class IngestReport:
+    devices: list[DeviceReport] = field(default_factory=list)
+
+    @property
+    def total_inserted(self) -> int:
+        return sum(d.inserted for d in self.devices)
+
+
+def _ingest_device(
+    source: ReadingSource,
+    conn: sqlite3.Connection,
+    device_id: str,
+    now_ts: int,
+    page_size: int,
+    full_resync: bool,
+) -> DeviceReport:
+    if page_size < 2:
+        raise ValueError("page_size must be at least 2")  # each later page repeats one row
+    report = DeviceReport(device_id)
+    watermark = None if full_resync else store.latest_raw_ts(conn, device_id)
+    start_key = format_ts_key(0 if watermark is None else watermark + 1)
+    already_seen: str | None = None
+
+    valid: list[RawReading] = []
+    while True:
+        page = source.fetch(device_id, start_key, page_size)
+        for ts_key, data in page:
+            if ts_key == already_seen:  # start_at is inclusive: skip the repeated row
+                continue
+            report.fetched += 1
+            try:
+                valid.append(parse_record(device_id, ts_key, data))
+            except (ValueError, ValidationError) as err:
+                report.rejected += 1
+                log.warning("rejected %s/%s: %s", device_id, ts_key, str(err).splitlines()[0])
+        if len(page) < page_size:
+            break
+        # Continue from the last KEY seen (not "last ts + 1"), so a malformed key can neither
+        # crash the worker nor make it skip valid keys that sort after it.
+        start_key = already_seen = page[-1][0]
+
+    valid.sort(key=lambda r: r.ts)  # §4.4: process in timestamp order
+    inserted = store.insert_raw_readings(conn, valid, ingested_at=now_ts)
+    conn.commit()
+    report.inserted = len(inserted)
+    report.duplicates = len(valid) - len(inserted)
+    report.earliest_new_ts = min(inserted) if inserted else None
+    return report
+
+
+def ingest_once(
+    source: ReadingSource,
+    conn: sqlite3.Connection,
+    pipeline: Pipeline,
+    now_ts: int | None = None,
+    page_size: int = PAGE_SIZE,
+    full_resync: bool = False,
+) -> IngestReport:
+    """One ingestion pass over every device. Returns what happened, per device."""
+    now_ts = int(time.time()) if now_ts is None else now_ts
+    report = IngestReport()
+    for device_id in source.device_ids():
+        dev = _ingest_device(source, conn, device_id, now_ts, page_size, full_resync)
+        report.devices.append(dev)
+        log.info(
+            "%s: fetched=%d inserted=%d duplicates=%d rejected=%d",
+            device_id,
+            dev.fetched,
+            dev.inserted,
+            dev.duplicates,
+            dev.rejected,
+        )
+        if dev.earliest_new_ts is not None:
+            pipeline.process(device_id, dev.earliest_new_ts)
+    return report
+
+
+def main(argv: list[str] | None = None) -> None:
+    from apscheduler.schedulers.blocking import BlockingScheduler
+    from dotenv import load_dotenv
+
+    from backend.ingest.source import FirebaseSource, create_app_from_env
+
+    parser = argparse.ArgumentParser(description="JAL-DRISHTI ingestion worker (blueprint §4.4)")
+    parser.add_argument("--once", action="store_true", help="run a single pass and exit")
+    parser.add_argument("--resync", action="store_true", help="re-read the whole history once")
+    args = parser.parse_args(argv)
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    load_dotenv()
+    conn = store.connect(store.sqlite_path_from_url(os.environ["DATABASE_URL"]))
+    source = FirebaseSource(create_app_from_env())
+    pipeline = NoPipeline()
+
+    ingest_once(source, conn, pipeline, full_resync=args.resync)
+    if args.once:
+        return
+    scheduler = BlockingScheduler()
+    scheduler.add_job(
+        lambda: ingest_once(source, conn, pipeline), "interval", seconds=POLL_INTERVAL_S
+    )
+    log.info("polling every %d s; Ctrl+C to stop", POLL_INTERVAL_S)
+    scheduler.start()
+
+
+if __name__ == "__main__":
+    main()

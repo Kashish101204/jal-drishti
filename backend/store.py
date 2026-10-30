@@ -1,0 +1,230 @@
+"""SQLite processed store (F02, blueprint §4.2).
+
+Holds every §4.2 table plus readings_raw (P-3, decisions.md D-020). Column names carry their
+units, matching the structured result (P-4, D-021). Allowed values for statuses, verdicts and
+event types are taken from backend/structured_result.py, so the database and the schema can
+never disagree.
+
+`connect()` creates any missing tables, so it is safe to call on every start-up.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterable
+from pathlib import Path
+
+from backend.ingest.records import RawReading
+from backend.structured_result import EventType, Parameter, ParameterStatus, Verdict
+
+# Stored in PRAGMA user_version. Bump it (and add a migration) when a table changes.
+DB_SCHEMA_VERSION = 1
+
+
+def _one_of(values: Iterable[str]) -> str:
+    """SQL list for a CHECK constraint, e.g. ('a', 'b')."""
+    return "(" + ", ".join(f"'{v}'" for v in values) + ")"
+
+
+PARAMETERS = _one_of(p.value for p in Parameter)
+STATUSES = _one_of(s.value for s in ParameterStatus)
+VERDICTS = _one_of(v.value for v in Verdict)
+EVENT_TYPES = _one_of(e.value for e in EventType)
+
+SCHEMA_SQL = f"""
+-- P-3: mirror of Firebase /readings, exactly as the firmware sent it (no calibration).
+CREATE TABLE IF NOT EXISTS readings_raw (
+    device_id    TEXT    NOT NULL,
+    ts           INTEGER NOT NULL,              -- UTC epoch seconds
+    ph           REAL,                          -- firmware-converted pH
+    ph_mv        REAL,
+    tds_ppm      REAL,                          -- firmware TDS, uncorrected
+    tds_mv       REAL,
+    temp_c       REAL,
+    turb_rel     REAL,                          -- relative turbidity, percent
+    turb_mv      REAL,
+    quality_flag INTEGER NOT NULL CHECK (quality_flag >= 0),
+    ingested_at  INTEGER NOT NULL,              -- when the backend received it
+    PRIMARY KEY (device_id, ts)                 -- dedup by (device_id, ts), §4.4
+);
+
+-- §4.2: calibrated and QC-checked readings. Filled by F04/F05, never by ingestion.
+CREATE TABLE IF NOT EXISTS readings_clean (
+    device_id    TEXT    NOT NULL,
+    ts           INTEGER NOT NULL,
+    ph           REAL,
+    tds_ppm      REAL,
+    ec_us_cm     REAL,
+    salinity_ppt REAL,
+    temp_c       REAL,
+    turb_rel     REAL,
+    turb_ntu_est REAL,
+    do_sat_mg_l  REAL,
+    quality_flag INTEGER NOT NULL CHECK (quality_flag >= 0),
+    PRIMARY KEY (device_id, ts)
+);
+
+CREATE TABLE IF NOT EXISTS compliance (
+    device_id         TEXT    NOT NULL,
+    ts                INTEGER NOT NULL,
+    parameter         TEXT    NOT NULL CHECK (parameter IN {PARAMETERS}),
+    value             REAL,
+    status            TEXT    NOT NULL CHECK (status IN {STATUSES}),
+    limit_acceptable  TEXT,                     -- JSON {{"min": .., "max": ..}}
+    limit_permissible TEXT,                     -- JSON, NULL = no relaxation
+    overall_verdict   TEXT    NOT NULL CHECK (overall_verdict IN {VERDICTS}),
+    PRIMARY KEY (device_id, ts, parameter)
+);
+
+CREATE TABLE IF NOT EXISTS wqi (
+    device_id TEXT    NOT NULL,
+    ts        INTEGER NOT NULL,
+    wqi       REAL,
+    wqi_class TEXT,
+    PRIMARY KEY (device_id, ts)
+);
+
+-- §4.2 columns plus magnitude, parameters and the rule-based cause hint named in §7.1.
+CREATE TABLE IF NOT EXISTS events (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    device_id        TEXT    NOT NULL,
+    ts_start         INTEGER NOT NULL,
+    ts_end           INTEGER NOT NULL,
+    type             TEXT    NOT NULL CHECK (type IN {EVENT_TYPES}),
+    severity         TEXT,
+    magnitude        REAL,
+    parameters       TEXT,                      -- JSON list
+    cause_category   TEXT,
+    cause_confidence TEXT,
+    explanation      TEXT,
+    CHECK (ts_end >= ts_start)
+);
+
+-- §4.2 columns plus the error band (§8.3 get_forecast "with error bar").
+CREATE TABLE IF NOT EXISTS forecasts (
+    device_id     TEXT    NOT NULL,
+    made_at       INTEGER NOT NULL,
+    target_ts     INTEGER NOT NULL,
+    parameter     TEXT    NOT NULL CHECK (parameter IN {PARAMETERS}),
+    yhat          REAL    NOT NULL,
+    yhat_lower    REAL,
+    yhat_upper    REAL,
+    model_version TEXT    NOT NULL,
+    PRIMARY KEY (device_id, made_at, target_ts, parameter)
+);
+
+-- §4.3: subscribers are identified by Telegram chat_id only; no other personal data.
+CREATE TABLE IF NOT EXISTS subscribers (
+    chat_id      TEXT PRIMARY KEY,
+    area_id      TEXT,
+    language     TEXT,
+    severity_min TEXT,
+    consent_ts   INTEGER,
+    active       INTEGER NOT NULL DEFAULT 1,
+    blocked      INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS alerts_log (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    device_id    TEXT,
+    ts           INTEGER NOT NULL,
+    severity     TEXT    NOT NULL,
+    rule_id      TEXT,
+    message_hash TEXT,
+    recipients   INTEGER,
+    delivered    INTEGER,
+    failed       INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS calibration_history (
+    device_id        TEXT    NOT NULL,
+    parameter        TEXT    NOT NULL,
+    ts               INTEGER NOT NULL,
+    coefficients     TEXT    NOT NULL,          -- JSON
+    reference_values TEXT,                      -- JSON
+    operator         TEXT,
+    PRIMARY KEY (device_id, parameter, ts)
+);
+
+CREATE TABLE IF NOT EXISTS llm_log (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts                INTEGER NOT NULL,
+    task              TEXT    NOT NULL,
+    prompt_hash       TEXT,
+    output_hash       TEXT,
+    validation_passed INTEGER,
+    latency_ms        INTEGER,
+    model             TEXT
+);
+"""
+
+
+def sqlite_path_from_url(url: str) -> Path | str:
+    """Turn DATABASE_URL (e.g. 'sqlite:///data/jal_drishti.sqlite') into a file path."""
+    prefix = "sqlite:///"
+    if not url.startswith(prefix):
+        raise ValueError(
+            "DATABASE_URL must start with sqlite:/// (Postgres only if deployed, §4.2)"
+        )
+    rest = url[len(prefix) :]
+    return rest if rest == ":memory:" else Path(rest)
+
+
+def connect(path: Path | str) -> sqlite3.Connection:
+    """Open the store and create any missing tables."""
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.executescript(SCHEMA_SQL)
+    conn.execute(f"PRAGMA user_version = {DB_SCHEMA_VERSION}")
+    conn.commit()
+    return conn
+
+
+def table_names(conn: sqlite3.Connection) -> set[str]:
+    rows = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+    )
+    return {row[0] for row in rows}
+
+
+def insert_raw_readings(
+    conn: sqlite3.Connection, readings: Iterable[RawReading], ingested_at: int
+) -> list[int]:
+    """Insert readings in the given order, skipping (device_id, ts) pairs already stored.
+
+    Returns the timestamps that were actually inserted. The caller commits.
+    """
+    inserted: list[int] = []
+    for r in readings:
+        # ON CONFLICT ... DO NOTHING skips only duplicates. (INSERT OR IGNORE would also
+        # silently skip rows that break a CHECK constraint.)
+        cur = conn.execute(
+            "INSERT INTO readings_raw (device_id, ts, ph, ph_mv, tds_ppm, tds_mv, "
+            "temp_c, turb_rel, turb_mv, quality_flag, ingested_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT (device_id, ts) DO NOTHING",
+            (
+                r.device_id,
+                r.ts,
+                r.ph,
+                r.ph_mv,
+                r.tds_ppm,
+                r.tds_mv,
+                r.temp_c,
+                r.turb_rel,
+                r.turb_mv,
+                r.quality_flag,
+                ingested_at,
+            ),
+        )
+        if cur.rowcount == 1:
+            inserted.append(r.ts)
+    return inserted
+
+
+def latest_raw_ts(conn: sqlite3.Connection, device_id: str) -> int | None:
+    """Newest stored timestamp for a device (the ingestion watermark), or None."""
+    row = conn.execute(
+        "SELECT MAX(ts) FROM readings_raw WHERE device_id = ?", (device_id,)
+    ).fetchone()
+    return row[0]

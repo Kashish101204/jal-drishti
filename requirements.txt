@@ -10,3 +10,5 @@ pandas==2.2.3
 scipy==1.14.1
 fastapi==0.115.5
 apscheduler==3.10.4
+# F02 cloud data layer (P-2 approved, decisions.md D-019)
+firebase-admin==6.6.0

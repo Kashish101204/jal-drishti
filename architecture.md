@@ -18,9 +18,14 @@ EN / HI / PA PDF reports (blueprint §1, §2).
 detect, predict, explain and communicate. The structured result (Pydantic-validated JSON) is the
 single source of truth for every output.
 
-**Current state (after S-03):** the project skeleton, tooling, CI and the setup checker (F00), plus the
-structured result schema (F03), which every later stage will fill in and every output will read. No
-sensing, processing or output code exists yet.
+**Current state (after S-04):** the project skeleton, tooling, CI and setup checker (F00); the structured
+result schema (F03); and the cloud data layer (F02):
+- Firebase security rules;
+- an ingestion worker that copies device readings from Firebase into SQLite;
+- the SQLite store with every table.
+
+F02 is tested end to end on the Firebase emulator, but not yet deployed to the real project. No
+firmware, calibration, QC, chemistry, compliance or output code exists yet.
 
 ---
 
@@ -31,8 +36,8 @@ Target pipeline (blueprint §2). Boxes marked `(not built)` do not exist yet.
 ```mermaid
 flowchart LR
   FW["ESP32 unified firmware (not built, F01)"] --> SD["SD card CSV buffer"]
-  FW --> FB["Firebase RTDB /readings (F02)"]
-  FB --> ING["ingest (F02)"] --> CAL["calibrate (F04)"] --> QC["QC (F05)"] --> CHEM["chemistry (F06)"]
+  FW --> FB["Firebase RTDB /readings + security rules (F02, built)"]
+  FB --> ING["ingest worker -> SQLite readings_raw (F02, built)"] --> CAL["calibrate (F04)"] --> QC["QC (F05)"] --> CHEM["chemistry (F06)"]
   CHEM --> COMP["IS 10500 compliance (F07)"] --> WQI["WQI (F08)"] --> AN["analytics / ML (F11-F15)"]
   AN --> SR[["STRUCTURED RESULT (F03, built: schema 1.0.0)"]]
   SR --> GEN["GenAI (F16-F21)"]
@@ -49,6 +54,7 @@ flowchart LR
 jal-drishti/
   CLAUDE.md  README.md  architecture.md  decisions.md
   .gitignore  .env.example  .pre-commit-config.yaml  pyproject.toml
+  firebase.json                   Firebase CLI config: rules file + local emulator (F02)
   requirements.txt  requirements-dev.txt
   .github/workflows/ci.yml        pytest + ruff, firmware build, gitleaks CLI (full history)
   firmware/
@@ -59,17 +65,26 @@ jal-drishti/
     test/                         host-side tests arrive in F01
   backend/
     structured_result.py          the structured result schema (F03)
-    ingest/ calibration/ qc/ chemistry/ compliance/ wqi/      empty packages
+    store.py                      SQLite processed store, all tables (F02)
+    ingest/records.py             Firebase record -> RawReading (field mapping) (F02)
+    ingest/source.py              ReadingSource interface + FirebaseSource (F02)
+    ingest/worker.py              polling ingestion worker (F02)
+    calibration/ qc/ chemistry/ compliance/ wqi/      empty packages
     ml/{anomaly,classify,attribution,forecast}/ ml/models/    empty
     genai/ genai/rag/  alerts/ alerts/channels/  reports/{templates,fonts}/  api/
   bot/  dashboard/                empty packages
   scripts/check_setup.py          pre-setup checker (F00)
   scripts/export_schema.py        writes docs/schema/structured_result.schema.json (F03)
+  scripts/set_device_claim.py     one-time: tag a device's Firebase account with its device_id (F02)
   config/README.md                config files added by later features
+  config/database.rules.json      Firebase Realtime Database security rules (F02)
   data/raw/legacy/  data/cleaned/  data/labelled/  data/public/  data/synthetic/
   docs/blueprint/README.md        blueprint PDF must be placed here
   docs/schema/                    JSON Schema, synthetic example, README (F03)
+  tests/conftest.py               Firebase emulator fixture (starts/reuses it; demo project)
   tests/test_check_setup.py  tests/test_repo_layout.py  tests/test_structured_result.py
+  tests/test_store.py  tests/test_ingest_records.py  tests/test_ingest_worker.py
+  tests/test_database_rules.py  tests/test_ingest_emulator.py  tests/test_set_device_claim.py
 ```
 
 ---
@@ -80,7 +95,7 @@ jal-drishti/
 |---|---|---|---|
 | F00 | Project setup | Must | IMPLEMENTED (CI green on GitHub; blueprint PDF still to be placed, HT-05) |
 | F01 | Unified firmware | Must | PLANNED |
-| F02 | Cloud data layer | Must | PLANNED |
+| F02 | Cloud data layer | Must | PROTOTYPE (tested on emulator; live deploy = HT-08..HT-10) |
 | F03 | Structured result schema | Must | IMPLEMENTED (schema 1.0.0) |
 | F04 | Calibration service | Must | PLANNED |
 | F05 | Quality-control pipeline | Must | PLANNED |
@@ -203,6 +218,100 @@ jal-drishti/
     status, and NOT_ASSESSABLE for the case where nothing could be judged.
   - Unknown fields are rejected, so a made-up measurement (COD, "estimated DO") can't sneak into a report.
 
+### 5.2 Cloud data layer (F02)
+
+- **Purpose and status:** gets device readings from Firebase into the local SQLite store safely.
+  - Security rules stop anyone except the device itself from writing its data, and stop anyone except
+    the backend from reading it.
+  - The ingestion worker copies new readings into SQLite without duplicates.
+  - The worker then tells the processing pipeline which time to recompute from.
+  - Status: PROTOTYPE. Fully tested on the Firebase emulator, but not yet deployed to the team's
+    Firebase project (HT-08..HT-10).
+- **Inputs:** Firebase `/readings/{device_id}/{ts}` records in the exact §4.1 shape, written by the
+  device (F01). During development they are synthetic and written by the tests.
+- **Outputs:** rows in SQLite `readings_raw` (P-3), plus a call `pipeline.process(device_id, from_ts)`
+  for each device that received new rows. The pipeline is a logging placeholder until F04/F05 exist.
+- **Key files:**
+  - `config/database.rules.json`, `firebase.json`
+  - `backend/store.py`
+  - `backend/ingest/records.py`, `backend/ingest/source.py`, `backend/ingest/worker.py`
+  - `scripts/set_device_claim.py`
+- **How ingestion works (§4.4):**
+  1. Every 30 s, for each device: watermark = newest ts already in `readings_raw`.
+  2. Fetch keys after the watermark, 500 per page, oldest first.
+  3. Validate each record. Bad ones are counted and logged, never fatal.
+  4. Insert in ts order. Duplicates of (device_id, ts) are skipped by the primary key.
+  5. Call the pipeline from the earliest new ts. Back-filled rows after an outage are therefore
+     processed in order, and windows computed before they arrived are recomputed.
+
+  The watermark works because the firmware uploads its SD backlog oldest first (§3.1). `--resync`
+  re-reads the whole history for any other case.
+- **Field mapping (P-4), the only place it happens:**
+
+  | Firebase (§4.1) | SQLite (P-4) | Unit |
+  |---|---|---|
+  | pH | ph | pH |
+  | pH_mV | ph_mv | mV |
+  | TDS_ppm | tds_ppm | ppm |
+  | tds_mV | tds_mv | mV |
+  | temp_C | temp_c | °C |
+  | turb_pct | turb_rel | % (relative) |
+  | turb_mV | turb_mv | mV |
+  | q | quality_flag | bit field |
+
+  Values are never scaled.
+- **Security rules (§4.3):**
+  - Default is deny all.
+  - A device account can write `/readings/{id}/{ts}` and `/devices/{id}/latest` only when its token
+    carries the claim `device_id == id` (D-022).
+  - Writes must have a 10-digit numeric ts key and exactly the 8 §4.1 numeric fields; `q` must be a
+    non-negative integer.
+  - Devices cannot delete anything, cannot read `/readings`, and can read only their own `/devices/{id}`.
+  - `meta` and `calib` are admin-only.
+  - The backend uses the Admin SDK, which bypasses the rules and reads everything.
+- **Constants:** `POLL_INTERVAL_S = 30` (§4.4); `PAGE_SIZE = 500` (a day's backlog at 1/min is 1440
+  rows); `TS_KEY_DIGITS = 10` (so that string order equals time order); `DB_SCHEMA_VERSION = 1`.
+- **Config:** `DATABASE_URL`, `FIREBASE_DATABASE_URL`, `FIREBASE_PROJECT_ID`,
+  `GOOGLE_APPLICATION_CREDENTIALS` (names only); optional `FIREBASE_DATABASE_EMULATOR_HOST` for local runs.
+- **Tests:** 69 new tests (plus 2 layout checks for `firebase.json` and the rules file).
+  - `test_store.py`: all 10 tables; unit-named columns; dedup; first write wins; CHECK constraints
+    tied to the schema enums; URL parsing.
+  - `test_ingest_records.py`: exact field mapping with values unchanged; 10-digit keys; text, boolean,
+    negative, fractional and unknown fields rejected.
+  - `test_ingest_worker.py` (fake source):
+    - first run, watermark resume, 30-minute back-fill, independent devices;
+    - bad records counted and skipped; paging;
+    - a malformed key in the middle of a page;
+    - `--resync` catching an out-of-order row.
+  - `test_database_rules.py` (emulator, 22 tests):
+    - no anonymous read or write;
+    - no write without the device claim; own path only;
+    - no delete, no reading readings;
+    - own device node only; no meta/calib writes; `latest` needs ts;
+    - 7 malformed-record cases; admin reads all.
+  - `test_ingest_emulator.py`: a device writes through the rules → `FirebaseSource` → SQLite with
+    correct units; 30-minute back-fill with no duplicates and order preserved; paging; empty database.
+  - `test_set_device_claim.py`: claim added and existing claims kept; invalid ids refused.
+  - Checked once by hand: with public test-mode rules, 20 of 22 rules tests fail, so the tests do
+    detect an open database.
+- **Known limitations:**
+  - Not deployed to the real project yet.
+  - Firmware (F01) does not exist, so the "firmware → Firebase" hop is simulated by the tests writing
+    as a device.
+  - A row older than the watermark is picked up only by `--resync`.
+  - An overwritten Firebase record is not re-ingested (first write wins).
+  - The pipeline is a placeholder.
+  - `/devices/{id}/meta` (area_id) is not ingested yet; the structured-result builder (F04/F05) will
+    need it.
+- **Viva notes:**
+  - The device can only append its own readings. It can't read, delete, or touch another device,
+    and the tests prove each rule on a local copy of Firebase.
+  - Raw readings are kept separately from cleaned ones, so we can recalibrate later without re-downloading.
+  - Duplicates are impossible because (device, timestamp) is the table's primary key.
+  - After a Wi-Fi outage the backlog arrives oldest first. The worker tells the pipeline to
+    recompute from the earliest new reading, so nothing computed during the gap stays wrong.
+  - Firebase field names (fixed by the firmware) are translated to unit-named columns in one place only.
+
 ---
 
 ## 6. Data model
@@ -233,13 +342,37 @@ jal-drishti/
 4 turbidity out of range, 8 temperature sensor error, 16 ADC saturated, 32 SD error recovered.
 F05 may add higher bits for backend QC checks.
 
-Not built yet: Firebase paths (§4.1, F02), SQL tables (§4.2, F02), SD record format (§3.2, F01).
+**Firebase Realtime Database (§4.1, F02)**: paths and field names exactly as the blueprint.
+
+| Path | Content | Who can write | Who can read |
+|---|---|---|---|
+| `/readings/{device_id}/{ts}` | pH, pH_mV, TDS_ppm, tds_mV, temp_C, turb_pct, turb_mV, q; key = 10-digit epoch s | that device (no delete) | backend only |
+| `/devices/{device_id}/latest` | same fields + ts | that device | that device, backend |
+| `/devices/{device_id}/meta` | area_id, location, lat, lon, installed, fw_version | backend/admin only | that device, backend |
+| `/devices/{device_id}/calib` | pH, tds, turb coefficients | backend/admin only | that device, backend |
+
+**SQLite processed store (§4.2 + P-3, column names per P-4, `PRAGMA user_version = 1`)**:
+`readings_raw` (P-3), `readings_clean`, `compliance`, `wqi`, `events`, `forecasts`, `subscribers`,
+`alerts_log`, `calibration_history`, `llm_log`. Full DDL with comments in `backend/store.py`. Notes:
+- `events` adds `magnitude`, `parameters`, `cause_category` and `cause_confidence` (named in §7.1).
+- `forecasts` adds `yhat_lower` and `yhat_upper` (§8.3 "error bar").
+- The allowed values for compliance status, verdict, parameter and event type come from the
+  structured-result enums.
+
+Not built yet: SD record format (§3.2, F01).
 
 ---
 
 ## 7. Interfaces
 
-Not built yet. `LLMClient` (§8.1, F16), `AlertChannel` (§9.1, F10), storage (F02).
+**Storage / ingestion (F02):**
+- `ReadingSource` (`backend/ingest/source.py`): `device_ids()` and `fetch(device_id, start_key, limit)`.
+  Implemented by `FirebaseSource` (Admin SDK) and by an in-memory fake in the tests.
+- `Pipeline` (`backend/ingest/worker.py`): `process(device_id, from_ts)` means "recompute this device
+  from this time onward". `NoPipeline` only logs until F04/F05 provide the real one.
+- `backend/store.py`: `connect()`, `insert_raw_readings()`, `latest_raw_ts()`.
+
+Not built yet: `LLMClient` (§8.1, F16), `AlertChannel` (§9.1, F10).
 
 ---
 
@@ -297,7 +430,21 @@ on 2026-10-30, flash use 20.4%).
 **Flash:** `pio run -d firmware -e esp32dev -t upload --upload-port COMx`. Only after the team confirms
 the board and port.
 
-**Backend, bot, dashboard:** not built yet.
+**Tests including Firebase rules:** plain `pytest` starts the Firebase emulator itself (needs the
+Firebase CLI and Java; demo project, no keys), or reuses one already running on port 9000. CI runs
+`firebase emulators:exec --only database --project demo-jal-drishti "pytest"` with
+`REQUIRE_EMULATOR=1`, so the emulator tests can never be skipped there.
+
+**Ingestion worker (needs `.env`):** `python -m backend.ingest.worker` (polls every 30 s),
+`--once` (single pass), `--once --resync` (re-read all history).
+
+**Deploy the security rules (team, needs `firebase login`):**
+`firebase deploy --only database --project <FIREBASE_PROJECT_ID>`.
+
+**Tag a device account (team, needs the service-account key):**
+`python -m scripts.set_device_claim --email <device email> --device-id jd-node-01`.
+
+**Bot, dashboard:** not built yet.
 
 ---
 
@@ -332,6 +479,17 @@ Open:
   Needed before any flashing in F01.
 - **HT-03b Firebase login.** Run `firebase login` in a terminal (opens a browser). Needed from F02.
 - **HT-05 Put the blueprint on disk.** Save `JAL-DRISHTI_Software_Blueprint.pdf` into `docs/blueprint/`.
+- **HT-08 Deploy the security rules (F02).** After HT-03b (`firebase login`), from the repo root:
+  `firebase deploy --only database --project <your project id>`. **Note:** this replaces whatever rules
+  the live database has now. Any old sketch that writes elsewhere or without the device claim will
+  be refused. That is intended (no public access, §4.3). Report the command's last line.
+- **HT-09 Tag the device account (F02).** In the Firebase console → Authentication, note the email the
+  ESP32 signs in with. With `.env` filled in (HT-07), run
+  `python -m scripts.set_device_claim --email <that email> --device-id jd-node-01`. Report the printed
+  line (it shows the uid, not any secret).
+- **HT-10 Prove the live database is not public (F02).** In a private browser window, open
+  `<FIREBASE_DATABASE_URL>/readings.json` and `<FIREBASE_DATABASE_URL>/.json`. Both must show
+  `"Permission denied"`. Report what you see.
 - **HT-07 Fill in secrets.** Copy `.env.example` → `.env` and `config.example.h` → `config.h`, fill
   in the values yourselves (keep the service-account JSON outside the repo), then run
   `python scripts/check_setup.py` and report which names show MISSING.
@@ -352,3 +510,4 @@ Open:
 | 2026-10-30 | S-01 | F00: tools installed, suite passes on Python 3.11, firmware builds, serial-port check fixed |
 | 2026-10-30 | S-02 | F00: private GitHub repo created and pushed; CI green (gitleaks CLI fix); F00 IMPLEMENTED |
 | 2026-10-30 | S-03 | F03: structured result schema 1.0.0 with self-consistency rules, example, JSON Schema; P-1 approved |
+| 2026-10-30 | S-04 | F02: security rules + emulator tests, ingestion worker, SQLite store (all tables + readings_raw); P-2..P-4 approved; PROTOTYPE until live deploy |

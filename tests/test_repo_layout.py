@@ -52,6 +52,8 @@ REQUIRED_FILES = [
     "firmware/include/config.example.h",
     "scripts/check_setup.py",
     ".github/workflows/ci.yml",
+    "firebase.json",
+    "config/database.rules.json",
 ]
 
 

@@ -7,7 +7,7 @@ on:
 
 jobs:
   tests:
-    name: pytest + ruff (Python 3.11)
+    name: pytest + ruff (Python 3.11, Firebase emulator)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -17,7 +17,17 @@ jobs:
           cache: pip
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
-      - run: pytest
+      # The runner image already has Java and Node.js; the CLI starts the database emulator.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-14.11.0
+      - run: npm install -g firebase-tools@14.11.0
+      # REQUIRE_EMULATOR=1 makes the emulator tests fail (not skip) if the emulator is missing.
+      - name: pytest (with the Realtime Database emulator, demo project, no keys)
+        env:
+          REQUIRE_EMULATOR: "1"
+        run: firebase emulators:exec --only database --project demo-jal-drishti "pytest"
 
   firmware:
     name: firmware build (pio run)

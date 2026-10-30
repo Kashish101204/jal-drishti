@@ -1,0 +1,44 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "readings": {
+      "$device_id": {
+        "$ts": {
+          ".write": "auth != null && auth.token.device_id === $device_id && newData.exists()",
+          ".validate": "$ts.matches(/^[0-9]{10}$/) && newData.hasChildren(['pH', 'pH_mV', 'TDS_ppm', 'tds_mV', 'temp_C', 'turb_pct', 'turb_mV', 'q'])",
+          "pH": { ".validate": "newData.isNumber()" },
+          "pH_mV": { ".validate": "newData.isNumber()" },
+          "TDS_ppm": { ".validate": "newData.isNumber()" },
+          "tds_mV": { ".validate": "newData.isNumber()" },
+          "temp_C": { ".validate": "newData.isNumber()" },
+          "turb_pct": { ".validate": "newData.isNumber()" },
+          "turb_mV": { ".validate": "newData.isNumber()" },
+          "q": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
+    "devices": {
+      "$device_id": {
+        ".read": "auth != null && auth.token.device_id === $device_id",
+        "latest": {
+          ".write": "auth != null && auth.token.device_id === $device_id && newData.exists()",
+          ".validate": "newData.hasChildren(['ts', 'pH', 'pH_mV', 'TDS_ppm', 'tds_mV', 'temp_C', 'turb_pct', 'turb_mV', 'q'])",
+          "ts": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0" },
+          "pH": { ".validate": "newData.isNumber()" },
+          "pH_mV": { ".validate": "newData.isNumber()" },
+          "TDS_ppm": { ".validate": "newData.isNumber()" },
+          "tds_mV": { ".validate": "newData.isNumber()" },
+          "temp_C": { ".validate": "newData.isNumber()" },
+          "turb_pct": { ".validate": "newData.isNumber()" },
+          "turb_mV": { ".validate": "newData.isNumber()" },
+          "q": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0" },
+          "$other": { ".validate": false }
+        }
+      }
+    }
+  }
+}

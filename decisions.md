@@ -311,3 +311,144 @@ Decision:
   allow_inf_nan=False).
 Rationale: F03 must not pre-decide anything awaiting a proposal.
 Consequences / follow-ups: Each of those features may bump the schema version.
+
+---
+
+## Step S-04 — Cloud data layer   (2026-10-30)
+Feature(s): F02 (Cloud data layer)
+Blueprint sections: §4.1 (Firebase schema), §4.2 (processed store), §4.3 (security), §4.4 (ingestion),
+§3.1/§3.4 (store-and-forward, offline test), §11 (integration and security tests)
+Goal: Firebase schema and security rules with emulator tests; an ingestion worker with dedup and late
+back-fill handling; a SQLite store with every §4.2 table.
+What was done:
+- Raised P-2, P-3 and P-4. The team approved option A for all three (D-019, D-020, D-021).
+- Checked on this laptop before coding:
+  - the Firebase emulator runs on Java 17;
+  - it enforces rules for unsigned device tokens;
+  - firebase-admin 6.6.0 reads it with no credentials.
+- Tests written first: 69 in six new files, plus 2 layout checks. Then implemented
+  `config/database.rules.json`, `firebase.json`, `backend/store.py`, `backend/ingest/{records,source,worker}.py`
+  and `scripts/set_device_claim.py`.
+- The tests found two real bugs, both fixed:
+  1. `INSERT OR IGNORE` also silently skipped rows that broke a CHECK constraint (a negative
+     quality_flag vanished). Now `ON CONFLICT (device_id, ts) DO NOTHING`.
+  2. Paging used "last ts + 1", which crashes, or skips valid keys, when a malformed key ends a page.
+     Now it pages by the last key seen.
+- A one-off check, not kept in the suite: with public test-mode rules swapped in, 20 of the 22 rules
+  tests failed (the 2 that passed test allowed actions). After restoring the real rules, 22/22 passed.
+- CI's tests job now installs firebase-tools 14.11.0 and runs pytest under `firebase emulators:exec` with
+  REQUIRE_EMULATOR=1.
+- `.env.example`: added a commented, value-free hint for local emulator runs.
+- `black` reformatted one assertion in tests/test_structured_result.py (layout only).
+Files created / changed: config/database.rules.json, firebase.json, backend/store.py,
+backend/ingest/records.py, backend/ingest/source.py, backend/ingest/worker.py, scripts/set_device_claim.py,
+tests/conftest.py, tests/test_store.py, tests/test_ingest_records.py, tests/test_ingest_worker.py,
+tests/test_database_rules.py, tests/test_ingest_emulator.py, tests/test_set_device_claim.py,
+tests/test_repo_layout.py, tests/test_structured_result.py (format), requirements.txt, .env.example,
+.github/workflows/ci.yml, architecture.md, decisions.md
+Tests run (Python 3.11.9, `.venv`, Windows):
+- `REQUIRE_EMULATOR=1 pytest -q` with no emulator running beforehand (the fixture started and stopped it)
+  → 165 passed, 0 failed, 0 skipped. Port 9000 was free afterwards.
+- `ruff check .` → All checks passed. `black --check backend scripts tests` → OK.
+- Firmware unchanged, so `pio run` was not re-run. CI will run on the next push.
+HUMAN TASKS raised: HT-08 deploy the rules; HT-09 tag the device account with its device_id; HT-10 confirm
+the live database refuses anonymous access. HT-03b (`firebase login`) and HT-07 (`.env`) are prerequisites.
+Status: PARTIAL. All software is built and tested on the emulator. It is not deployed to the live
+project (HT-08..HT-10), and the firmware → Firebase hop awaits F01.
+
+### D-019 — Firebase Admin SDK for Python (P-2)
+Type: APPROVED (P-2, approved by the team in the Claude Code session, 2026-10-30)
+Context: §4.3/§4.4 name "the Admin SDK", but it is not in the §2.1 table or CLAUDE.md §6.
+Options considered: A) firebase-admin; B) stdlib REST + google-auth; C) the blueprint as is.
+Decision: A, pinned at firebase-admin==6.6.0 and used only behind `ReadingSource` (`FirebaseSource`).
+Rationale: The official library, as the blueprint describes. It works with the emulator without credentials.
+Consequences / follow-ups: Adds google-cloud dependencies to the install; `pip check` is clean.
+
+### D-020 — readings_raw table (P-3)
+Type: APPROVED (P-3, approved by the team in the Claude Code session, 2026-10-30)
+Context: §4.2 has no table for raw ingested data.
+Options considered: A) add readings_raw; B) write firmware values into readings_clean; C) as is.
+Decision: A. `readings_raw` mirrors Firebase /readings with PRIMARY KEY (device_id, ts), which does the
+dedup. Ingestion never writes readings_clean; F04/F05 will.
+Rationale: Honest labels; recalibration and window recomputation work offline.
+Consequences / follow-ups: The F04 pipeline reads readings_raw from `from_ts` onward.
+
+### D-021 — SQL column names with units (P-4)
+Type: APPROVED (P-4, approved by the team in the Claude Code session, 2026-10-30)
+Context: CLAUDE.md §6 (units in names) conflicts with the bare §4.2 names.
+Options considered: A) units in names; B) exact §4.2 names; C) as is.
+Decision: A. ph, ph_mv, tds_ppm, tds_mv, temp_c, turb_rel, turb_mv, turb_ntu_est, ec_us_cm, salinity_ppt,
+do_sat_mg_l. Firebase keeps the exact §4.1 names; the mapping lives only in `backend/ingest/records.py`.
+Rationale: One naming scheme from SQLite to the structured result to the report.
+Consequences / follow-ups: Later features use these names.
+
+### D-022 — Device identity: a `device_id` custom claim on the device's own Firebase account
+Type: IN-SCOPE
+Context: §4.3 allows "custom token or a dedicated service account" and requires that devices write only
+under their own path. A service account bypasses the rules, so it cannot enforce "own path only".
+Options considered:
+- a device_id custom claim, set once by an admin script;
+- device_id equal to the Firebase uid (ugly ids);
+- an owner_uid field in /devices/{id}/meta (changes the §4.1 schema).
+Decision: The custom claim `device_id`, checked by the rules as `auth.token.device_id === $device_id`.
+The device keeps signing in with its own account (CLAUDE.md §0.3). The claim is set once with
+`scripts/set_device_claim.py` (HT-09).
+Rationale: No schema change, human-readable ids, enforceable by the rules, testable on the emulator.
+Consequences / follow-ups: F01 firmware signs in with that account and must refresh its token after the
+claim is set.
+
+### D-023 — Polling with a per-device watermark, key-based paging and `--resync`
+Type: IN-SCOPE
+Context: §4.4 allows "listen ... (or polls every 30 s)".
+Decision:
+- Poll every 30 s (APScheduler). Per device, the watermark is MAX(ts) in readings_raw; there is no
+  separate state to get out of sync.
+- Fetch keys from the watermark + 1, 500 per page. Each later page starts at the last key seen and skips it.
+- Sort valid rows by ts, insert, and call `pipeline.process(device_id, earliest_inserted_ts)`.
+- Bad records are counted and logged, never fatal.
+- `--resync` reads the whole history once (dedup skips known rows).
+Rationale: Simple and restart-safe. Late back-filled rows are caught because the firmware uploads its
+backlog oldest first (§3.1); `--resync` covers anything out of order. Polling is easier to test than a
+streaming listener.
+Consequences / follow-ups: F01 must upload unsynced rows oldest first (already required by §3.1).
+An overwritten Firebase key is not re-ingested (first write wins).
+
+### D-024 — Rule details beyond §4.3's wording
+Type: IN-SCOPE
+Context: §4.3 states the goal, not the exact rules.
+Decision:
+- Default deny. Devices write `/readings/{own}/{ts}` and `/devices/{own}/latest` only, with
+  `newData.exists()` so they cannot delete.
+- Overwriting an existing key is allowed, so firmware retries after a lost acknowledgement do not fail.
+- Keys must be exactly 10 digits, so string order equals time order.
+- Records must have exactly the 8 §4.1 numeric fields; q must be a non-negative integer. `latest` also
+  needs `ts`.
+- Devices cannot read /readings; they can read their own /devices/{id} (for a possible remote-calibration
+  command, §3.1 optional). `meta` and `calib` are admin-only.
+Rationale: The least access that still lets the device do its job; malformed data is stopped at the door.
+Consequences / follow-ups: If "untimed" rows are approved in F01 (CLAUDE.md §9 item 2), the key and field
+rules change with that decision.
+
+### D-025 — How the emulator tests run
+Type: IN-SCOPE
+Context: CLAUDE.md §5.1 requires offline tests without secrets; CLAUDE.md §6 approves the Firebase
+Emulator Suite.
+Decision:
+- Use the demo project `demo-jal-drishti` (never contacts real Firebase).
+- The rules tests use stdlib urllib against the emulator's REST API with unsigned device tokens (no
+  npm test libraries). The repository rules file is loaded through `/.settings/rules` before every test.
+- The `tests/conftest.py` fixture reuses an emulator on port 9000, or starts and stops one itself; on
+  Windows it kills the whole process tree.
+- Without the Firebase CLI or Java the tests skip with a reason, except when REQUIRE_EMULATOR=1 (CI),
+  where they fail.
+Rationale: The same tests run on a laptop with plain `pytest` and in CI, with no new libraries.
+Consequences / follow-ups: CI's tests job needs Node, Java and firebase-tools (the runner image has Node and Java).
+
+### D-026 — File locations for F02
+Type: IN-SCOPE
+Context: §12.1 has no storage or Firebase-config folder.
+Decision: `backend/store.py` (shared by every stage, like `structured_result.py`, D-016); ingestion in
+`backend/ingest/`; rules in `config/database.rules.json` (versioned configuration); `firebase.json` at
+the repo root (the Firebase CLI requires it there); the one-time admin script in `scripts/`.
+Rationale: Stays inside the §12.1 layout without new top-level folders.
+Consequences / follow-ups: none.
