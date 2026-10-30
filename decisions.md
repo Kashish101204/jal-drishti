@@ -779,3 +779,97 @@ Decision: `ProcessingPipeline` (formerly `QcPipeline`) runs calibration → QC �
 readings_clean columns in one place. `derived_values()` builds the structured-result entries for F07/F16.
 Rationale: One pass per reading; the name says what the class does.
 Consequences / follow-ups: Compliance (F07) and WQI (F08) will be added to the same pipeline.
+
+---
+
+## Step S-08 — IS 10500 compliance engine   (2026-10-30)
+Feature(s): F07 (IS 10500 compliance engine)
+Blueprint sections: §6.1 (statuses, limits in a versioned JSON file, worst-of verdict, not-assessed list,
+worked example, "re-verify each value against the standard text"), §5.2 (flagged values), §2 (verdict is
+final in the structured result), §8.2 rule 3 (never claim safe unless ACCEPTABLE)
+Goal: ACCEPTABLE / PERMISSIBLE_ONLY / EXCEEDED per parameter from config/limits_is10500.json;
+"cannot assess" for uncalibrated turbidity; overall verdict as worst-of; the not-assessed list always
+attached; the §6.1 worked example passing.
+What was done:
+- Raised P-12 (not-assessed list from IS 10500:2012, CLAUDE.md §9 item 5) and P-13 (how QC flags affect
+  status). The team approved option A for both (D-045, D-046).
+- Wrote `config/limits_is10500.json` (version is10500-2012-v1, verified_against_standard: false).
+- Tests first (28 in tests/test_compliance.py), then `backend/compliance/limits.py` and
+  `backend/compliance/engine.py`. The pipeline now writes 3 compliance rows per reading
+  (`store.upsert_compliance`).
+- Regenerated the compliance, verdict, not_assessed and limits_version of the F03 example JSON from the
+  engine itself (the old list was the blueprint's, with "organic carbon"). Added a test that keeps the
+  example identical to the engine's output. Updated docs/schema/README.md.
+Files created / changed: config/limits_is10500.json; backend/compliance/limits.py, engine.py;
+backend/pipeline.py; backend/store.py; tests/test_compliance.py; docs/schema/structured_result.example.json;
+docs/schema/README.md; architecture.md; decisions.md
+Tests run (Python 3.11.9, `.venv`, Windows):
+- `REQUIRE_EMULATOR=1 pytest -q` → 317 passed, 0 failed, 0 skipped (28 new)
+- `ruff check .` → All checks passed; `black --check backend scripts tests` → OK
+- Firmware unchanged, so `pio run` was not re-run.
+HUMAN TASKS raised: HT-18 verify the limits and the not-assessed list against the IS 10500:2012 text.
+Status: PARTIAL. F07 "Done when" (unit tests incl. the §6.1 worked example) is met; the blueprint's
+required re-verification of the limits against the standard awaits HT-18.
+
+### D-045 — Not-assessed list from the IS 10500:2012 tables (P-12)
+Type: APPROVED (P-12, approved by the team in the Claude Code session, 2026-10-30)
+Context: §6.1's list is partial, includes "organic carbon" (from the Kaggle potability data, not IS 10500)
+and omits bacteria.
+Options considered: A) full list from Tables 1-6; B) ~10 key items; C) the blueprint list as is.
+Decision: A. 44 parameters grouped by IS 10500 table: Table 1 colour, odour, taste; Table 2 (24 general
+parameters); Table 3 (11 toxic substances); Table 4 alpha and beta emitters; Table 5 pesticide residues;
+microbiological (E. coli, total coliform bacteria, viruses and protozoa). Written from knowledge of the
+standard, so marked unverified until HT-18.
+Rationale: Complete and honest; the most important invisible risk (bacteria) is always named.
+Consequences / follow-ups: Output channels may summarise the list; the PDF (F22) shows it in full.
+
+### D-046 — QC flags and IS 10500 status (P-13)
+Type: APPROVED (P-13, approved by the team in the Claude Code session, 2026-10-30)
+Context: The blueprint does not say how a flagged value is judged.
+Options considered: A) invalid → CANNOT_ASSESS, suspect → judged with a note; B) any flag → CANNOT_ASSESS;
+C) ignore flags.
+Decision: A. CANNOT_ASSESS for:
+- a missing value;
+- a range bit (1/2/4);
+- ADC_SATURATED;
+- TURBIDITY_NTU_EXTRAPOLATED.
+
+Spike, rate, flatline and TDS_UNCORRECTED values are judged, and the row note lists the flags. Only the
+parameter's own bits count, so a TDS problem never changes the pH row.
+Rationale: A broken sensor never shows up as "EXCEEDED", and the §6.1 worked example (an uncorrected TDS
+of 920 judged PERMISSIBLE_ONLY) still holds.
+Consequences / follow-ups: F10 uses the flags to require confirmation before CRITICAL alerts.
+
+### D-047 — Inclusive limits, no rounding before comparison
+Type: IN-SCOPE
+Decision: A value equal to a limit is inside it (pH 6.5 acceptable; TDS 500 acceptable, 2000 permissible).
+Values are compared at full precision.
+Rationale: IS 10500 states limits as maxima and ranges; "max 500" includes 500. Rounding first could
+move a value across a limit.
+Consequences / follow-ups: Displays may round, but statuses never depend on display rounding.
+
+### D-048 — One fixed English sentence per verdict
+Type: IN-SCOPE
+Decision: `VERDICT_TEXT` in `backend/compliance/engine.py` holds one sentence per verdict (the EXCEEDED
+sentence follows the §6.1 worked example). A test checks that no sentence contains "safe" and that each
+mentions IS 10500 and laboratory testing.
+Rationale: Every channel uses the same deterministic wording; GenAI (F16) may only rephrase around it,
+never change it.
+Consequences / follow-ups: Hindi and Punjabi versions come with the F10 templates and are reviewed by a
+native speaker.
+
+### D-049 — Limits file format and verification flag
+Type: IN-SCOPE
+Decision: `config/limits_is10500.json` has `_comment`, `version`, `standard`, `verified_against_standard`,
+per-parameter acceptable / permissible limits (`null` = no relaxation), the IS table number, a note, and
+`not_assessed` grouped by table. It is validated on load (all three parameters present, standard name,
+non-empty list without duplicates).
+Rationale: §6.1 requires a versioned JSON file. The flag makes the pending verification visible.
+Consequences / follow-ups: After HT-18 a new decision records the verification and sets the flag to true.
+
+### D-050 — Compliance runs in the pipeline; the example comes from the engine
+Type: IN-SCOPE
+Decision: `ProcessingPipeline` runs `assess()` after chemistry and upserts the 3 compliance rows per
+reading. The F03 example's compliance part is generated by the engine, and a test keeps them equal.
+Rationale: One pass per reading; the published example can never contradict the real engine.
+Consequences / follow-ups: The WQI (F08) is added to the same pipeline next.

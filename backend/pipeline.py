@@ -1,7 +1,7 @@
-"""Processing pipeline: raw -> calibration (F04) -> QC (F05) -> chemistry (F06) -> readings_clean.
+"""Processing pipeline: raw -> calibration (F04) -> QC (F05) -> chemistry (F06) -> IS 10500 (F07).
 
 The ingestion worker calls `process(device_id, from_ts)` after storing new raw rows (blueprint §2).
-Later stages (compliance F07, WQI F08) will be added here.
+Results go to readings_clean and the compliance table. The WQI stage (F08) will be added here.
 
 Which rows are recomputed? The Hampel check uses a CENTRED window, so new rows also change the
 spike flags of up to window//2 rows just before them. Flatline and rate-of-change look backwards.
@@ -28,6 +28,8 @@ from backend.calibration.apply import calibrate_reading
 from backend.calibration.history import calibration_set_for
 from backend.chemistry.derived import derive_chemistry
 from backend.chemistry.settings import chemistry_settings
+from backend.compliance.engine import assess
+from backend.compliance.limits import Is10500Limits, load_limits
 from backend.qc.run import run_qc
 from backend.qc.thresholds import Thresholds, load_thresholds
 
@@ -37,9 +39,15 @@ log = logging.getLogger("jal_drishti.pipeline")
 class ProcessingPipeline:
     """Implements the ingestion worker's Pipeline interface (backend/ingest/worker.py)."""
 
-    def __init__(self, conn: sqlite3.Connection, thresholds: Thresholds) -> None:
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        thresholds: Thresholds,
+        limits: Is10500Limits | None = None,
+    ) -> None:
         self.conn = conn
         self.th = thresholds
+        self.limits = limits if limits is not None else load_limits()
 
     def process(self, device_id: str, from_ts: int) -> int:
         """Recompute readings_clean for `device_id` from `from_ts`. Returns rows written."""
@@ -74,6 +82,10 @@ class ProcessingPipeline:
                 ec_us_cm=chem.ec_us_cm,
                 salinity_ppt=chem.salinity_ppt,
                 do_sat_mg_l=chem.do_sat_mg_l,
+            )
+            outcome = assess(reading.ph, reading.tds_ppm, reading.turb_ntu_est, flag, self.limits)
+            store.upsert_compliance(
+                self.conn, reading.device_id, reading.ts, outcome.rows, outcome.verdict.value
             )
         self.conn.commit()
         written = len(rows) - write_from

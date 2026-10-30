@@ -14,7 +14,8 @@ About the example:
 - Turbidity 6.5 is still on the relative scale, so its status is CANNOT_ASSESS.
 - `wqi` is `null` because the WQI formula is decided in F08 (CLAUDE.md §9 item 4).
 - EC uses the single factor k = 0.5 decided in F06 (P-11): 920 / 0.5 = 1840 uS/cm.
-- The not-assessed list is copied from the blueprint §6.1 table and will be checked in F07 (item 5).
+- The compliance rows, verdict and not-assessed list are produced by the F07 engine itself (a test
+  keeps them identical); the list is the IS 10500:2012 list of P-12.
 - The window stats, the event and the forecast are invented, to show the shape of those fields.
 
 Schema version: **1.1.0** (1.1.0 added the backend quality_flag bits from 64 up, F05 / P-8).

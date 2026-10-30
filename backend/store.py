@@ -15,7 +15,13 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from backend.ingest.records import RawReading
-from backend.structured_result import EventType, Parameter, ParameterStatus, Verdict
+from backend.structured_result import (
+    ComplianceRow,
+    EventType,
+    Parameter,
+    ParameterStatus,
+    Verdict,
+)
 
 # Stored in PRAGMA user_version. Bump it (and add a migration) when a table changes.
 DB_SCHEMA_VERSION = 1
@@ -299,3 +305,36 @@ def upsert_clean_reading(
             do_sat_mg_l,
         ),
     )
+
+
+def upsert_compliance(
+    conn: sqlite3.Connection,
+    device_id: str,
+    ts: int,
+    rows: Iterable[ComplianceRow],
+    overall_verdict: str,
+) -> None:
+    """Insert or recompute the IS 10500 rows of one reading (§4.2 compliance table).
+
+    Limits are stored as JSON {"min": .., "max": ..}; NULL permissible = no relaxation.
+    The caller commits.
+    """
+    for row in rows:
+        conn.execute(
+            "INSERT INTO compliance (device_id, ts, parameter, value, status, limit_acceptable, "
+            "limit_permissible, overall_verdict) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT (device_id, ts, parameter) DO UPDATE SET value = excluded.value, "
+            "status = excluded.status, limit_acceptable = excluded.limit_acceptable, "
+            "limit_permissible = excluded.limit_permissible, "
+            "overall_verdict = excluded.overall_verdict",
+            (
+                device_id,
+                ts,
+                row.parameter.value,
+                row.value,
+                row.status.value,
+                row.limit_acceptable.model_dump_json() if row.limit_acceptable else None,
+                row.limit_permissible.model_dump_json() if row.limit_permissible else None,
+                overall_verdict,
+            ),
+        )

@@ -1,0 +1,43 @@
+{
+  "_comment": "IS 10500:2012 drinking-water limits used by the compliance engine (F07, blueprint §6.1). Values are from blueprint §6.1; the not_assessed list is built from the IS 10500:2012 tables (P-12, decisions.md D-045). verified_against_standard stays false until the team has checked every entry against the IS 10500:2012 text (HUMAN TASK HT-18). Bump `version` whenever anything here changes.",
+  "version": "is10500-2012-v1",
+  "standard": "IS 10500:2012",
+  "verified_against_standard": false,
+  "parameters": {
+    "ph": {
+      "is_table": "Table 1",
+      "acceptable": {"min": 6.5, "max": 8.5},
+      "permissible": null,
+      "note": "No relaxation: outside 6.5-8.5 is exceeded."
+    },
+    "tds": {
+      "is_table": "Table 1",
+      "acceptable": {"min": null, "max": 500},
+      "permissible": {"min": null, "max": 2000},
+      "note": null
+    },
+    "turbidity": {
+      "is_table": "Table 1",
+      "acceptable": {"min": null, "max": 1},
+      "permissible": {"min": null, "max": 5},
+      "note": "Applies only to turbidity calibrated to NTU."
+    }
+  },
+  "not_assessed": {
+    "Table 1 - organoleptic and physical": ["colour", "odour", "taste"],
+    "Table 2 - general parameters": [
+      "aluminium", "ammonia", "anionic detergents", "barium", "boron", "calcium",
+      "chloramines", "chloride", "copper", "fluoride", "free residual chlorine", "iron",
+      "magnesium", "manganese", "mineral oil", "nitrate", "phenolic compounds", "selenium",
+      "silver", "sulphate", "sulphide", "total alkalinity", "total hardness", "zinc"
+    ],
+    "Table 3 - toxic substances": [
+      "cadmium", "cyanide", "lead", "mercury", "molybdenum", "nickel",
+      "polychlorinated biphenyls", "polynuclear aromatic hydrocarbons", "total arsenic",
+      "total chromium", "trihalomethanes"
+    ],
+    "Table 4 - radioactive substances": ["alpha emitters", "beta emitters"],
+    "Table 5 - pesticide residues": ["pesticide residues"],
+    "Microbiological requirements": ["E. coli", "total coliform bacteria", "viruses and protozoa"]
+  }
+}

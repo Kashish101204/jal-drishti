@@ -18,7 +18,7 @@ EN / HI / PA PDF reports (blueprint §1, §2).
 detect, predict, explain and communicate. The structured result (Pydantic-validated JSON) is the
 single source of truth for every output.
 
-**Current state (after S-07):** what exists so far:
+**Current state (after S-08):** what exists so far:
 - **F00 project setup:** tooling, CI and the setup checker.
 - **F03 structured result schema** (version 1.1.0).
 - **F02 cloud data layer:** Firebase security rules, an ingestion worker that copies device
@@ -29,8 +29,10 @@ single source of truth for every output.
   in `readings_clean`.
 - **F06 derived chemistry:** EC, coarse salinity and theoretical DO saturation, computed in the same
   pipeline.
+- **F07 IS 10500 compliance engine:** a per-parameter status and an overall verdict for every
+  reading, stored in the `compliance` table.
 
-Not built yet: the firmware (F01), compliance, WQI, analytics and every output channel.
+Not built yet: the firmware (F01), WQI, analytics and every output channel.
 
 ---
 
@@ -43,7 +45,7 @@ flowchart LR
   FW["ESP32 unified firmware (not built, F01)"] --> SD["SD card CSV buffer"]
   FW --> FB["Firebase RTDB /readings + security rules (F02, built)"]
   FB --> ING["ingest worker -> SQLite readings_raw (F02, built)"] --> CAL["calibrate (F04, built)"] --> QC["QC -> readings_clean (F05, built)"] --> CHEM["chemistry: EC, salinity, DO saturation (F06, built)"]
-  CHEM --> COMP["IS 10500 compliance (F07)"] --> WQI["WQI (F08)"] --> AN["analytics / ML (F11-F15)"]
+  CHEM --> COMP["IS 10500 compliance -> compliance table (F07, built)"] --> WQI["WQI (F08)"] --> AN["analytics / ML (F11-F15)"]
   AN --> SR[["STRUCTURED RESULT (F03, built: schema 1.0.0)"]]
   SR --> GEN["GenAI (F16-F21)"]
   SR --> TG["Telegram alerts (F10)"]
@@ -89,7 +91,9 @@ jal-drishti/
     qc/health.py                  daily per-sensor flagged fraction (F05)
     chemistry/settings.py         loads config/chemistry.yaml: the one EC<->TDS factor (F06)
     chemistry/derived.py          EC, salinity, Benson-Krause DO saturation + basis/limitation (F06)
-    compliance/ wqi/      empty packages
+    compliance/limits.py          loads + validates config/limits_is10500.json (F07)
+    compliance/engine.py          IS 10500 statuses, overall verdict, verdict sentences (F07)
+    wqi/      empty package
     ml/{anomaly,classify,attribution,forecast}/ ml/models/    empty
     genai/ genai/rag/  alerts/ alerts/channels/  reports/{templates,fonts}/  api/
   bot/  dashboard/                empty packages
@@ -101,6 +105,7 @@ jal-drishti/
   config/database.rules.json      Firebase Realtime Database security rules (F02)
   config/thresholds.yaml          QC thresholds, each with its source (F05)
   config/chemistry.yaml           the single EC<->TDS factor k = 0.5 (F06, P-11)
+  config/limits_is10500.json      IS 10500:2012 limits + not-assessed list, versioned (F07)
   data/raw/legacy/  data/cleaned/  data/labelled/  data/public/  data/synthetic/
   docs/blueprint/README.md        blueprint PDF must be placed here
   docs/schema/                    JSON Schema, synthetic example, README (F03)
@@ -110,6 +115,7 @@ jal-drishti/
   tests/test_database_rules.py  tests/test_ingest_emulator.py  tests/test_set_device_claim.py
   tests/test_calibration_{ph,tds,turbidity,metrics,history,apply}.py  tests/test_calibrate_script.py
   tests/test_qc_{checks,run,series,health}.py  tests/test_pipeline.py  tests/test_chemistry.py
+  tests/test_compliance.py
 ```
 
 ---
@@ -125,7 +131,7 @@ jal-drishti/
 | F04 | Calibration service | Must | PROTOTYPE (maths + tools tested; real calibration = HT-11..HT-15, blocked on F01) |
 | F05 | Quality-control pipeline | Must | IMPLEMENTED (thresholds partly PROVISIONAL: tune on real data) |
 | F06 | Derived chemistry | Must | PROTOTYPE (built + tested; DO table values to verify, HT-17) |
-| F07 | IS 10500 compliance engine | Must | PLANNED |
+| F07 | IS 10500 compliance engine | Must | PROTOTYPE (built + tested incl. §6.1 example; limits/list to verify, HT-18) |
 | F08 | Water Quality Index | Must | PLANNED |
 | F09 | Dashboard | Must / Should | PLANNED |
 | F10 | Telegram bot and alert engine | Must | PLANNED |
@@ -533,6 +539,69 @@ jal-drishti/
   - One EC/TDS factor is used everywhere, so the EC we report is consistent with how TDS was calculated.
   - A value is skipped, not guessed, when its input sensor is faulty.
 
+### 5.6 IS 10500 compliance engine (F07)
+
+- **Purpose and status:** the only code that decides whether water meets IS 10500:2012. It judges pH,
+  TDS and turbidity against versioned limits and gives an overall verdict. Every result carries the
+  list of parameters that require laboratory testing.
+  - PROTOTYPE: built and tested, including the §6.1 worked example. The blueprint requires the
+    limits and the list to be re-verified against the standard text (HT-18).
+- **Inputs:** a quality-checked reading (ph, tds_ppm, turb_ntu_est, quality_flag) and
+  `config/limits_is10500.json`.
+- **Outputs:**
+  - `ComplianceOutcome`: 3 `ComplianceRow`s, the verdict, the not-assessed list, the limits version
+    (exactly the F03 structured-result fields);
+  - rows in the §4.2 `compliance` table, written by the pipeline for every reading;
+  - `VERDICT_TEXT`: one fixed English sentence per verdict for every output channel.
+- **Key files:** `backend/compliance/engine.py`, `backend/compliance/limits.py`,
+  `config/limits_is10500.json`.
+- **Rules:**
+
+  | Parameter | Acceptable | Permissible (no alternative source) | Source |
+  |---|---|---|---|
+  | pH | 6.5-8.5 | no relaxation | §6.1, IS 10500 Table 1 |
+  | TDS (mg/L) | <= 500 | <= 2000 | §6.1, Table 1 |
+  | Turbidity (NTU) | <= 1 | <= 5 | §6.1, Table 1 (only once calibrated to NTU) |
+
+  - Inside the acceptable limit → ACCEPTABLE; else inside the permissible limit → PERMISSIBLE_ONLY;
+    else EXCEEDED.
+  - Limits are inclusive, and values are not rounded first (D-047).
+  - Overall verdict = worst status; NOT_ASSESSABLE if nothing could be judged (P-1).
+  - CANNOT_ASSESS (P-13) when there is no value (turbidity on the relative scale, or no valid reading)
+    or the value is physically invalid (range bit, ADC saturated, NTU outside the calibrated range).
+  - Suspect but valid values (spike, jump, flatline, TDS uncorrected) are judged, and the row note
+    names the flags.
+  - Not-assessed list (P-12): the 44 IS 10500:2012 parameters we do not measure, grouped by the
+    standard's tables (organoleptic, general, toxic, radioactive, pesticides, microbiological,
+    including E. coli and coliforms). "Organic carbon" is dropped; it is not an IS 10500 parameter.
+- **Verdict sentences (D-048):** none of them uses the word "safe" (tested), and each one points to
+  laboratory testing. Example: EXCEEDED → "Does not meet IS 10500:2012: at least one parameter is beyond
+  its permissible limit; laboratory confirmation required."
+- **Tests (28):** `test_compliance.py`:
+  - the limits file matches §6.1; the not-assessed list includes the key items, excludes organic
+    carbon, has no duplicates and no measured parameters;
+  - 13 boundary cases (pH 6.5 / 8.5 / 6.49 / 8.51, TDS 500 / 500.1 / 2000 / 2000.1, turbidity 1 / 1.01 /
+    5 / 5.01);
+  - the §6.1 worked example (EXCEEDED), plus its "if turbidity were calibrated" variant; acceptable
+    water with relative turbidity;
+  - P-13 cases: pH 15 → cannot assess; ADC saturation → NOT_ASSESSABLE; extrapolated NTU; a TDS spike
+    and uncorrected TDS judged with a note; a TDS problem never changes the pH row;
+  - the outcome builds a valid F03 structured result; one verdict sentence per verdict, none "safe";
+  - the pipeline writes 3 rows per reading;
+  - the published example JSON equals the engine's output.
+- **Known limitations:**
+  - Limits and the list come from the blueprint and from knowledge of the standard; they need HT-18.
+  - `limits_version` is in the structured result but not stored per row in the `compliance` table
+    (§4.2 has no column for it).
+  - Turbidity cannot be judged until a turbidity curve exists (HT-13).
+- **Viva notes:**
+  - The verdict comes from simple, tested comparisons with the IS 10500 limits. No ML or AI is involved.
+  - The worst parameter decides the verdict, so a good TDS can never hide a bad pH.
+  - A broken reading is "cannot assess", not "exceeded"; a suspicious one is judged but labelled.
+  - The list of what we did NOT test, including bacteria, is attached to every result, so a good
+    verdict is never mistaken for "safe to drink".
+  - The limits live in a versioned JSON file, so they can be corrected without changing code.
+
 ---
 
 ## 6. Data model
@@ -677,6 +746,8 @@ HT-11..HT-15. Subcommands: `window-stats` (mean/SD of a raw column over a time w
 **Recompute clean data (after saving a calibration):** `python -m backend.pipeline --device jd-node-01
 --from 0`. **QC thresholds:** edit `config/thresholds.yaml` (validated on start-up), then recompute.
 **EC/TDS factor:** `config/chemistry.yaml` (P-11); change only with a new decision, then recompute.
+**IS 10500 limits:** `config/limits_is10500.json`; any change needs a decision and a new `version`,
+then recompute.
 
 **Bot, dashboard:** not built yet.
 
@@ -760,6 +831,14 @@ Open:
 - **HT-14 Repeatability and drift.** On three different days, measure buffer 6.86 for 5 minutes and
   run `window-stats` (SD = repeatability) and `validate`. Report the outputs; the drift per day is then
   computed and recorded.
+- **HT-18 Verify the IS 10500 limits and the not-assessed list (F07; about 30 minutes; no hardware).**
+  Get the IS 10500:2012 text (BIS; library or mentor). Check against `config/limits_is10500.json`:
+  1. pH 6.5-8.5 with no relaxation; TDS 500 / 2000 mg/L; turbidity 1 / 5 NTU (Table 1).
+  2. Every name under `not_assessed` exists in the standard and sits in the table shown. Report
+     anything missing or extra (especially in Tables 2 and 3) and how microbiological requirements
+     are numbered in your edition.
+  3. Report "all match" or the list of differences, plus the edition/amendment you used. Claude Code
+     then updates the file, bumps `version`, sets `verified_against_standard: true` and logs a decision.
 - **HT-17 Verify the DO-saturation table (F06; about 10 minutes; no hardware).** In APHA Standard Methods,
   section 4500-O, find the table of oxygen solubility in fresh water at 1 atm (library or mentor).
   Compare these values (mg/L) used in `tests/test_chemistry.py`: 0 C 14.621, 5 C 12.770, 10 C 11.288,
@@ -798,3 +877,4 @@ Open:
 | 2026-10-30 | S-05 | F04: calibration maths (pH + Nernst, TDS, turbidity), metrics, history, apply, calibrate CLI; P-5, P-6 approved; PROTOTYPE until real calibration |
 | 2026-10-30 | S-06 | F05: QC checks, per-sensor flag bits (schema 1.1.0), thresholds.yaml, pipeline raw -> calibrate -> QC -> readings_clean; P-7..P-10 approved |
 | 2026-10-30 | S-07 | F06: EC, salinity, Benson-Krause DO saturation with basis/limitation, in the pipeline; single EC<->TDS factor 0.5 (P-11); PROTOTYPE until HT-17 |
+| 2026-10-30 | S-08 | F07: IS 10500 engine (inclusive limits, P-13 flag rules, worst-of + NOT_ASSESSABLE), 44-item not-assessed list (P-12), compliance table, verdict sentences; PROTOTYPE until HT-18 |
