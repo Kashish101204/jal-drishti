@@ -12,3 +12,5 @@ fastapi==0.115.5
 apscheduler==3.10.4
 # F02 cloud data layer (P-2 approved, decisions.md D-019)
 firebase-admin==6.6.0
+# F05 QC thresholds file (P-7 approved, decisions.md D-035)
+PyYAML==6.0.2

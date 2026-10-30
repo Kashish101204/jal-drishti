@@ -51,7 +51,7 @@ def _invalid(data: dict, match: str) -> None:
 
 def test_example_validates_and_is_labelled_synthetic(example: dict):
     result = StructuredResult.model_validate(example)
-    assert result.schema_version == SCHEMA_VERSION == "1.0.0"
+    assert result.schema_version == SCHEMA_VERSION == "1.1.0"
     assert result.source == "synthetic"  # CLAUDE.md §8: synthetic data is always labelled
 
 

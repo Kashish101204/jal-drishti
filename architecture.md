@@ -18,15 +18,17 @@ EN / HI / PA PDF reports (blueprint §1, §2).
 detect, predict, explain and communicate. The structured result (Pydantic-validated JSON) is the
 single source of truth for every output.
 
-**Current state (after S-05):** the project skeleton, tooling, CI and setup checker (F00); the structured
-result schema (F03); the calibration service (F04, maths and tools; no real calibration yet); and the
-cloud data layer (F02):
-- Firebase security rules;
-- an ingestion worker that copies device readings from Firebase into SQLite;
-- the SQLite store with every table.
+**Current state (after S-06):** what exists so far:
+- **F00 project setup:** tooling, CI and the setup checker.
+- **F03 structured result schema** (version 1.1.0).
+- **F02 cloud data layer:** Firebase security rules, an ingestion worker that copies device
+  readings into SQLite, and the SQLite store with every table. Tested on the emulator, but not yet
+  deployed to the real project.
+- **F04 calibration service:** maths and tools. No real calibration has been done yet.
+- **F05 quality control:** a pipeline that turns raw readings into calibrated, quality-flagged rows
+  in `readings_clean`.
 
-F02 is tested end to end on the Firebase emulator, but not yet deployed to the real project. No
-firmware, QC, chemistry, compliance or output code exists yet.
+Not built yet: the firmware (F01), chemistry, compliance, WQI, analytics and every output channel.
 
 ---
 
@@ -38,7 +40,7 @@ Target pipeline (blueprint §2). Boxes marked `(not built)` do not exist yet.
 flowchart LR
   FW["ESP32 unified firmware (not built, F01)"] --> SD["SD card CSV buffer"]
   FW --> FB["Firebase RTDB /readings + security rules (F02, built)"]
-  FB --> ING["ingest worker -> SQLite readings_raw (F02, built)"] --> CAL["calibrate (F04, built; not yet wired into a pipeline)"] --> QC["QC (F05)"] --> CHEM["chemistry (F06)"]
+  FB --> ING["ingest worker -> SQLite readings_raw (F02, built)"] --> CAL["calibrate (F04, built)"] --> QC["QC -> readings_clean (F05, built)"] --> CHEM["chemistry (F06)"]
   CHEM --> COMP["IS 10500 compliance (F07)"] --> WQI["WQI (F08)"] --> AN["analytics / ML (F11-F15)"]
   AN --> SR[["STRUCTURED RESULT (F03, built: schema 1.0.0)"]]
   SR --> GEN["GenAI (F16-F21)"]
@@ -76,7 +78,14 @@ jal-drishti/
     calibration/metrics.py        MAE, RMSE, R^2, repeatability, drift (F04)
     calibration/history.py        calibration_history storage + which calibration applies (F04)
     calibration/apply.py          raw reading -> calibrated reading (F04)
-    qc/ qc/ chemistry/ compliance/ wqi/      empty packages
+    pipeline.py                   readings_raw -> calibrate -> QC -> readings_clean (F05)
+    qc/thresholds.py              loads + validates config/thresholds.yaml (F05)
+    qc/checks.py                  range, Hampel spike, flatline, rate-of-change checks (F05)
+    qc/run.py                     all checks -> per-sensor quality_flag bits (F05)
+    qc/flags.py                   which bits belong to which sensor; ML / alert helpers (F05)
+    qc/series.py                  gaps, short-gap interpolation, spike replacement, on demand (F05)
+    qc/health.py                  daily per-sensor flagged fraction (F05)
+    chemistry/ compliance/ wqi/      empty packages
     ml/{anomaly,classify,attribution,forecast}/ ml/models/    empty
     genai/ genai/rag/  alerts/ alerts/channels/  reports/{templates,fonts}/  api/
   bot/  dashboard/                empty packages
@@ -86,6 +95,7 @@ jal-drishti/
   scripts/calibrate.py            team calibration command: fit, save, window-stats, validate (F04)
   config/README.md                config files added by later features
   config/database.rules.json      Firebase Realtime Database security rules (F02)
+  config/thresholds.yaml          QC thresholds, each with its source (F05)
   data/raw/legacy/  data/cleaned/  data/labelled/  data/public/  data/synthetic/
   docs/blueprint/README.md        blueprint PDF must be placed here
   docs/schema/                    JSON Schema, synthetic example, README (F03)
@@ -94,6 +104,7 @@ jal-drishti/
   tests/test_store.py  tests/test_ingest_records.py  tests/test_ingest_worker.py
   tests/test_database_rules.py  tests/test_ingest_emulator.py  tests/test_set_device_claim.py
   tests/test_calibration_{ph,tds,turbidity,metrics,history,apply}.py  tests/test_calibrate_script.py
+  tests/test_qc_{checks,run,series,health}.py  tests/test_pipeline.py
 ```
 
 ---
@@ -107,7 +118,7 @@ jal-drishti/
 | F02 | Cloud data layer | Must | PROTOTYPE (tested on emulator; live deploy = HT-08..HT-10) |
 | F03 | Structured result schema | Must | IMPLEMENTED (schema 1.0.0) |
 | F04 | Calibration service | Must | PROTOTYPE (maths + tools tested; real calibration = HT-11..HT-15, blocked on F01) |
-| F05 | Quality-control pipeline | Must | PLANNED |
+| F05 | Quality-control pipeline | Must | IMPLEMENTED (thresholds partly PROVISIONAL: tune on real data) |
 | F06 | Derived chemistry | Must | PLANNED |
 | F07 | IS 10500 compliance engine | Must | PLANNED |
 | F08 | Water Quality Index | Must | PLANNED |
@@ -328,8 +339,8 @@ jal-drishti/
   - Status: PROTOTYPE. The maths, storage and command-line tool are built and tested with synthetic
     numbers. No real calibration has been done yet (HT-11..HT-15, which need the F01 firmware to upload
     raw mV).
-  - Not yet wired into the ingestion pipeline. That happens together with QC in F05, which writes
-    `readings_clean` (D-032).
+  - Wired into the pipeline in S-06 (F05): every reading is calibrated with the calibration in force
+    at its time before QC.
 - **Inputs:**
   - a `RawReading` (raw mV, temperature, quality_flag);
   - the device's calibration history (`calibration_history` table);
@@ -384,7 +395,8 @@ jal-drishti/
     `analogReadMilliVolts()`, so it may be slightly off until HT-11.
   - The pH isopotential point is assumed to be 7.
   - The turbidity curve is linear in volts. Real modules are often non-linear, so the valid range matters.
-  - Recalibration does not yet trigger reprocessing of old readings; that comes with the pipeline in F05.
+  - Saving a calibration does not reprocess automatically. Run
+    `python -m backend.pipeline --device <id> --from 0` afterwards (printed in the how-to-run steps).
 - **Viva notes:**
   - The board sends raw millivolts, so calibration can be redone at any time in software without
     reflashing.
@@ -397,16 +409,82 @@ jal-drishti/
   - Every calibration is kept with who did it and on what reference values, and the quality numbers
     (MAE, RMSE, R^2, repeatability, drift) go straight into the report.
 
+### 5.4 Quality-control pipeline (F05)
+
+- **Purpose and status:** checks every calibrated reading for physically impossible values, spikes,
+  stuck sensors and implausible jumps. It marks problems per sensor with quality_flag bits, keeps every
+  value, and writes the result to `readings_clean`. IMPLEMENTED; several thresholds are provisional
+  starting values to tune on real data (D-038).
+- **Inputs:** `readings_raw` rows (F02), calibrated with F04; `config/thresholds.yaml`.
+- **Outputs:**
+  - `readings_clean` rows: ph, tds_ppm, temp_c, turb_rel, turb_ntu_est, quality_flag. The chemistry
+    columns stay empty until F06.
+  - On demand: gap list, gap-filled and spike-replaced series for ML or charts (marked, never stored;
+    P-10), and the daily flagged fraction per sensor.
+- **Key files:** `backend/pipeline.py`, `backend/qc/{thresholds,checks,run,flags,series,health}.py`,
+  `config/thresholds.yaml`.
+- **Checks (§5.2) and where their numbers come from:**
+
+  | Check | Rule | Values (source) |
+  |---|---|---|
+  | Physical range | value outside [min, max] sets the range bit; value kept | pH 0-14, TDS 0-5000 ppm, temp 0-50 C (§5.2); turb_rel 0-100 % (§1.3) |
+  | Hampel spike | \|x - median\| > max(3 x 1.4826 x MAD, min_deviation) in a centred window | window 7, 3 x MAD (§5.2); min_deviation pH 0.1, TDS 10, turb 2 %, temp 0.5 C (provisional) |
+  | Flatline | SD of the last N samples < max_sd (pH, TDS, turbidity; not temperature) | N = 10; max_sd pH 0.001, TDS 0.01, turb 0.001 (provisional) |
+  | Rate of change | \|change\| per minute > limit; flags the later sample | pH 0.5, TDS 100 ppm, turb 20 %, temp 1 C per minute (provisional) |
+  | Gaps | step > 1.5 x expected interval; interpolate only gaps up to 5 min, on demand | interval 60 s (until F01), 1.5 (provisional), 300 s (§5.2) |
+  | Cross-check (P-9) | temperature outside a plausible water range | 5-40 C (provisional). EC vs TDS and temp vs ambient: not applicable (EC is derived from TDS; no ambient sensor) |
+  | TDS status | no TDS reference fit yet | always set until HT-12 (§3.3, CLAUDE.md §8) |
+  | NTU status | NTU outside the curve's valid range | from F04 (D-028) |
+  | Health score | fraction of samples per IST day with a fault bit, per sensor | §5.2; calibration-status bits excluded |
+
+- **Recompute rule (D-040):** for `process(device, from_ts)` the pipeline loads `max(window, N) +
+  window//2` earlier rows as context, recomputes everything from there, and writes only rows from
+  `window//2` rows before from_ts onward. Older rows are never touched. `--from 0` recomputes all
+  (after a new calibration).
+- **Helpers for later features (§5.2 "excluded from ML, cannot alone trigger an alert"):**
+  `parameter_flagged(flag, sensor)`, `usable_for_ml(flag, sensors)`, `fault_flagged(flag, sensor)`.
+- **Tests (42):**
+  - `test_qc_checks.py`: blueprint values in the config; range boundaries; Hampel catches a single
+    spike, ignores noise and lasting steps, handles constant series and the newest sample; flatline
+    from the Nth sample, not on noise or short series; rate uses real elapsed time; invalid Hampel
+    windows rejected.
+  - `test_qc_run.py`: clean series gives 0; firmware bits kept; TDS-uncorrected on every row; NTU
+    extrapolation; 5 range/plausibility cases; a TDS spike flags TDS only; flatlined TDS (the G5
+    example); time order enforced; mask helpers.
+  - `test_qc_series.py`: short vs long gaps; only short gaps filled, with filled points marked and
+    measured values unchanged; spike replaced by the median and marked.
+  - `test_qc_health.py`: IST day boundary; per-sensor fractions; calibration-status bits ignored.
+  - `test_pipeline.py`: raw becomes calibrated clean rows; a spike is flagged but kept; back-fill
+    rewrites only rows whose context changed; recalibration reprocesses old rows; nothing new writes
+    nothing; the ingestion worker feeds the pipeline.
+  - Also run by hand from the command line on a throwaway database with a synthetic TDS spike.
+- **Known limitations:**
+  - Provisional thresholds (marked in the YAML) must be tuned once real logs exist.
+  - If the F01 firmware sent `turb_pct` as a whole number, clear water would read a constant value
+    and set TURBIDITY_FLATLINE all the time. F01 must send a decimal (seen in the S-06 command-line
+    run with synthetic constant turbidity).
+  - Flatline flags from the Nth identical sample, not the first ones of the run.
+  - The two §5.2 cross-checks that need an independent EC sensor or ambient temperature are not
+    possible with the frozen hardware (P-9).
+- **Viva notes:**
+  - We never delete or change a reading. We attach flags that say which sensor looks wrong and why.
+  - Hampel compares each value with the median of its neighbours, so a single wild value is caught
+    but a real lasting change in the water is not.
+  - Flags are per sensor, so a TDS problem cannot silence a genuine pH alert.
+  - Gaps are only filled for short gaps, only for ML or charts, and the filled points are marked;
+    the stored data contains only real measurements.
+  - Thresholds live in one YAML file with their source, so tuning needs no code change.
+
 ---
 
 ## 6. Data model
 
-**Structured result (F03, schema version 1.0.0)**: built. Full definition in
+**Structured result (F03, schema version 1.1.0)**: built. Full definition in
 `backend/structured_result.py`; JSON Schema in `docs/schema/structured_result.schema.json`.
 
 | Field | Type | Notes |
 |---|---|---|
-| `schema_version` | "1.0.0" | fixed |
+| `schema_version` | "1.1.0" | fixed (1.1.0 added backend flag bits, P-8) |
 | `source` | real / synthetic / public | honesty label (CLAUDE.md §8) |
 | `device_id`, `area_id` | string | |
 | `generated_at` | int | UTC epoch seconds |
@@ -425,7 +503,11 @@ jal-drishti/
 
 **`quality_flag` bits (§3.2, `QualityFlag` in code):** 1 pH out of range, 2 TDS out of range,
 4 turbidity out of range, 8 temperature sensor error, 16 ADC saturated, 32 SD error recovered.
-F05 may add higher bits for backend QC checks.
+Backend QC bits (F05, P-8): 64 temp out of range (0-50 C) · 128 TDS uncorrected · 256 NTU
+extrapolated · 512/1024/2048/4096 spike pH/TDS/turbidity/temp · 8192/16384/32768 flatline
+pH/TDS/turbidity · 65536/131072/262144/524288 rate of change pH/TDS/turbidity/temp · 1048576 temp
+implausible. The backend range check also sets 1/2/4. Which bits belong to which sensor:
+`backend/qc/flags.py`.
 
 **Firebase Realtime Database (§4.1, F02)**: paths and field names exactly as the blueprint.
 
@@ -454,7 +536,8 @@ Not built yet: SD record format (§3.2, F01).
 - `ReadingSource` (`backend/ingest/source.py`): `device_ids()` and `fetch(device_id, start_key, limit)`.
   Implemented by `FirebaseSource` (Admin SDK) and by an in-memory fake in the tests.
 - `Pipeline` (`backend/ingest/worker.py`): `process(device_id, from_ts)` means "recompute this device
-  from this time onward". `NoPipeline` only logs until F04/F05 provide the real one.
+  from this time onward". Implemented by `QcPipeline` (`backend/pipeline.py`), which the worker uses;
+  `NoPipeline` remains for tests.
 - `backend/store.py`: `connect()`, `insert_raw_readings()`, `latest_raw_ts()`.
 
 Not built yet: `LLMClient` (§8.1, F16), `AlertChannel` (§9.1, F10).
@@ -532,6 +615,9 @@ HT-11..HT-15. Subcommands: `window-stats` (mean/SD of a raw column over a time w
 
 **Tag a device account (team, needs the service-account key):**
 `python -m scripts.set_device_claim --email <device email> --device-id jd-node-01`.
+
+**Recompute clean data (after saving a calibration):** `python -m backend.pipeline --device jd-node-01
+--from 0`. **QC thresholds:** edit `config/thresholds.yaml` (validated on start-up), then recompute.
 
 **Bot, dashboard:** not built yet.
 
@@ -615,6 +701,9 @@ Open:
 - **HT-14 Repeatability and drift.** On three different days, measure buffer 6.86 for 5 minutes and
   run `window-stats` (SD = repeatability) and `validate`. Report the outputs; the drift per day is then
   computed and recorded.
+- **HT-16 Tune QC thresholds (F05, after F01 has logged at least a few days).** Nothing to do now.
+  Once real logs exist, Claude Code will report the flag rates per check, and the team decides which
+  PROVISIONAL values in `config/thresholds.yaml` to change.
 - **HT-10 Prove the live database is not public (F02).** In a private browser window, open
   `<FIREBASE_DATABASE_URL>/readings.json` and `<FIREBASE_DATABASE_URL>/.json`. Both must show
   `"Permission denied"`. Report what you see.
@@ -640,3 +729,4 @@ Open:
 | 2026-10-30 | S-03 | F03: structured result schema 1.0.0 with self-consistency rules, example, JSON Schema; P-1 approved |
 | 2026-10-30 | S-04 | F02: security rules + emulator tests, ingestion worker, SQLite store (all tables + readings_raw); P-2..P-4 approved; PROTOTYPE until live deploy |
 | 2026-10-30 | S-05 | F04: calibration maths (pH + Nernst, TDS, turbidity), metrics, history, apply, calibrate CLI; P-5, P-6 approved; PROTOTYPE until real calibration |
+| 2026-10-30 | S-06 | F05: QC checks, per-sensor flag bits (schema 1.1.0), thresholds.yaml, pipeline raw -> calibrate -> QC -> readings_clean; P-7..P-10 approved |

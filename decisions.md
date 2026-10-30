@@ -580,3 +580,122 @@ Decision:
 Rationale: Hard to misuse, easy to demonstrate in the viva, and it keeps in-sample fit and real
 accuracy clearly apart.
 Consequences / follow-ups: The F09 dashboard Calibration page can call the same functions later.
+
+---
+
+## Step S-06 — Quality-control pipeline   (2026-10-30)
+Feature(s): F05 (Quality-control pipeline); wires F04 into processing
+Blueprint sections: §5.2 (QC checks, health score, flagged rows), §3.2 (quality_flag bits), §3.3 (TDS
+flag until corrected), §1.3 (relative turbidity 0-100 %), §2 (pipeline), §4.4 (recompute after back-fill)
+Goal: Physical range, Hampel spike, flatline, rate-of-change, gap handling, cross-checks and the daily
+sensor-health score; flagged rows kept but usable to exclude from ML and from alerting on their own;
+the pipeline raw -> calibrated -> quality-checked -> readings_clean.
+What was done:
+- Raised P-7 (PyYAML), P-8 (backend flag bits), P-9 (cross-checks possible with frozen hardware) and P-10
+  (never store invented values). The team approved option A for all four (D-035, D-036, D-037, D-039).
+- Wrote `config/thresholds.yaml`. Each value cites §5.2/§1.3 or is marked PROVISIONAL (D-038).
+- Tests first (42 in 5 files), then `backend/qc/{thresholds,checks,run,flags,series,health}.py`,
+  `backend/pipeline.py` (QcPipeline + CLI) and store helpers. The ingestion worker's entry point now
+  uses QcPipeline.
+- Structured-result schema bumped 1.0.0 -> 1.1.0 (new QualityFlag members; JSON shape unchanged).
+  Updated the example, the generated JSON Schema, docs/schema/README.md and the version assertion in
+  tests/test_structured_result.py.
+- Ran `python -m backend.pipeline` by hand on a throwaway database with 30 synthetic minutes and one TDS
+  spike. The spike was flagged TDS_SPIKE + TDS_RATE and kept; pH was not flagged; every row had
+  TDS_UNCORRECTED. Constant synthetic turbidity was flagged TURBIDITY_FLATLINE, which is correct, but it
+  shows the firmware must send turb_pct as a decimal (D-038 follow-up).
+- Documentation fix: an S-05 edit had left a broken layout line ("qc/ qc/ chemistry/ ...") in
+  architecture.md §3. Corrected in this step.
+Files created / changed: config/thresholds.yaml; backend/qc/thresholds.py, checks.py, run.py, flags.py,
+series.py, health.py; backend/pipeline.py; backend/store.py (raw loaders, clean upsert);
+backend/ingest/worker.py (uses QcPipeline); backend/structured_result.py (QualityFlag, 1.1.0);
+docs/schema/structured_result.example.json, structured_result.schema.json, README.md;
+tests/test_qc_checks.py, test_qc_run.py, test_qc_series.py, test_qc_health.py, test_pipeline.py;
+tests/test_structured_result.py (version 1.1.0); requirements.txt (PyYAML); architecture.md; decisions.md
+Tests run (Python 3.11.9, `.venv`, Windows):
+- `REQUIRE_EMULATOR=1 pytest -q` → 264 passed, 0 failed, 0 skipped (42 new)
+- `ruff check .` → All checks passed; `black --check backend scripts tests` → OK
+- Firmware unchanged, so `pio run` was not re-run.
+HUMAN TASKS raised: HT-16 tune the provisional QC thresholds once F01 has logged real data (nothing to do now).
+Status: DONE (F05 "Done when": each check unit-tested with crafted series). The provisional thresholds
+are an open tuning item, not a missing feature.
+
+### D-035 — PyYAML for config/thresholds.yaml (P-7)
+Type: APPROVED (P-7, approved by the team in the Claude Code session, 2026-10-30)
+Context: §12.1 and CLAUDE.md §6 name config/thresholds.yaml; YAML needs a library not on the approved list.
+Options considered: A) PyYAML; B) thresholds.json; C) as is.
+Decision: A. PyYAML==6.0.2, read with `yaml.safe_load`, then validated by a Pydantic model (unknown keys,
+missing parameters or an invalid Hampel window fail at start-up).
+Rationale: Keeps the blueprint file name, and every threshold can carry a comment with its source.
+Consequences / follow-ups: Later threshold sets (alerts, F10) go in the same file.
+
+### D-036 — Backend quality-flag bits (P-8)
+Type: APPROVED (P-8, approved by the team in the Claude Code session, 2026-10-30)
+Context: §3.2 defines firmware bits 1-32; §5.2 names spike, jump and consistency flags without bits.
+Options considered: A) per-parameter, per-check bits from 64 up; B) one suspect bit per sensor; C) as is.
+Decision: A. Bits 1-32 unchanged.
+- 64 temp out of range
+- 128 TDS uncorrected
+- 256 NTU extrapolated
+- 512-4096 spike (pH, TDS, turbidity, temp)
+- 8192-32768 flatline (pH, TDS, turbidity)
+- 65536-524288 rate (pH, TDS, turbidity, temp)
+- 1048576 temp implausible
+
+The backend range check also sets 1/2/4. The structured-result schema becomes 1.1.0.
+Rationale: Later stages know which sensor and which check fired, so a TDS problem never blocks a pH alert.
+Consequences / follow-ups: `backend/qc/flags.py` maps bits to sensors; F10 and F13 use its helpers.
+
+### D-037 — Cross-checks limited to temperature plausibility (P-9)
+Type: APPROVED (P-9, approved by the team in the Claude Code session, 2026-10-30)
+Context: §5.2 asks for "EC consistent with TDS" and "temperature vs ambient". EC is computed FROM TDS
+(§5.3), and there is no ambient sensor (hardware frozen).
+Options considered: A) plausibility only, the others documented as not applicable; B) a weather API;
+C) as is.
+Decision: A. TEMP_IMPLAUSIBLE when the temperature is outside 5-40 C (provisional). The two other checks
+are documented as not possible with this hardware.
+Rationale: No fake checks, and no new third-party service.
+Consequences / follow-ups: The report states the limitation.
+
+### D-038 — Provisional QC threshold values
+Type: IN-SCOPE
+Context: §5.2 gives the range limits, the Hampel window and 3 x MAD, and "short gaps under 5 minutes",
+but no values for flatline, rate of change or minimum spike size.
+Decision: Starting values, each marked PROVISIONAL in config/thresholds.yaml:
+- Hampel min_deviation: pH 0.1, TDS 10 ppm, turbidity 2 %, temp 0.5 C.
+- Flatline: 10 samples; max SD pH 0.001, TDS 0.01, turbidity 0.001; not applied to temperature.
+- Rate of change per minute: pH 0.5, TDS 100 ppm, turbidity 20 %, temp 1 C.
+- Gap factor 1.5; expected interval 60 s until F01 fixes it.
+- Plausible temperature 5-40 C.
+Health-score days start at IST midnight (CLAUDE.md §6).
+Rationale: Engineering estimates that will not flag ordinary ADC noise but will flag stuck or wildly
+jumping sensors. They are deliberately visible and easy to change.
+Consequences / follow-ups:
+- HT-16 tunes them on real logs.
+- F01 must send turb_pct (and the other converted values) as decimals; whole-number output would
+  trigger flatline flags in steady water.
+- When F01 fixes the sampling interval, set gaps.expected_interval_s.
+
+### D-039 — Never store invented values (P-10)
+Type: APPROVED (P-10, approved by the team in the Claude Code session, 2026-10-30)
+Context: §5.2 mentions short-gap interpolation, optional median replacement and a "gap record".
+Options considered: A) on demand only; B) store interpolated rows with a bit; C) as is.
+Decision: A. `readings_clean` holds only measured readings and their flags. `backend/qc/series.py`
+produces gap lists, gap-filled series and spike-replaced series on demand, with every invented point
+marked. Gaps and the daily health score are computed from `readings_clean` when needed; no new tables.
+Rationale: An invented value stored as a reading could trigger or block an alert (CLAUDE.md §2).
+Consequences / follow-ups: F14 forecasting prep and F09 charts call these functions.
+
+### D-040 — Pipeline recompute window and placement
+Type: IN-SCOPE
+Context: §4.4 requires recomputing windows after late back-filled rows. The Hampel window is centred, so
+new rows change the flags of the rows just before them.
+Decision:
+- `backend/pipeline.py` (a module in backend/, like store.py) holds `QcPipeline`.
+- `process(device, from_ts)` loads `max(window, N) + window//2` earlier raw rows as context plus every
+  row from from_ts onward. It calibrates each row with the calibration in force at its time, runs QC,
+  and upserts only rows from `window//2` rows before from_ts onward (chemistry columns untouched).
+- `python -m backend.pipeline --device X --from 0` recomputes everything, e.g. after a new calibration.
+Rationale: Exactly the rows whose result can change are rewritten. Older rows are never touched (tested).
+Consequences / follow-ups: F06-F08 stages are added inside `process`. Saving a calibration does not yet
+trigger reprocessing automatically; the how-to-run docs give the command.

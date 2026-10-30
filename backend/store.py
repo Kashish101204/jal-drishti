@@ -228,3 +228,57 @@ def latest_raw_ts(conn: sqlite3.Connection, device_id: str) -> int | None:
         "SELECT MAX(ts) FROM readings_raw WHERE device_id = ?", (device_id,)
     ).fetchone()
     return row[0]
+
+
+_RAW_COLUMNS = "device_id, ts, ph, ph_mv, tds_ppm, tds_mv, temp_c, turb_rel, turb_mv, quality_flag"
+
+
+def _raw(row: sqlite3.Row) -> RawReading:
+    return RawReading(*row)
+
+
+def raw_readings_before(
+    conn: sqlite3.Connection, device_id: str, ts: int, limit: int
+) -> list[RawReading]:
+    """The `limit` newest raw readings strictly before `ts`, oldest first (context for QC)."""
+    rows = conn.execute(
+        f"SELECT {_RAW_COLUMNS} FROM readings_raw WHERE device_id = ? AND ts < ? "
+        "ORDER BY ts DESC LIMIT ?",
+        (device_id, ts, limit),
+    ).fetchall()
+    return [_raw(r) for r in reversed(rows)]
+
+
+def raw_readings_from(conn: sqlite3.Connection, device_id: str, ts: int) -> list[RawReading]:
+    """All raw readings at or after `ts`, oldest first."""
+    rows = conn.execute(
+        f"SELECT {_RAW_COLUMNS} FROM readings_raw WHERE device_id = ? AND ts >= ? ORDER BY ts",
+        (device_id, ts),
+    ).fetchall()
+    return [_raw(r) for r in rows]
+
+
+def upsert_clean_reading(
+    conn: sqlite3.Connection,
+    device_id: str,
+    ts: int,
+    ph: float,
+    tds_ppm: float,
+    temp_c: float,
+    turb_rel: float,
+    turb_ntu_est: float | None,
+    quality_flag: int,
+) -> None:
+    """Insert or recompute one readings_clean row. Chemistry columns (F06) are left untouched.
+
+    The caller commits.
+    """
+    conn.execute(
+        "INSERT INTO readings_clean "
+        "(device_id, ts, ph, tds_ppm, temp_c, turb_rel, turb_ntu_est, quality_flag) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT (device_id, ts) DO UPDATE SET ph = excluded.ph, "
+        "tds_ppm = excluded.tds_ppm, temp_c = excluded.temp_c, turb_rel = excluded.turb_rel, "
+        "turb_ntu_est = excluded.turb_ntu_est, quality_flag = excluded.quality_flag",
+        (device_id, ts, ph, tds_ppm, temp_c, turb_rel, turb_ntu_est, quality_flag),
+    )

@@ -152,6 +152,8 @@ def main(argv: list[str] | None = None) -> None:
     from dotenv import load_dotenv
 
     from backend.ingest.source import FirebaseSource, create_app_from_env
+    from backend.pipeline import QcPipeline
+    from backend.qc.thresholds import load_thresholds
 
     parser = argparse.ArgumentParser(description="JAL-DRISHTI ingestion worker (blueprint §4.4)")
     parser.add_argument("--once", action="store_true", help="run a single pass and exit")
@@ -162,7 +164,7 @@ def main(argv: list[str] | None = None) -> None:
     load_dotenv()
     conn = store.connect(store.sqlite_path_from_url(os.environ["DATABASE_URL"]))
     source = FirebaseSource(create_app_from_env())
-    pipeline = NoPipeline()
+    pipeline = QcPipeline(conn, load_thresholds())  # calibration + QC -> readings_clean (F05)
 
     ingest_once(source, conn, pipeline, full_resync=args.resync)
     if args.once:

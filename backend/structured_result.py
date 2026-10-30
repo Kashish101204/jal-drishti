@@ -30,7 +30,8 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # Bump the major part when a change could break a reader of older results.
-SCHEMA_VERSION = "1.0.0"
+# 1.1.0 (F05, P-8): backend quality_flag bits from 64 up; JSON shape unchanged.
+SCHEMA_VERSION = "1.1.0"
 
 # The standard every verdict refers to (blueprint §6.1).
 IS10500_STANDARD = "IS 10500:2012"
@@ -45,14 +46,34 @@ EpochSeconds = Annotated[int, Field(ge=0, description="UTC epoch seconds")]
 
 
 class QualityFlag(IntFlag):
-    """Firmware quality_flag bits, blueprint §3.2. Later QC stages (F05) may add higher bits."""
+    """quality_flag bits. 1-32: firmware, blueprint §3.2 (unchanged). 64 and up: backend QC (F05,
+    P-8, decisions.md D-036), one bit per parameter per check, so later stages know WHICH sensor
+    is suspect. The backend range check on calibrated values also sets bits 1, 2 and 4.
+    """
 
+    # --- firmware, §3.2 ---
     PH_OUT_OF_RANGE = 1
     TDS_OUT_OF_RANGE = 2
     TURBIDITY_OUT_OF_RANGE = 4
     TEMP_SENSOR_ERROR = 8
     ADC_SATURATED = 16
     SD_ERROR_RECOVERED = 32
+    # --- backend QC, F05 / §5.2 ---
+    TEMP_OUT_OF_RANGE = 64  # outside 0-50 C (§5.2)
+    TDS_UNCORRECTED = 128  # no TDS reference fit yet: indicative only (§3.3)
+    TURBIDITY_NTU_EXTRAPOLATED = 256  # outside the turbidity curve's valid range (§5.1)
+    PH_SPIKE = 512  # Hampel filter (§5.2)
+    TDS_SPIKE = 1024
+    TURBIDITY_SPIKE = 2048
+    TEMP_SPIKE = 4096
+    PH_FLATLINE = 8192  # SD near zero for N samples (§5.2)
+    TDS_FLATLINE = 16384
+    TURBIDITY_FLATLINE = 32768
+    PH_RATE = 65536  # implausible change per minute (§5.2)
+    TDS_RATE = 131072
+    TURBIDITY_RATE = 262144
+    TEMP_RATE = 524288
+    TEMP_IMPLAUSIBLE = 1048576  # outside the plausible water range (P-9 cross-check)
 
 
 class DataSource(StrEnum):
@@ -361,7 +382,7 @@ class Forecast(_Frozen):
 class StructuredResult(_Frozen):
     """Everything known about one device's water at one point in time, with its verdict."""
 
-    schema_version: Literal["1.0.0"] = SCHEMA_VERSION
+    schema_version: Literal["1.1.0"] = SCHEMA_VERSION
     source: DataSource
     device_id: str = Field(min_length=1)
     area_id: str = Field(min_length=1)

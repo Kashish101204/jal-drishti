@@ -1,0 +1,57 @@
+# Quality-control thresholds (F05, blueprint §5.2). Loaded and validated by backend/qc/thresholds.py.
+#
+# Every value says where it comes from:
+#   §x.y         taken from the blueprint
+#   PROVISIONAL  a starting value chosen in F05 (decisions.md D-038), to be TUNED on real data.
+#                Change it here; no code change is needed. Bump `version` when you do.
+#
+# Parameter keys are reading fields: ph, tds_ppm, turb_rel (relative turbidity, %), temp_c.
+
+version: "qc-2026-10-30"
+
+# Physical range check. Outside the range: flag bit set, value KEPT (§5.2).
+physical_range:
+  ph:       {min: 0, max: 14}       # §5.2
+  tds_ppm:  {min: 0, max: 5000}     # §5.2
+  temp_c:   {min: 0, max: 50}       # §5.2
+  turb_rel: {min: 0, max: 100}      # §1.3: relative turbidity is a 0-100 % value
+
+# Hampel spike filter: rolling median +/- n_sigma x MAD over a centred window (§5.2).
+hampel:
+  window: 7                         # §5.2: "window 7-11 samples"
+  n_sigma: 3.0                      # §5.2: "+/- 3 x MAD"
+  # Smallest jump ever called a spike. Without it, a perfectly steady or coarsely quantised
+  # series (MAD = 0) would flag every tiny change.
+  min_deviation:                    # PROVISIONAL
+    ph: 0.1
+    tds_ppm: 10
+    turb_rel: 2
+    temp_c: 0.5
+
+# Flatline: standard deviation near zero for N consecutive samples = possible sensor fault (§5.2).
+# Temperature is NOT checked: stable water can legitimately keep the same temperature.
+flatline:
+  samples: 10                       # PROVISIONAL
+  max_sd:                           # PROVISIONAL ("near zero" for each channel)
+    ph: 0.001
+    tds_ppm: 0.01
+    turb_rel: 0.001
+
+# Rate of change: maximum plausible change per minute (§5.2). Faster = "suspicious jump" flag.
+max_rate_per_min:                   # PROVISIONAL
+  ph: 0.5
+  tds_ppm: 100
+  turb_rel: 20
+  temp_c: 1.0
+
+# Gaps in the time series (§5.2).
+gaps:
+  expected_interval_s: 60           # §3.2 says one row every 30-60 s; F01 fixes the real value
+  gap_factor: 1.5                   # PROVISIONAL: a step longer than 1.5 x the interval is a gap
+  max_interpolate_s: 300            # §5.2: interpolate only short gaps, "for example under 5 minutes"
+
+# Cross-check (P-9): water temperature plausible for natural or tap water in India.
+temperature_plausible: {min: 5, max: 40}   # PROVISIONAL
+
+# Days for the sensor-health score start at midnight IST (CLAUDE.md §6: displayed in IST).
+health_day_utc_offset_s: 19800      # +05:30

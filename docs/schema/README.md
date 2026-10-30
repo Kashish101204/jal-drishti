@@ -17,4 +17,4 @@ About the example:
 - The not-assessed list is copied from the blueprint §6.1 table and will be checked in F07 (item 5).
 - The window stats, the event and the forecast are invented, to show the shape of those fields.
 
-Schema version: **1.0.0**.
+Schema version: **1.1.0** (1.1.0 added the backend quality_flag bits from 64 up, F05 / P-8).
