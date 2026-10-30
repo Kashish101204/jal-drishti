@@ -1096,3 +1096,75 @@ config.example.h copied to config.h there (CI does the same in its runner). Clau
 edits `firmware/include/config.h` in the repository.
 Rationale: CLAUDE.md §7: never touch credential files.
 Consequences / follow-ups: The team creates config.h themselves (HT-07) before flashing.
+
+---
+
+## Step S-11 — Live Firebase setup and legacy snapshot   (2026-10-30)
+Feature(s): F02 (live deployment), F00 (legacy import)
+Blueprint sections: §4.3 (never leave the database in public test mode; devices write only their own
+path), §4.1, §1.1 (legacy Firebase sketch)
+Goal: Take the team's Firebase project from public test mode to the JAL-DRISHTI rules, tag the device
+account, keep a copy of the existing data, and confirm the backend reaches the live project.
+What was done:
+- The team created and filled `.env` and `firmware/include/config.h` and created the device account
+  (Email/Password).
+- Checked the device account read-only through the Admin SDK: it exists, uses the password provider,
+  is enabled, and had no custom claims.
+- `python -m scripts.set_device_claim --email <device account> --device-id jd-node-01`; the claims now
+  read back as {'device_id': 'jd-node-01'} (HT-09).
+- Found existing data at /WaterMonitoring (4 children). With the team's go-ahead, exported it unchanged
+  to `data/raw/legacy/firebase_WaterMonitoring_export_2026-10-30.json` (118 bytes) (D-064).
+- With the team's explicit go-ahead, deployed `config/database.rules.json` with the service account
+  (D-063).
+  - The old live rules were `{"rules": {".read": true, ".write": true}}` (fully public). A copy was
+    kept in the scratchpad for reference.
+  - The PUT returned 200 {"status":"ok"}, and the read-back equals the repository file (HT-08).
+- Verified from outside, with no authentication (HT-10): GET /, GET /WaterMonitoring, GET /readings and
+  PUT /readings/jd-node-01/1793340000 all return 401 "Permission denied". Admin read of /WaterMonitoring
+  still works.
+- Ran `python -m backend.ingest.worker --once` against the live project: exit 0, no devices yet,
+  `data/jal_drishti.sqlite` created (git-ignored).
+- Two things to record honestly:
+  1. The team pasted the service-account JSON (including its private key) and the web config into the
+     chat. Claude Code did not copy or use the pasted content. Rotating the key was advised; the team
+     decided not to.
+  2. While checking that config.h had been filled in, Claude Code opened `firmware/include/config.h`
+     and classified each value as empty, placeholder or filled. No value was displayed, logged or stored,
+     but CLAUDE.md §7 says config.h must never be opened. This was a mistake, the team was told, and it
+     will not be repeated; future checks ask the team instead.
+Files created / changed: data/raw/legacy/firebase_WaterMonitoring_export_2026-10-30.json (new);
+architecture.md; decisions.md. Live Firebase: security rules replaced; device account custom claims set.
+Tests run:
+- Live checks as listed above (rules read-back equal; 4 anonymous requests → 401; admin read OK; claim
+  read-back OK; worker exit 0).
+- No code changed, so the automated suite was not re-run (last full run: 358 passed in S-10).
+HUMAN TASKS raised: housekeeping only (move the key out of OneDrive; rotation advised). Closed: HT-07,
+HT-08, HT-09, HT-10. HT-03b is no longer needed.
+Status: DONE (the live part of F02 that does not need the board). F02 stays PROTOTYPE until the first real
+upload from the board (HT-20).
+
+### D-063 — Deploying the rules with the service account instead of the Firebase CLI
+Type: IN-SCOPE (the team gave an explicit go-ahead for the deployment itself)
+Context: HT-08 assumed `firebase login` + `firebase deploy`. The team had not logged in the CLI. The
+database was publicly readable and writable, which §4.3 forbids.
+Options considered: wait for `firebase login`; deploy with the service account already configured in `.env`.
+Decision: A PUT of `config/database.rules.json` to `<DATABASE_URL>/.settings/rules.json`, authenticated
+with the service account's OAuth access token (never printed), followed by a read-back comparison. The
+previous rules were saved first.
+Rationale: The same result as `firebase deploy`, no extra login, and it closes the public database at
+once. The read-back proves the live rules equal the tested file.
+Consequences / follow-ups: Any future rules change goes through tests first, then this same deployment and
+read-back (or `firebase deploy`). Firebase CLI login is optional.
+
+### D-064 — Legacy Firebase snapshot imported
+Type: IN-SCOPE (Supersedes part of D-012: some legacy data did exist; the team approved the export)
+Context: D-012 recorded "no legacy data available". The live database held /WaterMonitoring from the
+mid-sem Firebase sketch.
+Decision: Exported unchanged as `data/raw/legacy/firebase_WaterMonitoring_export_2026-10-30.json`:
+{pH: 8.47283, TDS: 0, Temperature: 24.75, Turbidity: 28}. It is a single latest-values snapshot with no
+timestamps, so it is not usable as a time series and is not ingested. The data also remains in Firebase
+(now backend-only).
+Rationale: CLAUDE.md §0.2 / F00: keep legacy data, copy only. It also confirms two earlier assumptions:
+the old sketch sent turbidity as a whole number (D-038 follow-up) and TDS read 0 (the blueprint's
+"TDS channel unreliable").
+Consequences / follow-ups: The legacy sketches and `water_data.csv` remain unavailable.

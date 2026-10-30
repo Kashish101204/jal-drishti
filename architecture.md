@@ -133,7 +133,7 @@ jal-drishti/
 |---|---|---|---|
 | F00 | Project setup | Must | IMPLEMENTED (CI green on GitHub; blueprint PDF still to be placed, HT-05) |
 | F01 | Unified firmware | Must | PROTOTYPE (builds + unit-tested in CI; not yet flashed; §3.4 tests = HT-21) |
-| F02 | Cloud data layer | Must | PROTOTYPE (tested on emulator; live deploy = HT-08..HT-10) |
+| F02 | Cloud data layer | Must | PROTOTYPE (rules LIVE and verified; device claim set; awaits first board upload) |
 | F03 | Structured result schema | Must | IMPLEMENTED (schema 1.0.0) |
 | F04 | Calibration service | Must | PROTOTYPE (maths + tools tested; real calibration = HT-11..HT-15, blocked on F01) |
 | F05 | Quality-control pipeline | Must | IMPLEMENTED (thresholds partly PROVISIONAL: tune on real data) |
@@ -263,8 +263,9 @@ jal-drishti/
     the backend from reading it.
   - The ingestion worker copies new readings into SQLite without duplicates.
   - The worker then tells the processing pipeline which time to recompute from.
-  - Status: PROTOTYPE. Fully tested on the Firebase emulator, but not yet deployed to the team's
-    Firebase project (HT-08..HT-10).
+  - Status: PROTOTYPE. Tested on the Firebase emulator. The rules are live on the team's project,
+    and anonymous access is verified as refused (S-11). The first real device upload awaits F01 on the
+    board.
 - **Inputs:** Firebase `/readings/{device_id}/{ts}` records in the exact §4.1 shape, written by the
   device (F01). During development they are synthetic and written by the tests.
 - **Outputs:** rows in SQLite `readings_raw` (P-3), plus a call `pipeline.process(device_id, from_ts)`
@@ -333,7 +334,7 @@ jal-drishti/
   - Checked once by hand: with public test-mode rules, 20 of 22 rules tests fail, so the tests do
     detect an open database.
 - **Known limitations:**
-  - Not deployed to the real project yet.
+  - No real device data has been ingested yet (the board is not flashed).
   - Firmware (F01) does not exist, so the "firmware → Firebase" hop is simulated by the tests writing
     as a device.
   - A row older than the watermark is picked up only by `--resync`.
@@ -834,7 +835,7 @@ Git-ignored secret patterns: `.env`, `.env.*` (except the example), `**/config.h
 | Folder | Holds | Status |
 |---|---|---|
 | `data/raw/` | Real device logs; never modified (CLAUDE.md §7) | empty |
-| `data/raw/legacy/` | Original `water_data.csv` from the mid-sem sketches | empty — team has no copy yet |
+| `data/raw/legacy/` | Legacy data from the mid-sem system | `firebase_WaterMonitoring_export_2026-10-30.json`: the old Firebase sketch's single latest-values snapshot (pH, TDS, Temperature, Turbidity; no timestamps), copied unchanged (D-064). No `water_data.csv` exists. |
 | `data/cleaned/` | QC-passed data | empty |
 | `data/labelled/` | Labelled data for ML | empty |
 | `data/public/` | Kaggle / CPCB / India-WRIS — prototyping only | empty |
@@ -876,8 +877,10 @@ Firebase CLI and Java; demo project, no keys), or reuses one already running on 
 **Ingestion worker (needs `.env`):** `python -m backend.ingest.worker` (polls every 30 s),
 `--once` (single pass), `--once --resync` (re-read all history).
 
-**Deploy the security rules (team, needs `firebase login`):**
-`firebase deploy --only database --project <FIREBASE_PROJECT_ID>`.
+**Deploy the security rules:** either `firebase deploy --only database --project <FIREBASE_PROJECT_ID>`
+(needs `firebase login`), or, as done in S-11, a PUT of `config/database.rules.json` to
+`<FIREBASE_DATABASE_URL>/.settings/rules.json` with the service account's access token (D-063). Live
+rules were last deployed and verified on 2026-10-30.
 
 **Calibration (team, after F01 is logging raw mV):** see `python -m scripts.calibrate --help` and
 HT-11..HT-15. Subcommands: `window-stats` (mean/SD of a raw column over a time window), `ph`, `tds`,
@@ -898,7 +901,7 @@ then recompute.
 
 ## 11. Open issues, HUMAN TASKS and pre-setup status
 
-### Pre-setup status (CLAUDE.md §0), re-checked by Claude Code on 2026-10-30 (S-01)
+### Pre-setup status (CLAUDE.md §0), re-checked by Claude Code on 2026-10-30 (S-11)
 
 | Item | Status | Notes |
 |---|---|---|
@@ -908,12 +911,12 @@ then recompute.
 | PlatformIO Core CLI | PRESENT | 6.1.16; `pio run` SUCCESS |
 | ESP32 serial port | NOT FOUND | no board plugged in at check time |
 | Node.js LTS | PRESENT | v20.12.2 |
-| Firebase CLI | PRESENT | 14.11.0 (`firebase login` still to be done by the team, needed from F02) |
+| Firebase CLI | PRESENT | 14.11.0; not logged in, and not needed: rules were deployed with the service account (D-063) |
 | Java JDK >= 11 | PRESENT | Temurin 17.0.20.1 |
-| Legacy sketches + `water_data.csv` (§0.2) | NOT AVAILABLE | team confirmed they do not have them (D-012) |
-| Firebase project details (§0.3) | NOT CHECKED | team-held; never shared in chat |
-| Service-account JSON outside repo (§0.3) | NOT CHECKED | team-held |
-| `.env` and `config.h` created (§0.4) | MISSING | team to create from templates |
+| Legacy sketches + `water_data.csv` (§0.2) | PARTIAL | no sketches or CSV; the old Firebase snapshot was exported to `data/raw/legacy/` (D-064) |
+| Firebase project details (§0.3) | PRESENT | project `water-monitoring-f01eb`, database in asia-southeast1; values only in `.env` / `config.h` |
+| Service-account JSON outside repo (§0.3) | PRESENT | outside the repo (OneDrive Desktop; moving it to a non-synced folder is advised). Its contents were pasted into chat once; the team chose not to rotate it (see S-11). |
+| `.env` and `config.h` created (§0.4) | PRESENT | created and filled by the team; both git-ignored |
 | Blueprint PDF in `docs/blueprint/` | MISSING | was provided in chat, not on disk |
 
 ### HUMAN TASKS
@@ -921,6 +924,13 @@ then recompute.
 Closed in S-01 (done by Claude Code at the team's request): HT-01 Python 3.11, HT-02 PlatformIO and
 firmware build, HT-03 Firebase CLI and Java installs, HT-06 legacy files (confirmed not available).
 Closed in S-02: HT-04 (team logged in to GitHub; Claude Code created the private repo and pushed).
+Closed in S-11:
+- HT-07: `.env` and `config.h` created by the team.
+- HT-08: rules deployed by Claude Code with the service account, with the team's go-ahead.
+- HT-09: device account tagged `device_id = jd-node-01`.
+- HT-10: anonymous read and write of `/`, `/WaterMonitoring` and `/readings` all return "Permission
+  denied".
+- HT-03b is no longer needed.
 
 Open:
 - **HT-02b Serial port.** Plug the ESP32 in by USB and run `pio device list`; report the COM port.
@@ -955,16 +965,7 @@ Open:
      (P-17): rows of the first of those boots stay on the SD card only (untimed), and later rows upload.
   6. **TDS probe unplugged:** expected: TDS row flagged (16 and/or 2), the other values unaffected.
   F01 stays PROTOTYPE until these are reported.
-- **HT-03b Firebase login.** Run `firebase login` in a terminal (opens a browser). Needed from F02.
 - **HT-05 Put the blueprint on disk.** Save `JAL-DRISHTI_Software_Blueprint.pdf` into `docs/blueprint/`.
-- **HT-08 Deploy the security rules (F02).** After HT-03b (`firebase login`), from the repo root:
-  `firebase deploy --only database --project <your project id>`. **Note:** this replaces whatever rules
-  the live database has now. Any old sketch that writes elsewhere or without the device claim will
-  be refused. That is intended (no public access, §4.3). Report the command's last line.
-- **HT-09 Tag the device account (F02).** In the Firebase console → Authentication, note the email the
-  ESP32 signs in with. With `.env` filled in (HT-07), run
-  `python -m scripts.set_device_claim --email <that email> --device-id jd-node-01`. Report the printed
-  line (it shows the uid, not any secret).
 - **Calibration tasks HT-11..HT-15 (F04): BLOCKED until F01 firmware is uploading raw mV.**
   Every step below uses `python -m scripts.calibrate ...`. "Note the time" means epoch seconds (the
   dashboard will show these later; until then run `python -c "import time; print(int(time.time()))"`).
@@ -1026,12 +1027,11 @@ Open:
 - **HT-16 Tune QC thresholds (F05, after F01 has logged at least a few days).** Nothing to do now.
   Once real logs exist, Claude Code will report the flag rates per check, and the team decides which
   PROVISIONAL values in `config/thresholds.yaml` to change.
-- **HT-10 Prove the live database is not public (F02).** In a private browser window, open
-  `<FIREBASE_DATABASE_URL>/readings.json` and `<FIREBASE_DATABASE_URL>/.json`. Both must show
-  `"Permission denied"`. Report what you see.
-- **HT-07 Fill in secrets.** Copy `.env.example` → `.env` and `config.example.h` → `config.h`, fill
-  in the values yourselves (keep the service-account JSON outside the repo), then run
-  `python scripts/check_setup.py` and report which names show MISSING.
+- **Housekeeping (team, when convenient):**
+  - Move the service-account key from the OneDrive Desktop (synced to the cloud) to a non-synced
+    folder, and update `GOOGLE_APPLICATION_CREDENTIALS` in `.env`.
+  - Because the key's contents were pasted into the chat in S-11, rotating it is advised. The
+    team decided not to; the decision is theirs and is recorded.
 
 ### Open issues
 
@@ -1056,3 +1056,4 @@ Open:
 | 2026-10-30 | S-08 | F07: IS 10500 engine (inclusive limits, P-13 flag rules, worst-of + NOT_ASSESSABLE), 44-item not-assessed list (P-12), compliance table, verdict sentences; PROTOTYPE until HT-18 |
 | 2026-10-30 | S-09 | F08: reduced-parameter WQI with P-14 fixes (abs, Si = acceptable, >= 2 params, gap-free classes), strict flags (P-15), wqi table, 24 h average; deterministic core complete |
 | 2026-10-30 | S-10 | F01: unified firmware (millis() scheduler, SD store-and-forward with sync pointer, NTP + back-fill (P-17), FirebaseClient (P-16), relative turbidity (P-18)); builds; 21/21 host tests in CI; PROTOTYPE until flashed and HT-21 |
+| 2026-10-30 | S-11 | Live Firebase: legacy snapshot exported to data/raw/legacy; public rules replaced by the repo rules (verified: anonymous access denied); device account tagged jd-node-01; ingestion worker runs against the live project |
