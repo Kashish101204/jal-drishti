@@ -182,3 +182,45 @@ and the frozen pin map.
 Rationale: Nothing can be imported; nothing is invented (CLAUDE.md §8).
 Consequences / follow-ups: At F01 the team must confirm the current pH equation (§5.1 quotes
 pH = −5.70 × V + 12.73) and the turbidity mapping. If old files turn up, they are imported unchanged.
+
+---
+
+## Step S-02 — F00 completion: GitHub repo and green CI   (2026-10-30)
+Feature(s): F00 (Project setup)
+Blueprint sections: §11 ("CI workflow that runs the unit tests and a secrets scan on every push")
+Goal: Push the repository to GitHub and get all CI jobs green.
+What was done:
+- The team logged in with `gh auth login` (account Kashish101204, which matches the local git identity).
+- Created the **private** repo https://github.com/Kashish101204/jal-drishti with `gh repo create` and pushed `main`.
+- First CI run (41023116957): tests and firmware passed, but the secrets-scan job failed. This was NOT a
+  leak: gitleaks-action@v2 built the range `<first commit>^..<last commit>`, the first commit has no
+  parent, so git errored and the action exited 1 ("no leaks found in partial scan").
+- Replaced the action with the gitleaks 8.21.2 CLI scanning the whole history (D-013). Bumped
+  `actions/checkout` to v5 and `actions/setup-python` to v6, because GitHub warned the old versions use
+  deprecated Node 20 (D-014).
+Files created / changed: .github/workflows/ci.yml, architecture.md, decisions.md
+Tests run:
+- GitHub Actions run 41023324622 → all 3 jobs passed: secrets scan (3 commits scanned, no leaks found),
+  pytest + ruff on Python 3.11, firmware build (`pio run`)
+- Local `pytest -q` on Python 3.11.9 → 57 passed, 0 failed (unchanged code)
+HUMAN TASKS raised: none new. Still open: HT-02b ESP32 COM port, HT-03b `firebase login`, HT-05 blueprint PDF,
+HT-07 secrets.
+Status: DONE. F00 meets its "Done when" (pytest runs, CI green, both docs exist, pre-setup status recorded).
+The blueprint PDF itself is still missing (HT-05).
+
+### D-013 — gitleaks CLI instead of the gitleaks GitHub Action
+Type: IN-SCOPE (Supersedes the CI part of D-005; pre-commit gitleaks is unchanged)
+Context: gitleaks-action@v2 fails on the first push of any new branch (see S-02).
+Options considered: re-run and hope later pushes work; pass a custom range; run the CLI over the full history.
+Decision: Download the pinned gitleaks 8.21.2 release in CI and run `gitleaks git --redact --verbose .`
+over the full history on every push.
+Rationale: Simple, the same version as pre-commit, covers every commit including the first; the repo is
+small, so a full scan takes seconds. `--redact` keeps any finding out of the public log.
+Consequences / follow-ups: If the history grows large, switch to scanning only the pushed range.
+
+### D-014 — GitHub Actions versions
+Type: IN-SCOPE
+Context: GitHub warned that checkout@v4 and setup-python@v5 run on deprecated Node 20.
+Decision: actions/checkout@v5, actions/setup-python@v6. actions/cache stays at v4.
+Rationale: Removes the deprecation path; there is no change in behaviour for our jobs.
+Consequences / follow-ups: none.

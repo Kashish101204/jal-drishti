@@ -18,7 +18,7 @@ EN / HI / PA PDF reports (blueprint §1, §2).
 detect, predict, explain and communicate. The structured result (Pydantic-validated JSON) is the
 single source of truth for every output.
 
-**Current state (after S-00):** only the project skeleton, tooling, CI definition and the setup checker
+**Current state (after S-02):** only the project skeleton, tooling, CI definition and the setup checker
 exist. No sensing, processing or output code has been written yet.
 
 ---
@@ -49,7 +49,7 @@ jal-drishti/
   CLAUDE.md  README.md  architecture.md  decisions.md
   .gitignore  .env.example  .pre-commit-config.yaml  pyproject.toml
   requirements.txt  requirements-dev.txt
-  .github/workflows/ci.yml        pytest + ruff, firmware build, gitleaks
+  .github/workflows/ci.yml        pytest + ruff, firmware build, gitleaks CLI (full history)
   firmware/
     platformio.ini                esp32dev + native envs
     include/config.example.h      credential template (config.h is git-ignored)
@@ -74,7 +74,7 @@ jal-drishti/
 
 | F-ID | Feature | Priority | Status |
 |---|---|---|---|
-| F00 | Project setup | Must | PROTOTYPE (tested locally on 3.11, firmware builds; CI not yet run — needs GitHub login, see §11) |
+| F00 | Project setup | Must | IMPLEMENTED (CI green on GitHub; blueprint PDF still to be placed, HT-05) |
 | F01 | Unified firmware | Must | PLANNED |
 | F02 | Cloud data layer | Must | PLANNED |
 | F03 | Structured result schema | Must | PLANNED |
@@ -212,7 +212,7 @@ the board and port.
 | Item | Status | Notes |
 |---|---|---|
 | Git | PRESENT | 2.43.0.windows.1 |
-| GitHub repository for CI | MISSING | GitHub CLI installed; needs the team's one-time `gh auth login` |
+| GitHub repository for CI | PRESENT | private repo Kashish101204/jal-drishti; CI green (run 41023324622) |
 | Python 3.11 | PRESENT | 3.11.9; project venv `.venv` created; suite passes on it |
 | PlatformIO Core CLI | PRESENT | 6.1.16; `pio run` SUCCESS |
 | ESP32 serial port | NOT FOUND | no board plugged in at check time |
@@ -229,13 +229,12 @@ the board and port.
 
 Closed in S-01 (done by Claude Code at the team's request): HT-01 Python 3.11, HT-02 PlatformIO and
 firmware build, HT-03 Firebase CLI and Java installs, HT-06 legacy files (confirmed not available).
+Closed in S-02: HT-04 (team logged in to GitHub; Claude Code created the private repo and pushed).
 
 Open:
 - **HT-02b Serial port.** Plug the ESP32 in by USB and run `pio device list`; report the COM port.
   Needed before any flashing in F01.
 - **HT-03b Firebase login.** Run `firebase login` in a terminal (opens a browser). Needed from F02.
-- **HT-04 GitHub login.** Run `gh auth login` (choose GitHub.com, HTTPS, login with a web browser).
-  Then Claude Code creates a **private** repo, pushes, and checks that all three CI jobs pass.
 - **HT-05 Put the blueprint on disk.** Save `JAL-DRISHTI_Software_Blueprint.pdf` into `docs/blueprint/`.
 - **HT-07 Fill in secrets.** Copy `.env.example` → `.env` and `config.example.h` → `config.h`, fill
   in the values yourselves (keep the service-account JSON outside the repo), then run
@@ -255,3 +254,4 @@ Open:
 |---|---|---|
 | 2026-10-30 | S-00 | F00: repo skeleton per §12.1, tooling, CI, secret hygiene, `check_setup.py`, both docs |
 | 2026-10-30 | S-01 | F00: tools installed, suite passes on Python 3.11, firmware builds, serial-port check fixed |
+| 2026-10-30 | S-02 | F00: private GitHub repo created and pushed; CI green (gitleaks CLI fix); F00 IMPLEMENTED |
