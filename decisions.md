@@ -452,3 +452,131 @@ Decision: `backend/store.py` (shared by every stage, like `structured_result.py`
 the repo root (the Firebase CLI requires it there); the one-time admin script in `scripts/`.
 Rationale: Stays inside the §12.1 layout without new top-level folders.
 Consequences / follow-ups: none.
+
+---
+
+## Step S-05 — Calibration service   (2026-10-30)
+Feature(s): F04 (Calibration service)
+Blueprint sections: §5.1 (calibration and validation metrics), §3.3 (TDS polynomial), §5.3
+(temperature-compensated pH), §4.2 (calibration_history), §1.2/§1.3 (calibration lives in software)
+Goal: Per-device calibration with history; pH 2/3-point fit (initial = current equation) with temperature
+compensation; TDS linear correction; turbidity curve only when references exist; MAE/RMSE/R^2,
+repeatability and drift; calibration scripts.
+What was done:
+- Raised P-5 (where pH temperature compensation happens) and P-6 (pH-TDS interference test,
+  CLAUDE.md §9 item 6). The team approved option A for both (D-027, D-033).
+- Computed the expected test values independently from the blueprint formulas, then wrote 57 tests
+  first (7 files) and implemented `backend/calibration/{ph,tds,turbidity,metrics,history,apply}.py` and
+  `scripts/calibrate.py`.
+- Checked the command by hand from the terminal on a throwaway database with synthetic buffer points:
+  slopes -5.8 and -5.7 per V, an exact fit on all 3 buffers, and validation MAE 0.0325 / RMSE 0.0326 on
+  two synthetic check samples.
+- Wrote HUMAN TASKS HT-11..HT-15 with step-by-step procedures. All need the F01 firmware uploading raw
+  mV, so they are blocked on F01.
+Files created / changed: backend/calibration/ph.py, tds.py, turbidity.py, metrics.py, history.py,
+apply.py; scripts/calibrate.py; tests/test_calibration_ph.py, test_calibration_tds.py,
+test_calibration_turbidity.py, test_calibration_metrics.py, test_calibration_history.py,
+test_calibration_apply.py, test_calibrate_script.py; architecture.md; decisions.md
+Tests run (Python 3.11.9, `.venv`, Windows):
+- `REQUIRE_EMULATOR=1 pytest -q` → 222 passed, 0 failed, 0 skipped (57 new; emulator started and stopped
+  by the fixture)
+- (A run from a shell without Java/Firebase on PATH gave 196 passed, 26 skipped, the emulator tests
+  skipping with their stated reason. That is why the required-emulator run above is the one recorded.)
+- `ruff check .` → All checks passed; `black --check backend scripts tests` → OK
+- Firmware unchanged, so `pio run` was not re-run.
+HUMAN TASKS raised: HT-15 probe interference test (first); HT-11 pH buffer calibration; HT-12 TDS
+reference solutions; HT-13 turbidity curve (optional, lab); HT-14 repeatability and drift. All are blocked
+on F01.
+Status: PARTIAL. Calibration maths, storage and tools are done and tested. Real calibration results
+await HT-11..HT-15. Wiring into the pipeline comes with F05 (D-032).
+
+### D-027 — pH temperature compensation happens once, in calibration (P-5)
+Type: APPROVED (P-5, approved by the team in the Claude Code session, 2026-10-30)
+Context: §5.1 says calibration applies temperature compensation; §5.3 also lists "temperature-compensated
+pH" as derived chemistry.
+Options considered: A) compensate in F04, so the stored and judged pH is compensated; B) compensate only
+in F06 as a derived value; C) the blueprint as is (both).
+Decision: A. pH_T = 7 + (pH_cal - 7) x (T_cal + 273.15)/(T + 273.15), assuming an isopotential point of
+pH 7. Without a usable temperature, the uncompensated pH is used with a note.
+Rationale: One pH number, the best estimate, used everywhere, including the IS 10500 verdict.
+Consequences / follow-ups: F06 will not emit `ph_temp_compensated`. The F03 schema keeps the name as
+allowed but unused (no schema change).
+
+### D-028 — Turbidity curve uses f(V) = V; out-of-range values kept and marked
+Type: IN-SCOPE
+Context: §5.1 gives NTU = a x f(V) + b with "its valid range" but leaves f open.
+Options considered: f(V) = V; a polynomial f; f based on the firmware's relative percentage.
+Decision: f(V) = V (module voltage in volts), least-squares a and b. Valid range = [min, max] of the
+reference NTU values. Outside it the value is kept unclipped with `turb_ntu_in_range = False` and a note.
+No curve means no NTU value.
+Rationale: The simplest curve to explain and fit with few standards. Clipping or dropping values would
+hide information; F05/F07 decide how out-of-range values are treated.
+Consequences / follow-ups: F07 must treat `turb_ntu_in_range = False` explicitly. If real data is clearly
+non-linear, propose a different f(V).
+
+### D-029 — Which calibration applies to a reading
+Type: IN-SCOPE
+Context: Calibrations change over time, and raw mV is uploaded so old data can be recalibrated (§1.2).
+Decision: For a reading at time t: the latest calibration with ts <= t; otherwise the device's first
+calibration; otherwise the initial values (pH equation §5.1, TDS k = 1 and offset = 0, no turbidity curve).
+History rows are never edited.
+Rationale: The calibration in force is the right one for each period. Readings from before the first real
+calibration are better served by that calibration than by the rough initial equation.
+Consequences / follow-ups: When a new calibration is saved, readings from its time onward should be
+reprocessed. The pipeline in F05 will provide that.
+
+### D-030 — Raw mV is the source; temperature used only when trustworthy
+Type: IN-SCOPE
+Decision:
+- The backend ignores the firmware's converted pH and TDS and recomputes both from the raw mV
+  (§1.2, §3.3 "firmware or backend").
+- Temperature is used for compensation only if quality_flag bit 8 (temp sensor error, §3.2) is clear
+  and the value is within the DS18B20 measuring range -55..125 C (datasheet). This excludes the
+  library's -127 C "disconnected" value.
+- The temperature value itself is passed through unchanged for QC (F05) to flag.
+Rationale: Consistent calibration, and no "compensation" with an impossible temperature.
+Consequences / follow-ups: none.
+
+### D-031 — Fit requirements and sanity checks
+Type: IN-SCOPE
+Decision:
+- pH needs 2 or 3 buffer points (§5.1), with distinct voltages and buffers; a 3-point set must be
+  monotonic.
+- TDS needs at least 2 reference solutions (§5.1: a standard plus dilutions), with distinct readings and k > 0.
+- Turbidity needs at least 2 references with distinct voltages and NTU values.
+- The §3.3 polynomial keeps its 0.5 factor. Sharing one factor with EC is CLAUDE.md §9 item 3, decided
+  in F06; the fitted k absorbs any constant factor.
+Rationale: Rejects measurement mistakes (swapped buffers, a dry probe) before they become "calibrations".
+Consequences / follow-ups: none.
+
+### D-032 — F04 scope: calibration functions now, pipeline wiring with F05
+Type: IN-SCOPE
+Context: `readings_clean` means calibrated AND quality-checked (§4.2, §5.2), but QC is F05.
+Decision: F04 provides pure functions (`calibrate_reading`), storage and tools. The `Pipeline`
+implementation that reads `readings_raw`, calibrates, runs QC and writes `readings_clean` is built in F05.
+The Firebase `/devices/{id}/calib` mirror is deferred until the optional remote-calibration command
+(§3.1) is built.
+Rationale: Never write "clean" rows that have not been quality-checked.
+Consequences / follow-ups: F05 builds the pipeline on `calibrate_reading` and `calibration_set_for`.
+
+### D-033 — pH-TDS probe interference test before calibration (P-6)
+Type: APPROVED (P-6, approved by the team in the Claude Code session, 2026-10-30)
+Context: CLAUDE.md §9 item 6: analog TDS probes in the same water can disturb pH readings.
+Options considered: A) test before pH calibration; B) test after; C) do not test.
+Decision: A. HUMAN TASK HT-15 (TDS probe in / out / in, 10 minutes each, tap water) must be done before
+HT-11. Any mitigation is proposed after the results; hardware stays frozen.
+Rationale: It decides whether calibration has to be done with the TDS probe out of the water.
+Consequences / follow-ups: Results are logged when the team reports them.
+
+### D-034 — Calibration command design
+Type: IN-SCOPE
+Decision:
+- `scripts/calibrate.py` uses one point format everywhere: MV:REFERENCE[:TEMP_C].
+- Nothing is stored without an explicit `--save`. The operator name is required.
+- It prints the fit on the calibration points AND tells the user to run `validate` on separate check
+  samples for honest accuracy.
+- `window-stats` reads a whitelisted raw column over a time window (mean = calibration point,
+  SD = repeatability).
+Rationale: Hard to misuse, easy to demonstrate in the viva, and it keeps in-sample fit and real
+accuracy clearly apart.
+Consequences / follow-ups: The F09 dashboard Calibration page can call the same functions later.

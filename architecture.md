@@ -18,14 +18,15 @@ EN / HI / PA PDF reports (blueprint §1, §2).
 detect, predict, explain and communicate. The structured result (Pydantic-validated JSON) is the
 single source of truth for every output.
 
-**Current state (after S-04):** the project skeleton, tooling, CI and setup checker (F00); the structured
-result schema (F03); and the cloud data layer (F02):
+**Current state (after S-05):** the project skeleton, tooling, CI and setup checker (F00); the structured
+result schema (F03); the calibration service (F04, maths and tools; no real calibration yet); and the
+cloud data layer (F02):
 - Firebase security rules;
 - an ingestion worker that copies device readings from Firebase into SQLite;
 - the SQLite store with every table.
 
 F02 is tested end to end on the Firebase emulator, but not yet deployed to the real project. No
-firmware, calibration, QC, chemistry, compliance or output code exists yet.
+firmware, QC, chemistry, compliance or output code exists yet.
 
 ---
 
@@ -37,7 +38,7 @@ Target pipeline (blueprint §2). Boxes marked `(not built)` do not exist yet.
 flowchart LR
   FW["ESP32 unified firmware (not built, F01)"] --> SD["SD card CSV buffer"]
   FW --> FB["Firebase RTDB /readings + security rules (F02, built)"]
-  FB --> ING["ingest worker -> SQLite readings_raw (F02, built)"] --> CAL["calibrate (F04)"] --> QC["QC (F05)"] --> CHEM["chemistry (F06)"]
+  FB --> ING["ingest worker -> SQLite readings_raw (F02, built)"] --> CAL["calibrate (F04, built; not yet wired into a pipeline)"] --> QC["QC (F05)"] --> CHEM["chemistry (F06)"]
   CHEM --> COMP["IS 10500 compliance (F07)"] --> WQI["WQI (F08)"] --> AN["analytics / ML (F11-F15)"]
   AN --> SR[["STRUCTURED RESULT (F03, built: schema 1.0.0)"]]
   SR --> GEN["GenAI (F16-F21)"]
@@ -69,13 +70,20 @@ jal-drishti/
     ingest/records.py             Firebase record -> RawReading (field mapping) (F02)
     ingest/source.py              ReadingSource interface + FirebaseSource (F02)
     ingest/worker.py              polling ingestion worker (F02)
-    calibration/ qc/ chemistry/ compliance/ wqi/      empty packages
+    calibration/ph.py             pH fit (2/3-point) + Nernst temperature compensation (F04)
+    calibration/tds.py            §3.3 polynomial + fitted k/offset correction (F04)
+    calibration/turbidity.py      NTU = a x V + b with valid range (F04)
+    calibration/metrics.py        MAE, RMSE, R^2, repeatability, drift (F04)
+    calibration/history.py        calibration_history storage + which calibration applies (F04)
+    calibration/apply.py          raw reading -> calibrated reading (F04)
+    qc/ qc/ chemistry/ compliance/ wqi/      empty packages
     ml/{anomaly,classify,attribution,forecast}/ ml/models/    empty
     genai/ genai/rag/  alerts/ alerts/channels/  reports/{templates,fonts}/  api/
   bot/  dashboard/                empty packages
   scripts/check_setup.py          pre-setup checker (F00)
   scripts/export_schema.py        writes docs/schema/structured_result.schema.json (F03)
   scripts/set_device_claim.py     one-time: tag a device's Firebase account with its device_id (F02)
+  scripts/calibrate.py            team calibration command: fit, save, window-stats, validate (F04)
   config/README.md                config files added by later features
   config/database.rules.json      Firebase Realtime Database security rules (F02)
   data/raw/legacy/  data/cleaned/  data/labelled/  data/public/  data/synthetic/
@@ -85,6 +93,7 @@ jal-drishti/
   tests/test_check_setup.py  tests/test_repo_layout.py  tests/test_structured_result.py
   tests/test_store.py  tests/test_ingest_records.py  tests/test_ingest_worker.py
   tests/test_database_rules.py  tests/test_ingest_emulator.py  tests/test_set_device_claim.py
+  tests/test_calibration_{ph,tds,turbidity,metrics,history,apply}.py  tests/test_calibrate_script.py
 ```
 
 ---
@@ -97,7 +106,7 @@ jal-drishti/
 | F01 | Unified firmware | Must | PLANNED |
 | F02 | Cloud data layer | Must | PROTOTYPE (tested on emulator; live deploy = HT-08..HT-10) |
 | F03 | Structured result schema | Must | IMPLEMENTED (schema 1.0.0) |
-| F04 | Calibration service | Must | PLANNED |
+| F04 | Calibration service | Must | PROTOTYPE (maths + tools tested; real calibration = HT-11..HT-15, blocked on F01) |
 | F05 | Quality-control pipeline | Must | PLANNED |
 | F06 | Derived chemistry | Must | PLANNED |
 | F07 | IS 10500 compliance engine | Must | PLANNED |
@@ -312,6 +321,82 @@ jal-drishti/
     recompute from the earliest new reading, so nothing computed during the gap stays wrong.
   - Firebase field names (fixed by the firmware) are translated to unit-named columns in one place only.
 
+### 5.3 Calibration service (F04)
+
+- **Purpose and status:** turns raw sensor millivolts into calibrated values, stores every calibration
+  with its reference data, and measures how good each calibration is.
+  - Status: PROTOTYPE. The maths, storage and command-line tool are built and tested with synthetic
+    numbers. No real calibration has been done yet (HT-11..HT-15, which need the F01 firmware to upload
+    raw mV).
+  - Not yet wired into the ingestion pipeline. That happens together with QC in F05, which writes
+    `readings_clean` (D-032).
+- **Inputs:**
+  - a `RawReading` (raw mV, temperature, quality_flag);
+  - the device's calibration history (`calibration_history` table);
+  - for fitting: reference points measured by the team.
+- **Outputs:** a `CalibratedReading`:
+  - pH, TDS in ppm, estimated NTU (only if a curve exists) and whether it is within the valid range;
+  - flags saying what was applied: `ph_calibrated`, `ph_temp_compensated`, `tds_corrected`,
+    `tds_temp_compensated`;
+  - plain-language notes (e.g. "TDS is indicative only").
+- **Key files:** `backend/calibration/{ph,tds,turbidity,metrics,history,apply}.py`, `scripts/calibrate.py`.
+- **Formulas and constants:**
+  - **pH (§5.1):** pH = slope x V + offset (V in volts). 2 buffers give one line; 3 buffers give two
+    lines meeting at the middle buffer. The initial value is the blueprint equation pH = -5.70 x V +
+    12.73, assumed to hold at 25 C.
+  - **pH temperature compensation (P-5, Nernst):** pH_T = 7 + (pH_cal - 7) x (T_cal + 273.15) / (T + 273.15).
+    It assumes the isopotential point is pH 7 and is applied once, here. F06 will not add a second pH (D-027).
+  - **TDS (§3.3):** v = mV/1000; comp = 1 + 0.02 (T - 25); vc = v/comp; ppm = (133.42 vc^3 - 255.86 vc^2
+    + 857.39 vc) x 0.5. Then corrected = k x ppm + offset (§5.1), with k = 1 and offset = 0 until fitted.
+    The 0.5 factor is part of CLAUDE.md §9 item 3, decided in F06.
+  - **Turbidity (§5.1):** NTU = a x V + b, with f(V) = V (D-028). Valid range = span of the reference
+    samples. Values outside it are kept and marked `turb_ntu_in_range = False`, never clipped. No curve
+    means no NTU value ("relative turbidity").
+  - **Metrics (§5.1):** MAE; RMSE; R^2 = 1 - SS_res/SS_tot (undefined if all references are equal);
+    repeatability = sample SD (n-1); drift = least-squares slope per day.
+  - **Temperature used for compensation** only if the firmware did not flag a sensor error (bit 8) and the
+    value is within the DS18B20 range -55..125 C. Otherwise both pH and TDS are left uncompensated, with
+    a note (D-030).
+  - **Which calibration applies to a reading at time t (D-029):** the latest one made at or before t;
+    else the device's first one (so early raw data benefits from a real fit); else the initial values.
+- **Config / storage:** coefficients and reference values are stored as JSON in `calibration_history`
+  (§4.2), together with the operator. Nothing is overwritten. The Firebase `/devices/{id}/calib` mirror is
+  not written yet (only needed for the optional remote-calibration command, §3.1).
+- **Tests (57):**
+  - `test_calibration_ph.py`: initial equation; 2- and 3-point fits with hand-worked numbers; point
+    order; 5 invalid point sets; compensation known values; no effect at T_cal or at pH 7.
+  - `test_calibration_tds.py`: polynomial at 25 C (367.475 ppm) and 30 C; no-temperature case; fit
+    recovers k = 1.25, offset = -10; 3 invalid sets.
+  - `test_calibration_turbidity.py`: fit and valid range; inside and outside the range; 3 invalid sets.
+  - `test_calibration_metrics.py`: MAE, RMSE, R^2 (7/13), undefined R^2, repeatability, drift; 4
+    invalid inputs.
+  - `test_calibration_history.py`: initial values without history; exact JSON round trip; the
+    "in force at time t" rule; the first-calibration rule for older readings; devices and parameters
+    independent; all three types stored; the initial equation cannot be saved; no duplicate rows.
+  - `test_calibration_apply.py`: honest labels when uncalibrated; calibrated values equal each formula;
+    turbidity outside range marked; bad temperature (flag 8, -127 C) not used; raw values pass through.
+  - `test_calibrate_script.py`: fit without and with `--save`; TDS and turbidity fits; window-stats;
+    validate; bad point formats are usage errors.
+  - Also checked by hand from the command line on a throwaway database (S-05).
+- **Known limitations:**
+  - No real calibration yet.
+  - The initial pH equation was presumably fitted with the old firmware's ADC conversion, not
+    `analogReadMilliVolts()`, so it may be slightly off until HT-11.
+  - The pH isopotential point is assumed to be 7.
+  - The turbidity curve is linear in volts. Real modules are often non-linear, so the valid range matters.
+  - Recalibration does not yet trigger reprocessing of old readings; that comes with the pipeline in F05.
+- **Viva notes:**
+  - The board sends raw millivolts, so calibration can be redone at any time in software without
+    reflashing.
+  - pH uses straight lines through buffer readings, and a Nernst correction for water temperature,
+    like a lab meter's ATC.
+  - TDS starts from the standard module polynomial and is corrected against known salt solutions.
+    Until then it is labelled indicative.
+  - Turbidity only becomes "estimated NTU" after fitting against references, and only inside the range
+    those references cover.
+  - Every calibration is kept with who did it and on what reference values, and the quality numbers
+    (MAE, RMSE, R^2, repeatability, drift) go straight into the report.
+
 ---
 
 ## 6. Data model
@@ -441,6 +526,10 @@ Firebase CLI and Java; demo project, no keys), or reuses one already running on 
 **Deploy the security rules (team, needs `firebase login`):**
 `firebase deploy --only database --project <FIREBASE_PROJECT_ID>`.
 
+**Calibration (team, after F01 is logging raw mV):** see `python -m scripts.calibrate --help` and
+HT-11..HT-15. Subcommands: `window-stats` (mean/SD of a raw column over a time window), `ph`, `tds`,
+`turbidity` (fit, print, and store with `--save`), `validate` (MAE/RMSE/R^2 on check samples).
+
 **Tag a device account (team, needs the service-account key):**
 `python -m scripts.set_device_claim --email <device email> --device-id jd-node-01`.
 
@@ -487,6 +576,45 @@ Open:
   ESP32 signs in with. With `.env` filled in (HT-07), run
   `python -m scripts.set_device_claim --email <that email> --device-id jd-node-01`. Report the printed
   line (it shows the uid, not any secret).
+- **Calibration tasks HT-11..HT-15 (F04): BLOCKED until F01 firmware is uploading raw mV.**
+  Every step below uses `python -m scripts.calibrate ...`. "Note the time" means epoch seconds (the
+  dashboard will show these later; until then run `python -c "import time; print(int(time.time()))"`).
+  Never use real buffers before HT-15 is done.
+- **HT-15 pH-TDS probe interference test (P-6; do this FIRST, about 30 min, tap water only).**
+  1. Put both probes in a cup of room-temperature tap water. Wait 5 minutes.
+  2. Note the time; log 10 minutes; note the time. Window A: TDS probe IN.
+  3. Lift ONLY the TDS probe out of the water (leave it connected). Note the time; log 10 minutes;
+     note the time. Window B: TDS probe OUT.
+  4. Put the TDS probe back. Note the time; log 10 minutes; note the time. Window C: TDS probe IN again.
+  5. For each window run `window-stats --device jd-node-01 --column ph_mv --start S --end E`.
+  6. Report the three `n= mean= sd=` lines. Claude Code compares them and proposes what to do next.
+- **HT-11 pH buffer calibration (after HT-15).** Buffers 4.01, 6.86, 9.18; distilled water for rinsing.
+  1. Rinse the pH probe; put it in buffer 6.86 (with the TDS probe in or out as HT-15 decides).
+     Wait 5 minutes, then note the time; log 5 minutes; note the time. Also note the buffer temperature
+     (DS18B20 reading or a thermometer).
+  2. Repeat for 4.01 and 9.18, rinsing between buffers.
+  3. `window-stats ... --column ph_mv` for each window gives MV1..MV3 (the means).
+  4. `ph --device jd-node-01 --point MV:4.01 --point MV:6.86 --point MV:9.18 --temp-c T --operator "name"`.
+     Check that the output looks sensible, then run it again with `--save`.
+  5. Validation: later the same day, measure buffer 6.86 again (and a tap-water sample checked with a
+     handheld pH meter, if one is available). Run
+     `validate --device jd-node-01 --parameter ph --check MV:6.86:T [...]`.
+  6. Report the outputs of steps 3-5. Claude Code logs them in decisions.md.
+- **HT-12 TDS reference solutions.** Lab balance, NaCl, distilled water, 1 L volumetric flask.
+  1. Weigh 0.342 g NaCl and dissolve it in distilled water to exactly 1.000 L: 342 ppm (§5.1).
+  2. Dilutions: 100 mL standard + 100 mL distilled water = 171 ppm; 50 mL + 150 mL = 85.5 ppm.
+  3. Also measure each solution with the handheld TDS meter and write down its reading.
+  4. For each solution (and plain distilled water), probe in, wait 5 minutes, log 5 minutes, then run
+     `window-stats` for tds_mv AND temp_c.
+  5. `tds --device jd-node-01 --point MV:342:T --point MV:171:T --point MV:85.5:T --operator "name"`,
+     check, then `--save`. Report outputs and the handheld readings.
+- **HT-13 Turbidity curve (optional; needs a turbidimeter or formazin standards via the mentor).**
+  Measure at least 3 samples of known NTU spanning about 1-40 NTU; `window-stats` for turb_mv;
+  `turbidity --device jd-node-01 --point MV:NTU ... --operator "name"`, check, then `--save`.
+  Without this, turbidity stays "relative" and its IS 10500 status stays CANNOT_ASSESS.
+- **HT-14 Repeatability and drift.** On three different days, measure buffer 6.86 for 5 minutes and
+  run `window-stats` (SD = repeatability) and `validate`. Report the outputs; the drift per day is then
+  computed and recorded.
 - **HT-10 Prove the live database is not public (F02).** In a private browser window, open
   `<FIREBASE_DATABASE_URL>/readings.json` and `<FIREBASE_DATABASE_URL>/.json`. Both must show
   `"Permission denied"`. Report what you see.
@@ -511,3 +639,4 @@ Open:
 | 2026-10-30 | S-02 | F00: private GitHub repo created and pushed; CI green (gitleaks CLI fix); F00 IMPLEMENTED |
 | 2026-10-30 | S-03 | F03: structured result schema 1.0.0 with self-consistency rules, example, JSON Schema; P-1 approved |
 | 2026-10-30 | S-04 | F02: security rules + emulator tests, ingestion worker, SQLite store (all tables + readings_raw); P-2..P-4 approved; PROTOTYPE until live deploy |
+| 2026-10-30 | S-05 | F04: calibration maths (pH + Nernst, TDS, turbidity), metrics, history, apply, calibrate CLI; P-5, P-6 approved; PROTOTYPE until real calibration |
