@@ -108,3 +108,77 @@ Windows console shows it correctly.
 Rationale: No dependency; easy to audit in a viva. A test plants a fake secret and checks that it
 never appears in the output.
 Consequences / follow-ups: none.
+
+---
+
+## Step S-01 — F00 completion: tool installs, Python 3.11 run, firmware build   (2026-10-30)
+Feature(s): F00 (Project setup)
+Blueprint sections: §2.1 (stack), §11 (testing), §12.1
+Goal: Close the S-00 human tasks Claude Code can do itself, at the team's request ("can u not do that urself?").
+What was done:
+- Installed per-user, no admin rights: Python 3.11.9 (winget); PlatformIO 6.1.16 (`pip install --user`,
+  Scripts folder added to user PATH); Firebase CLI 14.11.0 (npm); Temurin JDK 17.0.20.1 (portable ZIP,
+  user PATH and JAVA_HOME); GitHub CLI 2.103.3 (winget).
+- Created the project venv `.venv` on Python 3.11.9 and installed `requirements-dev.txt`.
+- First `pio run` failed: DallasTemperature 3.12.0 does not exist in the PlatformIO registry
+  (published versions: 3.8.0, 3.9.1, 3.11.0, 4.0.4–4.0.6). Pinned 3.11.0 and the build succeeded.
+- Fixed a checker bug: with PlatformIO present but no board plugged in, it wrongly said "needs PlatformIO".
+  Added `check_serial_port()` and a test for its three cases.
+- Recorded that the legacy sketches and CSV are not available (team answer in S-00).
+- Not done, because the team's own login is needed: `gh auth login` (GitHub repo + CI) and `firebase login`.
+  The blueprint PDF exists only in chat and cannot be written to disk by Claude Code. No board was
+  connected, so there is no serial port.
+Files created / changed: firmware/platformio.ini, scripts/check_setup.py, tests/test_check_setup.py,
+architecture.md, decisions.md. Outside the repo: user PATH and JAVA_HOME environment variables.
+Tests run (Python 3.11.9, `.venv`):
+- `pytest -q` → 57 passed, 0 failed, 0 skipped
+- `ruff check .` → All checks passed
+- `pio run -d firmware -e esp32dev` → SUCCESS (RAM/flash: flash 20.4% used)
+- `python scripts/check_setup.py` → all 6 tools PRESENT; serial port: no device found;
+  .env, config.h, blueprint PDF, legacy files MISSING
+- CI → NOT RUN (no GitHub remote; HT-04)
+HUMAN TASKS raised: HT-02b plug in ESP32 and report COM port; HT-03b `firebase login`; HT-04 `gh auth login`;
+HT-05 blueprint PDF; HT-07 secrets (unchanged). Details in architecture.md §11.
+Status: PARTIAL (CI not yet run: waiting on the team's GitHub login)
+
+### D-008 — DallasTemperature pinned to 3.11.0
+Type: IN-SCOPE (Supersedes the DallasTemperature version in D-004; the rest of D-004 stands)
+Context: D-004 pinned 3.12.0, which does not exist, so the build failed.
+Options considered: 3.11.0 (stable since 2022); 4.0.6 (newest major version).
+Decision: 3.11.0.
+Rationale: Long-standing stable release used with OneWire 2.3.x; a new major version brings no benefit
+for reading a single DS18B20. Can be revisited in F01 if needed.
+Consequences / follow-ups: none.
+
+### D-009 — Firebase CLI 14.11.0
+Type: IN-SCOPE
+Context: firebase-tools 13.24.1 installed but crashed on start (`ERR_REQUIRE_ESM`: a newer `uuid`
+pulled in by its `universal-analytics` dependency cannot be `require()`d on Node 20.12).
+Decision: firebase-tools 14.11.0, which runs on the installed Node v20.12.2.
+Rationale: Firebase CLI is approved (CLAUDE.md §0.1); only the version changed.
+Consequences / follow-ups: The F02 emulator tests use this version.
+
+### D-010 — Per-user tool installs, JDK as a portable ZIP
+Type: IN-SCOPE
+Context: The team asked Claude Code to install the CLAUDE.md §0.1 tools. The Temurin winget package
+has no per-user installer and would need admin rights.
+Decision: Everything was installed per-user. The JDK is the official Temurin 17 ZIP (Adoptium API),
+extracted to `%LOCALAPPDATA%\Programs\Temurin`, with JAVA_HOME and PATH set for the user.
+Rationale: No admin prompt; easy to remove (delete the folder and the PATH entry).
+Consequences / follow-ups: Open a new terminal for PATH changes to take effect.
+
+### D-011 — Tests now run on Python 3.11
+Type: IN-SCOPE (Supersedes D-006)
+Context: Python 3.11.9 is now installed.
+Decision: The project venv `.venv` uses 3.11.9. The interim 3.13 venv is no longer used.
+Rationale: Matches the approved stack (blueprint §2.1).
+Consequences / follow-ups: none.
+
+### D-012 — Legacy sketches and data not available
+Type: IN-SCOPE
+Context: F00 includes importing the legacy sketches and `water_data.csv`; the team says they do not have them.
+Decision: `firmware/legacy/` and `data/raw/legacy/` stay empty. F01 will be written from blueprint §3
+and the frozen pin map.
+Rationale: Nothing can be imported; nothing is invented (CLAUDE.md §8).
+Consequences / follow-ups: At F01 the team must confirm the current pH equation (§5.1 quotes
+pH = −5.70 × V + 12.73) and the turbidity mapping. If old files turn up, they are imported unchanged.

@@ -74,7 +74,7 @@ jal-drishti/
 
 | F-ID | Feature | Priority | Status |
 |---|---|---|---|
-| F00 | Project setup | Must | PROTOTYPE (built and tested locally; CI not yet run, human tasks open — see §11) |
+| F00 | Project setup | Must | PROTOTYPE (tested locally on 3.11, firmware builds; CI not yet run — needs GitHub login, see §11) |
 | F01 | Unified firmware | Must | PLANNED |
 | F02 | Cloud data layer | Must | PLANNED |
 | F03 | Structured result schema | Must | PLANNED |
@@ -117,12 +117,13 @@ jal-drishti/
 - **Config files used:** `.env.example` (names), `.env` (names that have a non-empty value).
 - **Tests:**
   - `tests/test_check_setup.py`: name parsing, empty vs filled detection, a fake secret value never
-    appears in the report, `config.h` checked for existence only, Java version parsing.
+    appears in the report, `config.h` checked for existence only, Java version parsing, serial-port
+    status (no PlatformIO / no device / port found).
   - `tests/test_repo_layout.py`: every §12.1 folder and every F00 file exists; `.env`, `config.h`,
     service-account JSON and SQLite files are git-ignored; templates are not; `.env.example` holds no values.
-- **Known limitations:** serial-port detection relies on PlatformIO (`pio device list`); without it,
-  the port is reported as unknown. The firmware build is defined but has not been run on this laptop
-  (PlatformIO not installed).
+- **Known limitations:** serial-port detection relies on PlatformIO (`pio device list`). It reports
+  "no serial device found" when no board is plugged in. The checker cannot verify Firebase project
+  details (§0.3) because they are secrets held by the team.
 - **Viva notes:**
   - Secrets are kept out of git in two ways: `.gitignore` rules, and a gitleaks scan in CI and pre-commit.
   - The checker reads `.env` only to decide "is this name filled in?", then throws the value away; a test
@@ -177,6 +178,11 @@ Git-ignored secret patterns: `.env`, `.env.*` (except the example), `**/config.h
 
 ## 10. How to run
 
+**Tools on this laptop (installed in S-01, all per-user, no admin):** Python 3.11.9 (winget),
+PlatformIO 6.1.16 (`py -3.11 -m pip install --user`, Scripts folder added to user PATH), Firebase CLI
+14.11.0 (`npm install -g`), Temurin JDK 17 (portable ZIP in `%LOCALAPPDATA%\Programs\Temurin`, on user
+PATH, `JAVA_HOME` set), GitHub CLI 2.103.3 (winget). Open a new terminal after installs so PATH updates.
+
 **Setup (Windows, from the repo root):**
 ```
 py -3.11 -m venv .venv
@@ -190,7 +196,8 @@ python scripts/check_setup.py
 
 **Tests:** `pytest` and `ruff check .`
 
-**Firmware build:** `pio run -d firmware -e esp32dev` (placeholder sketch until F01).
+**Firmware build:** `pio run -d firmware -e esp32dev` (placeholder sketch until F01; verified SUCCESS
+on 2026-10-30, flash use 20.4%).
 **Flash:** `pio run -d firmware -e esp32dev -t upload --upload-port COMx`. Only after the team confirms
 the board and port.
 
@@ -200,42 +207,36 @@ the board and port.
 
 ## 11. Open issues, HUMAN TASKS and pre-setup status
 
-### Pre-setup status (CLAUDE.md §0), checked by Claude Code on 2026-10-30
+### Pre-setup status (CLAUDE.md §0), re-checked by Claude Code on 2026-10-30 (S-01)
 
 | Item | Status | Notes |
 |---|---|---|
 | Git | PRESENT | 2.43.0.windows.1 |
-| GitHub repository for CI | MISSING | no remote configured |
-| Python 3.11 | MISSING | only 3.13.5 installed; tests ran on 3.13 for now (D-006) |
-| PlatformIO Core CLI | MISSING | `pio` not on PATH |
-| ESP32 serial port | UNKNOWN | cannot list without PlatformIO |
+| GitHub repository for CI | MISSING | GitHub CLI installed; needs the team's one-time `gh auth login` |
+| Python 3.11 | PRESENT | 3.11.9; project venv `.venv` created; suite passes on it |
+| PlatformIO Core CLI | PRESENT | 6.1.16; `pio run` SUCCESS |
+| ESP32 serial port | NOT FOUND | no board plugged in at check time |
 | Node.js LTS | PRESENT | v20.12.2 |
-| Firebase CLI | MISSING | `firebase` not on PATH |
-| Java JDK >= 11 | MISSING | `java` not on PATH |
-| Legacy sketches + `water_data.csv` (§0.2) | MISSING | team reports they do not have them |
+| Firebase CLI | PRESENT | 14.11.0 (`firebase login` still to be done by the team, needed from F02) |
+| Java JDK >= 11 | PRESENT | Temurin 17.0.20.1 |
+| Legacy sketches + `water_data.csv` (§0.2) | NOT AVAILABLE | team confirmed they do not have them (D-012) |
 | Firebase project details (§0.3) | NOT CHECKED | team-held; never shared in chat |
 | Service-account JSON outside repo (§0.3) | NOT CHECKED | team-held |
 | `.env` and `config.h` created (§0.4) | MISSING | team to create from templates |
 | Blueprint PDF in `docs/blueprint/` | MISSING | was provided in chat, not on disk |
 
-### HUMAN TASKS (open)
+### HUMAN TASKS
 
-- **HT-01 Install Python 3.11.** `winget install Python.Python.3.11` (or the python.org installer).
-  Then from the repo root: `py -3.11 -m venv .venv`, `.venv\Scripts\activate`,
-  `pip install -r requirements-dev.txt`, `pytest`, `ruff check .`. Report the pytest summary line.
-- **HT-02 Install PlatformIO.** Outside the project venv (it conflicts with FastAPI's starlette pin,
-  D-002): `py -3.11 -m pip install --user platformio==6.1.16`, and make sure `pio` is on PATH. Then `pio run -d firmware -e esp32dev` and report whether it says SUCCESS.
-  Plug in the ESP32 and run `pio device list`; report the COM port.
-- **HT-03 Install Firebase CLI and Java.** `npm install -g firebase-tools`, `firebase login`, and a
-  JDK 11+ (e.g. `winget install EclipseAdoptium.Temurin.17.JDK`). Needed from F02 (rules tests).
-- **HT-04 Create the GitHub repository and push.** Create an empty private repo, then
-  `git remote add origin <url>` and `git push -u origin main`. Report whether all three CI jobs
-  (tests, firmware, secrets-scan) are green.
+Closed in S-01 (done by Claude Code at the team's request): HT-01 Python 3.11, HT-02 PlatformIO and
+firmware build, HT-03 Firebase CLI and Java installs, HT-06 legacy files (confirmed not available).
+
+Open:
+- **HT-02b Serial port.** Plug the ESP32 in by USB and run `pio device list`; report the COM port.
+  Needed before any flashing in F01.
+- **HT-03b Firebase login.** Run `firebase login` in a terminal (opens a browser). Needed from F02.
+- **HT-04 GitHub login.** Run `gh auth login` (choose GitHub.com, HTTPS, login with a web browser).
+  Then Claude Code creates a **private** repo, pushes, and checks that all three CI jobs pass.
 - **HT-05 Put the blueprint on disk.** Save `JAL-DRISHTI_Software_Blueprint.pdf` into `docs/blueprint/`.
-- **HT-06 Legacy code and data.** The team does not currently have the original SD-logging sketch,
-  Firebase sketch or `water_data.csv`. If any copy turns up (old laptop, email, mid-sem submission),
-  place the files in one folder and ask Claude Code to import them unchanged into `firmware/legacy/`
-  and `data/raw/legacy/`. If none exists, tell Claude Code so it can be recorded as "not available".
 - **HT-07 Fill in secrets.** Copy `.env.example` → `.env` and `config.example.h` → `config.h`, fill
   in the values yourselves (keep the service-account JSON outside the repo), then run
   `python scripts/check_setup.py` and report which names show MISSING.
@@ -253,3 +254,4 @@ the board and port.
 | Date | Step | Summary |
 |---|---|---|
 | 2026-10-30 | S-00 | F00: repo skeleton per §12.1, tooling, CI, secret hygiene, `check_setup.py`, both docs |
+| 2026-10-30 | S-01 | F00: tools installed, suite passes on Python 3.11, firmware builds, serial-port check fixed |

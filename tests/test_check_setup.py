@@ -10,6 +10,7 @@ from scripts.check_setup import (
     CheckResult,
     check_env_vars,
     check_files,
+    check_serial_port,
     declared_names,
     format_report,
     names_with_values,
@@ -83,6 +84,14 @@ def test_parse_java_major():
     assert parse_java_major('openjdk version "17.0.2" 2022-01-18') == 17
     assert parse_java_major('java version "1.8.0_281"') == 8
     assert parse_java_major("garbage") is None
+
+
+def test_serial_port_three_cases():
+    assert "needs PlatformIO" in check_serial_port(False, None).detail
+    no_device = check_serial_port(True, None)
+    assert no_device.ok is False and "plug in the ESP32" in no_device.detail
+    found = check_serial_port(True, "COM5")
+    assert found.ok is True and "COM5" in found.detail
 
 
 def test_format_report_marks_status():

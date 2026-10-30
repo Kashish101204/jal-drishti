@@ -141,6 +141,15 @@ def check_python() -> CheckResult:
     )
 
 
+def check_serial_port(pio_found: bool, first_line: str | None) -> CheckResult:
+    """Interpret `pio device list`: no PlatformIO, no device plugged in, or a port found."""
+    if not pio_found:
+        return CheckResult("ESP32 serial port", False, "needs PlatformIO to list ports")
+    if not first_line:
+        return CheckResult("ESP32 serial port", False, "no serial device found; plug in the ESP32")
+    return CheckResult("ESP32 serial port", True, f"first port: {first_line}")
+
+
 def check_tools() -> list[CheckResult]:
     results = [check_python()]
     simple_tools = [
@@ -164,11 +173,9 @@ def check_tools() -> list[CheckResult]:
         )
     )
 
-    ports = _run_version(["pio", "device", "list"])
-    if ports is None:
-        results.append(CheckResult("ESP32 serial port", False, "needs PlatformIO to list ports"))
-    else:
-        results.append(CheckResult("ESP32 serial port", True, f"first port: {ports}"))
+    pio_found = shutil.which("pio") is not None
+    ports = _run_version(["pio", "device", "list"]) if pio_found else None
+    results.append(check_serial_port(pio_found, ports))
     return results
 
 
