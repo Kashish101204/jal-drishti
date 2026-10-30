@@ -1,0 +1,64 @@
+# ---------------------------------------------------------------
+# SECRETS — never commit (CLAUDE.md §7, blueprint §3.1 and §4.3)
+# ---------------------------------------------------------------
+.env
+.env.*
+!.env.example
+firmware/include/config.h
+firmware/src/config.h
+**/config.h
+!**/config.example.h
+# Firebase service-account keys (should live outside the repo anyway)
+*serviceAccount*.json
+*service-account*.json
+*-firebase-adminsdk-*.json
+*.pem
+*.key
+secrets/
+
+# ---------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# ---------------------------------------------------------------
+# Runtime data produced by the backend (processed store, RAG index, logs)
+# ---------------------------------------------------------------
+*.sqlite
+*.sqlite3
+*.db
+chroma/
+logs/
+
+# ---------------------------------------------------------------
+# PlatformIO / firmware build output
+# ---------------------------------------------------------------
+.pio/
+firmware/.pio/
+
+# ---------------------------------------------------------------
+# Firebase emulator / tooling
+# ---------------------------------------------------------------
+firebase-debug.log
+database-debug.log
+.firebase/
+node_modules/
+
+# ---------------------------------------------------------------
+# Editors / OS
+# ---------------------------------------------------------------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

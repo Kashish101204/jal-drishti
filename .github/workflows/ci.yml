@@ -1,0 +1,48 @@
+# Continuous integration (blueprint §11: "runs the unit tests and a secrets scan on every push").
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    name: pytest + ruff (Python 3.11)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: pytest
+
+  firmware:
+    name: firmware build (pio run)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('firmware/platformio.ini') }}
+      - run: pip install platformio==6.1.16
+      # config.h is git-ignored, so CI builds against the placeholder template.
+      - run: cp firmware/include/config.example.h firmware/include/config.h
+      - run: pio run -d firmware -e esp32dev
+
+  secrets-scan:
+    name: secrets scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

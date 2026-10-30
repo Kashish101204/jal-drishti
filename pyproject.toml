@@ -1,0 +1,23 @@
+[project]
+name = "jal-drishti"
+version = "0.0.1"
+description = "JAL-DRISHTI: intelligent water-pollution monitoring (CPG 109, TIET Patiala)"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["firmware", "data"]
+
+[tool.ruff.lint]
+# pycodestyle errors, pyflakes, import sorting, pyupgrade, bugbear
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.black]
+line-length = 100
+target-version = ["py311"]
