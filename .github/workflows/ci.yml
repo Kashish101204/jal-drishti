@@ -30,7 +30,7 @@ jobs:
         run: firebase emulators:exec --only database --project demo-jal-drishti "pytest"
 
   firmware:
-    name: firmware build (pio run)
+    name: firmware build + native tests (pio)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -45,6 +45,8 @@ jobs:
       # config.h is git-ignored, so CI builds against the placeholder template.
       - run: cp firmware/include/config.example.h firmware/include/config.h
       - run: pio run -d firmware -e esp32dev
+      # Host-side unit tests of the pure firmware logic (lib/jd_core); the runner has a C++ compiler.
+      - run: pio test -d firmware -e native
 
   secrets-scan:
     name: secrets scan (gitleaks)

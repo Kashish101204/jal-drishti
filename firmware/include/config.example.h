@@ -2,8 +2,8 @@
 //
 // Copy this file to `config.h` in the same folder and fill in the real values yourselves.
 // `config.h` is git-ignored; never commit it and never paste its contents into chat.
-// The Firebase client library is chosen in F01 (CLAUDE.md §9 item 1), so the exact
-// sign-in fields below may be adjusted then.
+// The device signs in to Firebase with its OWN account (email + password, FirebaseClient, P-16).
+// That account must carry the device_id claim (scripts/set_device_claim.py, decisions.md D-022).
 #pragma once
 
 // --- Wi-Fi ---
