@@ -18,7 +18,9 @@ EN / HI / PA PDF reports (blueprint §1, §2).
 detect, predict, explain and communicate. The structured result (Pydantic-validated JSON) is the
 single source of truth for every output.
 
-**Current state (after S-09):** what exists so far:
+**Current state (after S-10):** what exists so far:
+- **F01 unified firmware:** written, builds (flash use 78 %), unit-tested on a PC in CI. It has NOT
+  yet run on the board: flashing and the §3.4 acceptance tests are HUMAN TASKS.
 - **F00 project setup:** tooling, CI and the setup checker.
 - **F03 structured result schema** (version 1.1.0).
 - **F02 cloud data layer:** Firebase security rules, an ingestion worker that copies device
@@ -35,7 +37,7 @@ single source of truth for every output.
   "not computable" until TDS is calibrated (P-15).
 
 The deterministic core is therefore complete in software: raw → calibrate → QC → chemistry →
-IS 10500 → WQI. Not built yet: the firmware (F01), analytics/ML and every output channel.
+IS 10500 → WQI. Not built yet: analytics/ML and every output channel.
 
 ---
 
@@ -45,7 +47,7 @@ Target pipeline (blueprint §2). Boxes marked `(not built)` do not exist yet.
 
 ```mermaid
 flowchart LR
-  FW["ESP32 unified firmware (not built, F01)"] --> SD["SD card CSV buffer"]
+  FW["ESP32 unified firmware (F01, built; not yet run on the board)"] --> SD["SD card CSV buffer"]
   FW --> FB["Firebase RTDB /readings + security rules (F02, built)"]
   FB --> ING["ingest worker -> SQLite readings_raw (F02, built)"] --> CAL["calibrate (F04, built)"] --> QC["QC -> readings_clean (F05, built)"] --> CHEM["chemistry: EC, salinity, DO saturation (F06, built)"]
   CHEM --> COMP["IS 10500 compliance -> compliance table (F07, built)"] --> WQI["WQI -> wqi table (F08, built)"] --> AN["analytics / ML (F11-F15)"]
@@ -68,11 +70,13 @@ jal-drishti/
   requirements.txt  requirements-dev.txt
   .github/workflows/ci.yml        pytest + ruff, firmware build, gitleaks CLI (full history)
   firmware/
-    platformio.ini                esp32dev + native envs
+    platformio.ini                esp32dev (+ OneWire, DallasTemperature, FirebaseClient) and native envs
     include/config.example.h      credential template (config.h is git-ignored)
-    src/main.cpp                  PLACEHOLDER only (real sketch in F01)
-    legacy/                       empty — original sketches not supplied yet
-    test/                         host-side tests arrive in F01
+    include/jd_settings.h         non-secret settings: frozen pins, intervals, placeholders (F01)
+    src/main.cpp                  the unified sketch: Arduino glue and millis() scheduler (F01)
+    lib/jd_core/                  pure logic: conversions, flags, formats, back-fill, back-off (F01)
+    test/test_core/test_main.cpp  21 Unity host tests of lib/jd_core (run in CI)
+    legacy/                       empty — original sketches not available (D-012)
   backend/
     structured_result.py          the structured result schema (F03)
     store.py                      SQLite processed store, all tables (F02)
@@ -118,7 +122,7 @@ jal-drishti/
   tests/test_database_rules.py  tests/test_ingest_emulator.py  tests/test_set_device_claim.py
   tests/test_calibration_{ph,tds,turbidity,metrics,history,apply}.py  tests/test_calibrate_script.py
   tests/test_qc_{checks,run,series,health}.py  tests/test_pipeline.py  tests/test_chemistry.py
-  tests/test_compliance.py  tests/test_wqi.py
+  tests/test_compliance.py  tests/test_wqi.py  tests/test_firmware_constants.py
 ```
 
 ---
@@ -128,7 +132,7 @@ jal-drishti/
 | F-ID | Feature | Priority | Status |
 |---|---|---|---|
 | F00 | Project setup | Must | IMPLEMENTED (CI green on GitHub; blueprint PDF still to be placed, HT-05) |
-| F01 | Unified firmware | Must | PLANNED |
+| F01 | Unified firmware | Must | PROTOTYPE (builds + unit-tested in CI; not yet flashed; §3.4 tests = HT-21) |
 | F02 | Cloud data layer | Must | PROTOTYPE (tested on emulator; live deploy = HT-08..HT-10) |
 | F03 | Structured result schema | Must | IMPLEMENTED (schema 1.0.0) |
 | F04 | Calibration service | Must | PROTOTYPE (maths + tools tested; real calibration = HT-11..HT-15, blocked on F01) |
@@ -655,6 +659,86 @@ jal-drishti/
   - Flagged or uncalibrated parameters are left out, and with fewer than two left we say "not
     computable" instead of showing a misleading number.
 
+### 5.8 Unified firmware (F01)
+
+- **Purpose and status:** one ESP32 program that senses, buffers every reading to the SD card, and
+  uploads to Firebase without blocking. It survives Wi-Fi loss, SD removal and power cuts.
+  - PROTOTYPE: builds cleanly (RAM 15 %, flash 78 %). The pure logic passes 21 host unit tests in CI,
+    and 16 Python checks tie its constants to the backend.
+  - It has not run on the board yet: flashing (HT-20) and the §3.4 acceptance tests (HT-21) are HUMAN
+    TASKS.
+- **Inputs:** the four sensors on the frozen pins (pH GPIO33, TDS GPIO35, turbidity GPIO32, DS18B20 GPIO13,
+  SD CS GPIO5); Wi-Fi; NTP; the device's own Firebase account (`config.h`).
+- **Outputs:**
+  - one row every 60 s to `/jd/data.csv` on the SD card;
+  - the same reading to Firebase `/readings/{device_id}/{10-digit ts}` with exactly the 8 §4.1 fields,
+    plus `/devices/{device_id}/latest` (fields + ts). These are the shapes the F02 rules accept.
+- **Key files:** `firmware/src/main.cpp`, `firmware/lib/jd_core/jd_core.{h,cpp}`,
+  `firmware/include/jd_settings.h`, `firmware/include/config.example.h`, `firmware/platformio.ini`.
+- **How it works (millis() scheduler, D-058).** `loop()` never waits. It calls service steps that only
+  act when their timer is due:
+  - **Wi-Fi:** reconnect with back-off 5, 10, 20 ... 300 s.
+  - **Firebase:** `app.loop()` keeps the sign-in token fresh.
+  - **Time:** the first NTP sync of each boot is stored as an "anchor" (P-17).
+  - **Sampling (every 60 s):** start the DS18B20 conversion, read everything 800 ms later. Each analog
+    channel is the mean of 20 samples (mid-sem firmware). Raw ADC counts are checked for rails.
+  - **SD:** re-mount every 30 s after a failure. Rows are kept in RAM (up to 240) meanwhile, then
+    copied to the card.
+  - **Upload (every 10 s):** up to 20 rows, oldest first, following a sync pointer file
+    `/jd/sync.ptr` (byte offset).
+  - **Watchdog:** a 120 s task watchdog reboots the board if the loop hangs.
+- **Formulas (identical to the backend; tests compare the constants):**
+  - pH = -5.70 x V + 12.73 (§5.1 initial equation).
+  - TDS: the §3.3 polynomial with temperature compensation (25 C if the temperature is invalid), the
+    shared factor 0.5 (P-11), and the NVS `tds_corr` (default 1.0).
+  - Relative turbidity % = 100 x (V_clear - V) / V_clear (P-18). V_clear is a PLACEHOLDER of 2500 mV
+    until HT-19.
+  - The backend ignores the firmware's converted pH and TDS and recomputes them from raw mV (D-030).
+- **quality_flag bits set by the firmware (§3.2):**
+  - 1/2/4: pH outside 0-14, TDS outside 0-5000, relative turbidity outside 0-100;
+  - 8: DS18B20 missing or out of range (-127 C);
+  - 16: any of the 20 raw ADC counts at 0 or 4095;
+  - 32: a row kept in RAM because of an SD error, or the first row after a re-mount.
+- **Time without a battery clock (P-17, D-056):**
+  - Every row carries `boot_id` (an NVS counter) and `uptime_ms`. Rows taken before NTP have
+    timestamp 0.
+  - At upload a row is back-filled: anchor_epoch + (row_uptime - anchor_uptime). This works across
+    one millis() wrap, and anchors for the last 8 boots are kept in NVS.
+  - Rows from a boot that never reached NTP are skipped, stay on SD as "untimed", and are counted.
+- **Tests:**
+  - `firmware/test/test_core/test_main.cpp` (21 Unity tests; CI: 21/21): TDS known values (367.475 ppm
+    at 1 V, 25 C; 334.12 at 30 C; 25 C fallback; NVS factor); pH initial equation; turbidity % (not
+    clipped); temperature validity; range and ADC flags; mean; 10-digit keys; the exact Firebase JSON
+    and latest JSON; the CSV header, line and round trip; header and garbage rejected; back-fill and
+    millis() wrap; the upload decision (upload / back-fill / wait / skip untimed); clock validity;
+    back-off.
+  - `tests/test_firmware_constants.py` (16, run everywhere): the factor 0.5, TDS polynomial,
+    compensation, pH equation, ranges, all six flag bits and the 60 s interval equal the backend, and
+    the 5 frozen pins.
+  - The ESP32 build runs in CI. Hardware behaviour is HT-20 / HT-21.
+- **Known limitations:**
+  - TLS certificates are not verified yet (`setInsecure`, as in the library examples), to be fixed in
+    F24 (D-060).
+  - Uploads use blocking (await) calls, bounded to 20 rows per pass, so sampling may slip by a few
+    seconds during an upload; timestamps are taken at the moment of sampling.
+  - Rows uploaded from RAM during an SD outage are uploaded again once copied to the card (same key,
+    same values; the backend deduplicates).
+  - A permanently refused upload (e.g. missing device claim) retries forever; the serial log shows
+    the error.
+  - V_clear and the turbidity direction must be measured (HT-19).
+  - The optional OTA and remote-calibration command are not built.
+- **Viva notes:**
+  - Every reading goes to the SD card first, and the upload follows a pointer in the file, so a Wi-Fi
+    outage loses nothing and nothing is sent twice in normal operation.
+  - The loop never waits; each job runs when its own timer is due, which is why sensing continues
+    while Wi-Fi is down.
+  - The board has no battery clock, so each row records the boot number and uptime, and real time
+    is filled in once NTP answers.
+  - All arithmetic and formats live in a small library that we test on a PC, and a test checks that
+    firmware and backend use the same constants.
+  - The board sends raw millivolts, so all calibration can be redone in the backend without
+    reflashing.
+
 ---
 
 ## 6. Data model
@@ -706,7 +790,10 @@ implausible. The backend range check also sets 1/2/4. Which bits belong to which
 - The allowed values for compliance status, verdict, parameter and event type come from the
   structured-result enums.
 
-Not built yet: SD record format (§3.2, F01).
+**SD card record (§3.2 amended by P-17, F01):** `/jd/data.csv`, one header line, then
+`timestamp,boot_id,uptime_ms,device_id,area_id,pH,pH_mV,TDS_ppm,tds_mV,temp_C,turb_pct,turb_mV,quality_flag`
+(timestamp 0 = not yet known). The `synced` column of §3.2 is replaced by the sync-pointer file
+`/jd/sync.ptr` (byte offset of the first unsynced row), which §3.1 allows.
 
 ---
 
@@ -733,7 +820,9 @@ Backend (`.env`, template `.env.example`):
 
 Firmware (`firmware/include/config.h`, template `config.example.h`):
 `WIFI_SSID`, `WIFI_PASSWORD`, `FIREBASE_API_KEY`, `FIREBASE_DATABASE_URL`, `FIREBASE_USER_EMAIL`,
-`FIREBASE_USER_PASSWORD`, `DEFAULT_DEVICE_ID`, `DEFAULT_AREA_ID`.
+`FIREBASE_USER_PASSWORD` (the device's own account, D-022), `DEFAULT_DEVICE_ID` (must match the
+device_id claim), `DEFAULT_AREA_ID`. Non-secret settings: `firmware/include/jd_settings.h`. NVS
+(Preferences, namespace `jd`): device_id, area_id, tds_corr, boot_id, anc0..anc7.
 
 Git-ignored secret patterns: `.env`, `.env.*` (except the example), `**/config.h` (except the example),
 `*serviceAccount*.json`, `*service-account*.json`, `*-firebase-adminsdk-*.json`, `*.pem`, `*.key`, `secrets/`.
@@ -773,8 +862,9 @@ python scripts/check_setup.py
 
 **Tests:** `pytest` and `ruff check .`
 
-**Firmware build:** `pio run -d firmware -e esp32dev` (placeholder sketch until F01; verified SUCCESS
-on 2026-10-30, flash use 20.4%).
+**Firmware build:** `pio run -d firmware -e esp32dev` (needs `firmware/include/config.h`; F01 sketch
+verified SUCCESS on 2026-10-30: RAM 15 %, flash 78 %). **Host tests:** `pio test -d firmware -e native`
+(needs a C++ compiler; runs in CI). **Serial monitor:** `pio device monitor -d firmware` (115200 baud).
 **Flash:** `pio run -d firmware -e esp32dev -t upload --upload-port COMx`. Only after the team confirms
 the board and port.
 
@@ -834,7 +924,37 @@ Closed in S-02: HT-04 (team logged in to GitHub; Claude Code created the private
 
 Open:
 - **HT-02b Serial port.** Plug the ESP32 in by USB and run `pio device list`; report the COM port.
-  Needed before any flashing in F01.
+  Needed before flashing (HT-20).
+- **HT-20 First flash and run (F01).** Needs HT-02b and HT-07 (`config.h` with Wi-Fi and the device's
+  own Firebase account; `DEFAULT_DEVICE_ID` must equal the claim set in HT-09). Insert a FAT32 SD card.
+  1. Tell Claude Code the COM port; it asks for confirmation, then flashes with
+     `pio run -d firmware -e esp32dev -t upload --upload-port COMx`.
+  2. Open `pio device monitor -d firmware` and report the lines you see in the first 3 minutes. Expected:
+     a `JAL-DRISHTI F01-1 device=... boot=1 sd=ok` line, `[wifi] connected`, `[time] NTP synced`, then
+     one `[sd] row` line per minute, and no `[up] ... failed` lines.
+  3. In the Firebase console, check `/readings/jd-node-01/` has new 10-digit keys and
+     `/devices/jd-node-01/latest` updates.
+  4. Then START CONTINUOUS LOGGING and leave the node running: real data starts accumulating
+     (raw mV stays usable after later calibration).
+- **HT-19 Measure V_clear for relative turbidity (P-18; after HT-20).** Put the turbidity probe in
+  distilled water for 5 minutes and get the mean `turb_mv`
+  (`python -m scripts.calibrate window-stats --device jd-node-01 --column turb_mv --start S --end E`).
+  Then dip it in visibly muddy water: `turb_mv` must DROP (if it rises, report it; the formula
+  direction changes). Report both numbers; Claude Code sets `TURB_V_CLEAR_MV` and you reflash.
+- **HT-21 §3.4 acceptance tests (F01; amended by P-17).** Report what you observe for each:
+  1. **Wi-Fi outage:** switch the router (or hotspot) off for 30 minutes, then on. Expected: within a
+     few minutes every missed row appears in Firebase in order, about 60 s apart, with no duplicates.
+     Check with `python -m backend.ingest.worker --once` (report its counts).
+  2. **SD card pulled:** remove the card for 5 minutes, then reinsert. Expected: uploads continue
+     while it is out (rows carry flag 32), `[sd] re-mounted` appears, and logging resumes.
+  3. **Power cycle with Wi-Fi:** unplug for 1 minute, plug in. Expected: `boot=` increases, time
+     resumes after NTP, old rows are not uploaded again (sync pointer intact).
+  4. **Power cycle WITHOUT Wi-Fi:** Wi-Fi off, unplug and plug in, wait 10 minutes, Wi-Fi on.
+     Expected: those 10 rows appear in Firebase with back-filled times about 60 s apart.
+  5. **Two power cycles without Wi-Fi:** as 4, but unplug once more before Wi-Fi returns. Expected
+     (P-17): rows of the first of those boots stay on the SD card only (untimed), and later rows upload.
+  6. **TDS probe unplugged:** expected: TDS row flagged (16 and/or 2), the other values unaffected.
+  F01 stays PROTOTYPE until these are reported.
 - **HT-03b Firebase login.** Run `firebase login` in a terminal (opens a browser). Needed from F02.
 - **HT-05 Put the blueprint on disk.** Save `JAL-DRISHTI_Software_Blueprint.pdf` into `docs/blueprint/`.
 - **HT-08 Deploy the security rules (F02).** After HT-03b (`firebase login`), from the repo root:
@@ -935,3 +1055,4 @@ Open:
 | 2026-10-30 | S-07 | F06: EC, salinity, Benson-Krause DO saturation with basis/limitation, in the pipeline; single EC<->TDS factor 0.5 (P-11); PROTOTYPE until HT-17 |
 | 2026-10-30 | S-08 | F07: IS 10500 engine (inclusive limits, P-13 flag rules, worst-of + NOT_ASSESSABLE), 44-item not-assessed list (P-12), compliance table, verdict sentences; PROTOTYPE until HT-18 |
 | 2026-10-30 | S-09 | F08: reduced-parameter WQI with P-14 fixes (abs, Si = acceptable, >= 2 params, gap-free classes), strict flags (P-15), wqi table, 24 h average; deterministic core complete |
+| 2026-10-30 | S-10 | F01: unified firmware (millis() scheduler, SD store-and-forward with sync pointer, NTP + back-fill (P-17), FirebaseClient (P-16), relative turbidity (P-18)); builds; 21/21 host tests in CI; PROTOTYPE until flashed and HT-21 |

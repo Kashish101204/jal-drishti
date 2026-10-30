@@ -948,3 +948,151 @@ when not computable. The reason text exists only in the `WQIResult`, as §4.2 ha
 Rationale: The history shows when the WQI was and was not computable; the table stays as §4.2 defines it.
 Consequences / follow-ups: The structured-result builder recomputes the `WQIResult` (with its reason)
 from the reading when needed.
+
+---
+
+## Step S-10 — Unified firmware   (2026-10-30)
+Feature(s): F01 (Unified firmware)
+Blueprint sections: §3.1 (tasks), §3.2 (record format, quality_flag), §3.3 (TDS conversion), §3.4
+(acceptance tests), §1.1-1.3, §4.1 (Firebase record shape), §5.1 (initial pH equation)
+Goal: One non-blocking sketch with NTP time, device identity in NVS, SD store-and-forward with a sync
+pointer, raw mV plus converted values, TDS with temperature compensation and an NVS factor,
+quality_flag bits, Wi-Fi reconnect with back-off, a task watchdog, SD re-mount and git-ignored
+credentials. It must build cleanly, with the §3.4 checklist written as a HUMAN TASK.
+What was done:
+- Raised P-16 (Firebase library, CLAUDE.md §9 item 1), P-17 (timestamps without a battery clock, §9
+  item 2) and P-18 (relative turbidity formula). The team approved option A for all three
+  (D-055..D-057). The team also chose to run the C++ host tests in CI only (no local compiler install).
+  §9 item 6 (probe interference) was already settled by P-6 / HT-15.
+- Pinned FirebaseClient 2.2.13 (published 2026-07-14) and read its own examples before using its API
+  (UserAuth, initializeApp, RealtimeDatabase::set<object_t>).
+- Tests first: `firmware/test/test_core/test_main.cpp` (21 Unity tests) and
+  `tests/test_firmware_constants.py` (16 Python checks).
+- Then implemented `firmware/lib/jd_core` (pure logic), `firmware/include/jd_settings.h` and
+  `firmware/src/main.cpp`. Updated `platformio.ini` and `config.example.h`. Removed the placeholder
+  `firmware/test/.gitkeep` (created in S-00).
+- Built the ESP32 image in a throwaway copy of firmware/ in the scratchpad, with the placeholder
+  template copied to config.h there, so the team's own config.h is never created or touched (D-062).
+  Result: SUCCESS; RAM 15.0 %, flash 78.3 %; no compiler warnings in our files (checked with a
+  verbose rebuild).
+- CI: the firmware job now also runs `pio test -d firmware -e native`.
+- Code was committed and pushed first (10056da) so CI could run the C++ tests; these docs follow
+  with the real result.
+Files created / changed: firmware/src/main.cpp; firmware/lib/jd_core/jd_core.h, jd_core.cpp;
+firmware/include/jd_settings.h, config.example.h; firmware/platformio.ini;
+firmware/test/test_core/test_main.cpp (firmware/test/.gitkeep removed); tests/test_firmware_constants.py;
+.github/workflows/ci.yml; architecture.md; decisions.md
+Tests run:
+- Local (Python 3.11.9, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 358 passed, 0 failed, 0 skipped
+  (16 new); `ruff check .` → All checks passed; `black --check` → OK.
+- Local: `pio run -e esp32dev` (throwaway copy with the template config) → SUCCESS, RAM 15.0 %, flash 78.3 %.
+- Local: `pio test -e native` → NOT RUN (no C++ compiler; team choice: CI only).
+- GitHub Actions run 41052993637 (commit 10056da), all 3 jobs passed:
+  - pytest 358 passed (emulator);
+  - `pio run` SUCCESS;
+  - `pio test -e native` "21 test cases: 21 succeeded";
+  - gitleaks clean.
+- Not run (hardware): flashing, serial behaviour, §3.4 acceptance tests (HT-20, HT-21).
+HUMAN TASKS raised: HT-20 first flash and run (then start continuous logging); HT-19 measure V_clear and
+confirm the turbidity direction; HT-21 the six §3.4 acceptance tests (amended by P-17). They depend on
+HT-02b (COM port), HT-07 (config.h), HT-08/HT-09 (rules and device claim).
+Status: PARTIAL. Builds and passes every automated test; it has not run on the board, and the §3.4
+results must be reported (F01 "Done when").
+
+### D-055 — FirebaseClient instead of Firebase_ESP_Client (P-16)
+Type: APPROVED (P-16, approved by the team in the Claude Code session, 2026-10-30)
+Context: §2.1 names Firebase_ESP_Client, which its author has marked obsolete.
+Options considered: A) FirebaseClient; B) plain HTTPS REST with the ESP32 core; C) the obsolete library.
+Decision: A. mobizt/FirebaseClient@2.2.13, with UserAuth (the device's own email/password account,
+D-022), initializeApp, app.loop() for token refresh, and `RealtimeDatabase::set<object_t>` with a JSON
+string built and unit-tested in jd_core.
+Rationale: The maintained successor; the library handles sign-in and token refresh.
+Consequences / follow-ups: Flash use 78 %. If OTA is added later, a larger app partition may be needed.
+
+### D-056 — Timestamps without a battery-backed clock (P-17)
+Type: APPROVED (P-17, approved by the team in the Claude Code session, 2026-10-30)
+Context: CLAUDE.md §9 item 2; the §3.4 test "Power-cycle: time resumes" cannot pass without NTP.
+Options considered: A) boot_id + uptime with back-fill; B) discard rows until NTP; C) as is.
+Decision: A.
+- Every SD row carries boot_id (NVS counter) and uptime_ms. Rows taken before NTP get timestamp 0.
+- The first NTP sync of each boot is stored as an anchor; NVS keeps the anchors of the last 8 boots.
+- At upload: timestamp = anchor_epoch + rounded (row_uptime - anchor_uptime). This is correct across
+  one millis() wrap.
+- Rows of the current boot wait for NTP. Rows of an older boot without an anchor are skipped and stay
+  on SD (untimed, counted).
+- §3.2 record: the `synced` column is replaced by the sync-pointer file `/jd/sync.ptr` (§3.1 allows
+  either).
+- The §3.4 power-cycle test is amended as in HT-21 (items 3-5).
+Rationale: No reading is lost just because Wi-Fi was absent after a power cut.
+Consequences / follow-ups: The Firebase record and the backend are unchanged (only timed rows are
+uploaded). Untimed rows could be recovered by hand from the SD card if ever needed.
+
+### D-057 — Relative turbidity formula (P-18)
+Type: APPROVED (P-18, approved by the team in the Claude Code session, 2026-10-30)
+Context: §1.3 / §3.1 define relative turbidity as 0-100 % but give no formula, and the legacy sketch is
+not available.
+Options considered: A) 100 x (V_clear - V)/V_clear with a measured V_clear; B) relative to ADC full
+scale; C) mV only.
+Decision: A. Computed as a decimal and never clipped (QC flags values outside 0-100).
+`TURB_V_CLEAR_MV` = 2500 mV is a PLACEHOLDER until HT-19, which also confirms that cloudy water lowers
+the voltage.
+Rationale: 0 % then means "as clear as distilled water". Raw turb_mV is always uploaded for NTU
+calibration.
+Consequences / follow-ups: After HT-19 the constant is updated and the board reflashed.
+
+### D-058 — Firmware structure and behaviour
+Type: IN-SCOPE
+Decision:
+- A millis() scheduler, not FreeRTOS tasks (both allowed by §3.1): one loop, no shared-state locking
+  around the SD card.
+- Sampling every 60 s (§3.2 range 30-60 s; equal to the QC gap setting, tested). Each analog channel
+  is the mean of 20 samples (mid-sem firmware). The DS18B20 uses a non-blocking 800 ms conversion.
+- Uploads: blocking set calls, bounded to 20 rows per pass every 10 s, oldest first.
+  `/devices/{id}/latest` is written after each pass.
+- Wi-Fi: auto-reconnect off; our own back-off of 5, 10, 20 ... 300 s.
+- Task watchdog of 120 s (longer than one TLS request).
+- SD: rows are kept in RAM (up to 240, oldest dropped beyond that) while the card fails; a re-mount is
+  tried every 30 s; RAM rows are copied to the card after re-mount.
+- Flag 32 marks rows that existed only in RAM and the first row after a re-mount.
+- Flag 16 is set from raw ADC counts at 0 or 4095.
+- The DS18B20 value is kept even when invalid (-127, flag 8); TDS compensation then uses 25 C.
+Rationale: Simple, explainable, and meets the §3.4 behaviours.
+Consequences / follow-ups: To be confirmed on hardware by HT-20/HT-21.
+
+### D-059 — Pure core library, cross-checked constants, frozen pin test
+Type: IN-SCOPE
+Decision: All conversions, flags, formats (JSON, CSV), back-fill, the upload decision and back-off live
+in `firmware/lib/jd_core` (no Arduino calls), tested with Unity on a host in CI. A Python test reads the
+C++ headers and checks that the factor 0.5, the TDS polynomial and compensation, the pH equation, the
+ranges, the six flag bits and the sampling interval equal the backend's, and that the five pins match the
+frozen hardware map.
+Rationale: The firmware can be tested without hardware, and firmware and backend can never silently
+disagree. The frozen hardware is protected by a test.
+Consequences / follow-ups: Any constant change must be made in both places, or CI fails.
+
+### D-060 — TLS certificate verification deferred
+Type: IN-SCOPE
+Context: The library examples use `WiFiClientSecure::setInsecure()` on ESP32. Embedding and maintaining
+Google's root certificate is extra work.
+Decision: F01 uses setInsecure() and records it as a known limitation. Embedding the Google root CA is
+planned for F24 (hardening).
+Rationale: The data is not secret, and the rules confine any misuse of the device account to its own
+path (D-022/D-024). The remaining risk is that the device's credentials could be intercepted on a hostile
+network.
+Consequences / follow-ups: F24 adds certificate verification; the report states the limitation.
+
+### D-061 — Firmware conversions are for display only
+Type: IN-SCOPE
+Decision: The firmware's pH (initial equation) and TDS (NVS correction, default 1.0) are uploaded as the
+§4.1 converted values, but the backend recomputes from raw mV with the calibration history (D-030).
+JSON numbers use fixed decimals (pH 3, mV 1, TDS 2, temperature 4, turbidity % 3).
+Rationale: §3.1 requires converted values; calibration lives in software (§1.2).
+Consequences / follow-ups: No firmware reflash is needed after calibration (except V_clear for display).
+
+### D-062 — Building without creating the team's config.h
+Type: IN-SCOPE
+Decision: Local firmware builds are done in a throwaway copy of firmware/ in the scratchpad, with
+config.example.h copied to config.h there (CI does the same in its runner). Claude Code never creates or
+edits `firmware/include/config.h` in the repository.
+Rationale: CLAUDE.md §7: never touch credential files.
+Consequences / follow-ups: The team creates config.h themselves (HT-07) before flashing.
