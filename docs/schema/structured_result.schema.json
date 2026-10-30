@@ -1,0 +1,801 @@
+{
+  "$defs": {
+    "CauseConfidence": {
+      "description": "Confidence levels of the source-attribution signature table, blueprint §7.3.",
+      "enum": [
+        "low",
+        "low to medium",
+        "medium",
+        "high"
+      ],
+      "title": "CauseConfidence",
+      "type": "string"
+    },
+    "ComplianceRow": {
+      "additionalProperties": false,
+      "description": "One row of the IS 10500 compliance table (§6.1, §4.2 compliance table).",
+      "properties": {
+        "parameter": {
+          "$ref": "#/$defs/Parameter"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "the number judged; None when CANNOT_ASSESS",
+          "title": "Value"
+        },
+        "status": {
+          "$ref": "#/$defs/ParameterStatus"
+        },
+        "limit_acceptable": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Limit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "limit_permissible": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Limit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "None means no relaxation (permissible = acceptable)"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        }
+      },
+      "required": [
+        "parameter",
+        "value",
+        "status"
+      ],
+      "title": "ComplianceRow",
+      "type": "object"
+    },
+    "DataSource": {
+      "description": "Where the data came from (CLAUDE.md §8: real, public and synthetic are never mixed up).",
+      "enum": [
+        "real",
+        "synthetic",
+        "public"
+      ],
+      "title": "DataSource",
+      "type": "string"
+    },
+    "DerivedName": {
+      "description": "The only derived quantities allowed (blueprint §5.3). Nothing else may be 'derived'.",
+      "enum": [
+        "ec_us_cm",
+        "salinity_ppt",
+        "do_saturation_mg_l",
+        "ph_temp_compensated"
+      ],
+      "title": "DerivedName",
+      "type": "string"
+    },
+    "DerivedValue": {
+      "additionalProperties": false,
+      "description": "A formula-based quantity (§5.3), always with its basis and its limitation.",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/DerivedName"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        },
+        "unit": {
+          "minLength": 1,
+          "title": "Unit",
+          "type": "string"
+        },
+        "basis": {
+          "description": "the formula and constants used",
+          "minLength": 1,
+          "title": "Basis",
+          "type": "string"
+        },
+        "limitation": {
+          "description": "what this value cannot tell you",
+          "minLength": 1,
+          "title": "Limitation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value",
+        "unit",
+        "basis",
+        "limitation"
+      ],
+      "title": "DerivedValue",
+      "type": "object"
+    },
+    "Event": {
+      "additionalProperties": false,
+      "description": "An anomaly or change-point event (§7.1, §4.2 events table).",
+      "properties": {
+        "event_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Event Id"
+        },
+        "type": {
+          "$ref": "#/$defs/EventType"
+        },
+        "ts_start": {
+          "description": "UTC epoch seconds",
+          "minimum": 0,
+          "title": "Ts Start",
+          "type": "integer"
+        },
+        "ts_end": {
+          "description": "UTC epoch seconds",
+          "minimum": 0,
+          "title": "Ts End",
+          "type": "integer"
+        },
+        "parameters": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Parameters",
+          "type": "array"
+        },
+        "magnitude": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Magnitude"
+        },
+        "severity": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Severity"
+        },
+        "cause_category": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "rule-based, §7.3",
+          "title": "Cause Category"
+        },
+        "cause_confidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CauseConfidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "explanation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Explanation"
+        }
+      },
+      "required": [
+        "type",
+        "ts_start",
+        "ts_end",
+        "parameters"
+      ],
+      "title": "Event",
+      "type": "object"
+    },
+    "EventType": {
+      "description": "Event types, blueprint §4.2 events table.",
+      "enum": [
+        "spike",
+        "drift",
+        "change-point",
+        "fault"
+      ],
+      "title": "EventType",
+      "type": "string"
+    },
+    "Forecast": {
+      "additionalProperties": false,
+      "description": "One forecast point (§7.4, §4.2 forecasts table). Forecasts never change the verdict.",
+      "properties": {
+        "parameter": {
+          "$ref": "#/$defs/Parameter"
+        },
+        "made_at": {
+          "description": "UTC epoch seconds",
+          "minimum": 0,
+          "title": "Made At",
+          "type": "integer"
+        },
+        "target_ts": {
+          "description": "UTC epoch seconds",
+          "minimum": 0,
+          "title": "Target Ts",
+          "type": "integer"
+        },
+        "yhat": {
+          "title": "Yhat",
+          "type": "number"
+        },
+        "yhat_lower": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yhat Lower"
+        },
+        "yhat_upper": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yhat Upper"
+        },
+        "model_version": {
+          "minLength": 1,
+          "title": "Model Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "parameter",
+        "made_at",
+        "target_ts",
+        "yhat",
+        "model_version"
+      ],
+      "title": "Forecast",
+      "type": "object"
+    },
+    "Limit": {
+      "additionalProperties": false,
+      "description": "A limit range. A missing bound means 'no limit on that side', e.g. TDS max 500 only.",
+      "properties": {
+        "min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min"
+        },
+        "max": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max"
+        }
+      },
+      "title": "Limit",
+      "type": "object"
+    },
+    "Parameter": {
+      "description": "Parameters that have IS 10500 limits and are measured by the node (§6.1).",
+      "enum": [
+        "ph",
+        "tds",
+        "turbidity"
+      ],
+      "title": "Parameter",
+      "type": "string"
+    },
+    "ParameterStats": {
+      "additionalProperties": false,
+      "description": "Summary of one reading field over the result window (for trend sentences and PDFs).",
+      "properties": {
+        "parameter": {
+          "enum": [
+            "ph",
+            "tds_ppm",
+            "temp_c",
+            "turb_rel",
+            "turb_ntu_est"
+          ],
+          "title": "Parameter",
+          "type": "string"
+        },
+        "n": {
+          "description": "number of readings in the window",
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "min": {
+          "title": "Min",
+          "type": "number"
+        },
+        "mean": {
+          "title": "Mean",
+          "type": "number"
+        },
+        "max": {
+          "title": "Max",
+          "type": "number"
+        }
+      },
+      "required": [
+        "parameter",
+        "n",
+        "min",
+        "mean",
+        "max"
+      ],
+      "title": "ParameterStats",
+      "type": "object"
+    },
+    "ParameterStatus": {
+      "description": "Per-parameter compliance status (§6.1).",
+      "enum": [
+        "ACCEPTABLE",
+        "PERMISSIBLE_ONLY",
+        "EXCEEDED",
+        "CANNOT_ASSESS"
+      ],
+      "title": "ParameterStatus",
+      "type": "string"
+    },
+    "Reading": {
+      "additionalProperties": false,
+      "description": "One calibrated reading: the values the verdict is based on.\n\nValues outside physical ranges are KEPT and flagged by QC, never dropped (§5.2), so no\nrange limits are placed on them here. Raw millivolts are kept for recalibration (§1.2).",
+      "properties": {
+        "ts": {
+          "description": "UTC epoch seconds",
+          "minimum": 0,
+          "title": "Ts",
+          "type": "integer"
+        },
+        "ph": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ph"
+        },
+        "ph_mv": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ph Mv"
+        },
+        "tds_ppm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tds Ppm"
+        },
+        "tds_mv": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tds Mv"
+        },
+        "temp_c": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Temp C"
+        },
+        "turb_rel": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "relative turbidity, percent",
+          "title": "Turb Rel"
+        },
+        "turb_mv": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Turb Mv"
+        },
+        "turb_ntu_est": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "estimated NTU; present only once turbidity is calibrated",
+          "title": "Turb Ntu Est"
+        },
+        "quality_flag": {
+          "default": 0,
+          "description": "bit field, blueprint §3.2",
+          "minimum": 0,
+          "title": "Quality Flag",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ts"
+      ],
+      "title": "Reading",
+      "type": "object"
+    },
+    "TimeWindow": {
+      "additionalProperties": false,
+      "description": "The period of data this result describes. A single reading has start_ts == end_ts.",
+      "properties": {
+        "start_ts": {
+          "description": "UTC epoch seconds",
+          "minimum": 0,
+          "title": "Start Ts",
+          "type": "integer"
+        },
+        "end_ts": {
+          "description": "UTC epoch seconds",
+          "minimum": 0,
+          "title": "End Ts",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start_ts",
+        "end_ts"
+      ],
+      "title": "TimeWindow",
+      "type": "object"
+    },
+    "Verdict": {
+      "description": "Overall IS 10500 verdict: worst of the parameter statuses (§6.1), plus P-1.",
+      "enum": [
+        "ACCEPTABLE",
+        "PERMISSIBLE_ONLY",
+        "EXCEEDED",
+        "NOT_ASSESSABLE"
+      ],
+      "title": "Verdict",
+      "type": "string"
+    },
+    "WQIClass": {
+      "description": "WQI class labels, blueprint §6.2.",
+      "enum": [
+        "Excellent",
+        "Good",
+        "Poor",
+        "Very poor",
+        "Unfit for drinking"
+      ],
+      "title": "WQIClass",
+      "type": "string"
+    },
+    "WQIResult": {
+      "additionalProperties": false,
+      "description": "Reduced-parameter Weighted Arithmetic WQI (§6.2). Computed only by F08.",
+      "properties": {
+        "label": {
+          "const": "reduced-parameter WQI",
+          "default": "reduced-parameter WQI",
+          "enum": [
+            "reduced-parameter WQI"
+          ],
+          "title": "Label",
+          "type": "string"
+        },
+        "computable": {
+          "title": "Computable",
+          "type": "boolean"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        },
+        "wqi_class": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WQIClass"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "parameters_used": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Parameter"
+          },
+          "title": "Parameters Used",
+          "type": "array"
+        },
+        "rolling_24h_avg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rolling 24H Avg"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "why the WQI could not be computed",
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "computable"
+      ],
+      "title": "WQIResult",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Everything known about one device's water at one point in time, with its verdict.",
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0",
+      "default": "1.0.0",
+      "enum": [
+        "1.0.0"
+      ],
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "source": {
+      "$ref": "#/$defs/DataSource"
+    },
+    "device_id": {
+      "minLength": 1,
+      "title": "Device Id",
+      "type": "string"
+    },
+    "area_id": {
+      "minLength": 1,
+      "title": "Area Id",
+      "type": "string"
+    },
+    "generated_at": {
+      "description": "UTC epoch seconds",
+      "minimum": 0,
+      "title": "Generated At",
+      "type": "integer"
+    },
+    "window": {
+      "$ref": "#/$defs/TimeWindow"
+    },
+    "reading": {
+      "$ref": "#/$defs/Reading",
+      "description": "the reading the verdict judges (normally the latest)"
+    },
+    "window_stats": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/ParameterStats"
+      },
+      "title": "Window Stats",
+      "type": "array"
+    },
+    "derived": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/DerivedValue"
+      },
+      "title": "Derived",
+      "type": "array"
+    },
+    "standard": {
+      "const": "IS 10500:2012",
+      "default": "IS 10500:2012",
+      "enum": [
+        "IS 10500:2012"
+      ],
+      "title": "Standard",
+      "type": "string"
+    },
+    "limits_version": {
+      "description": "version of config/limits_is10500.json",
+      "minLength": 1,
+      "title": "Limits Version",
+      "type": "string"
+    },
+    "compliance": {
+      "items": {
+        "$ref": "#/$defs/ComplianceRow"
+      },
+      "title": "Compliance",
+      "type": "array"
+    },
+    "verdict": {
+      "$ref": "#/$defs/Verdict"
+    },
+    "not_assessed": {
+      "description": "parameters that require laboratory testing",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Not Assessed",
+      "type": "array"
+    },
+    "wqi": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WQIResult"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "None until the WQI stage runs"
+    },
+    "events": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Event"
+      },
+      "title": "Events",
+      "type": "array"
+    },
+    "forecasts": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Forecast"
+      },
+      "title": "Forecasts",
+      "type": "array"
+    }
+  },
+  "required": [
+    "source",
+    "device_id",
+    "area_id",
+    "generated_at",
+    "window",
+    "reading",
+    "limits_version",
+    "compliance",
+    "verdict",
+    "not_assessed"
+  ],
+  "title": "StructuredResult",
+  "type": "object"
+}

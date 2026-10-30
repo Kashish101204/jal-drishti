@@ -18,8 +18,9 @@ EN / HI / PA PDF reports (blueprint §1, §2).
 detect, predict, explain and communicate. The structured result (Pydantic-validated JSON) is the
 single source of truth for every output.
 
-**Current state (after S-02):** only the project skeleton, tooling, CI definition and the setup checker
-exist. No sensing, processing or output code has been written yet.
+**Current state (after S-03):** the project skeleton, tooling, CI and the setup checker (F00), plus the
+structured result schema (F03), which every later stage will fill in and every output will read. No
+sensing, processing or output code exists yet.
 
 ---
 
@@ -33,7 +34,7 @@ flowchart LR
   FW --> FB["Firebase RTDB /readings (F02)"]
   FB --> ING["ingest (F02)"] --> CAL["calibrate (F04)"] --> QC["QC (F05)"] --> CHEM["chemistry (F06)"]
   CHEM --> COMP["IS 10500 compliance (F07)"] --> WQI["WQI (F08)"] --> AN["analytics / ML (F11-F15)"]
-  AN --> SR[["STRUCTURED RESULT (F03)"]]
+  AN --> SR[["STRUCTURED RESULT (F03, built: schema 1.0.0)"]]
   SR --> GEN["GenAI (F16-F21)"]
   SR --> TG["Telegram alerts (F10)"]
   SR --> DB["Dashboard (F09)"]
@@ -57,15 +58,18 @@ jal-drishti/
     legacy/                       empty — original sketches not supplied yet
     test/                         host-side tests arrive in F01
   backend/
+    structured_result.py          the structured result schema (F03)
     ingest/ calibration/ qc/ chemistry/ compliance/ wqi/      empty packages
     ml/{anomaly,classify,attribution,forecast}/ ml/models/    empty
     genai/ genai/rag/  alerts/ alerts/channels/  reports/{templates,fonts}/  api/
   bot/  dashboard/                empty packages
   scripts/check_setup.py          pre-setup checker (F00)
+  scripts/export_schema.py        writes docs/schema/structured_result.schema.json (F03)
   config/README.md                config files added by later features
   data/raw/legacy/  data/cleaned/  data/labelled/  data/public/  data/synthetic/
   docs/blueprint/README.md        blueprint PDF must be placed here
-  tests/test_check_setup.py  tests/test_repo_layout.py
+  docs/schema/                    JSON Schema, synthetic example, README (F03)
+  tests/test_check_setup.py  tests/test_repo_layout.py  tests/test_structured_result.py
 ```
 
 ---
@@ -77,7 +81,7 @@ jal-drishti/
 | F00 | Project setup | Must | IMPLEMENTED (CI green on GitHub; blueprint PDF still to be placed, HT-05) |
 | F01 | Unified firmware | Must | PLANNED |
 | F02 | Cloud data layer | Must | PLANNED |
-| F03 | Structured result schema | Must | PLANNED |
+| F03 | Structured result schema | Must | IMPLEMENTED (schema 1.0.0) |
 | F04 | Calibration service | Must | PLANNED |
 | F05 | Quality-control pipeline | Must | PLANNED |
 | F06 | Derived chemistry | Must | PLANNED |
@@ -132,12 +136,104 @@ jal-drishti/
     one area is visible on its own.
   - Library versions are pinned, so the same code gives the same result on every laptop and in CI.
 
+### 5.1 Structured result schema (F03)
+
+- **Purpose and status:** defines the one JSON object that carries a device's reading, quality flags,
+  derived values, IS 10500 compliance table, verdict, not-assessed list, WQI, events and forecasts.
+  Every output channel reads only this object (blueprint §2, §8.2). IMPLEMENTED, schema version 1.0.0.
+- **Inputs:** values produced by later pipeline stages (F02 ingest, F04 calibration, F05 QC, F06
+  chemistry, F07 compliance, F08 WQI, F11-F14 analytics). None of them exist yet.
+- **Outputs:** a validated, read-only `StructuredResult`. JSON via `model_dump_json()`, loaded back
+  with `StructuredResult.model_validate_json()`.
+- **Key files:** `backend/structured_result.py`; `scripts/export_schema.py`;
+  `docs/schema/structured_result.schema.json` (generated); `docs/schema/structured_result.example.json`
+  (synthetic); `docs/schema/README.md`.
+- **Formulas and constants:**
+  - Overall verdict = worst of the per-parameter statuses, EXCEEDED > PERMISSIBLE_ONLY > ACCEPTABLE;
+    CANNOT_ASSESS is ignored (§6.1).
+  - If nothing could be assessed, the verdict is `NOT_ASSESSABLE` (P-1, D-015).
+  - `quality_flag` bits 1/2/4/8/16/32 (§3.2).
+  - Allowed derived names: `ec_us_cm`, `salinity_ppt`, `do_saturation_mg_l`, `ph_temp_compensated` (§5.3).
+  - WQI classes: Excellent / Good / Poor / Very poor / Unfit for drinking (§6.2).
+  - Event types: spike / drift / change-point / fault (§4.2).
+  - Cause confidence levels: low / low to medium / medium / high (§7.3).
+- **Rules the schema enforces** (it refuses any result that breaks one):
+  - No unknown fields (`extra="forbid"`).
+  - Read-only (`frozen`, tuples).
+  - No NaN or infinity.
+  - The verdict must equal the worst status in the compliance table.
+  - Each compliance value must be exactly the number in the reading.
+  - Turbidity is judged only on `turb_ntu_est`; relative turbidity is always CANNOT_ASSESS.
+  - `not_assessed` is never empty and never lists a measured parameter.
+  - The WQI is always labelled "reduced-parameter WQI" and may only use parameters with a valid reading.
+  - Ordering checks: window start <= end, reading inside the window, event end >= start, forecast
+    target after made_at, forecast band contains `yhat`, window stats min <= mean <= max.
+- **What it deliberately does NOT do:** compare values with IS 10500 limits (F07 does that, using
+  `config/limits_is10500.json`), compute chemistry or the WQI, or range-check sensor values (out-of-range
+  values are kept and flagged by QC, §5.2).
+- **Config files used:** none. `limits_version` records which version of `config/limits_is10500.json`
+  F07 used.
+- **Tests:** `tests/test_structured_result.py` (37 tests):
+  - The example validates and is labelled synthetic.
+  - The §6.1 worked example gives EXCEEDED.
+  - JSON round trip is lossless.
+  - `overall_verdict` on 7 status combinations, including both NOT_ASSESSABLE cases.
+  - Rejections: a softened verdict; ACCEPTABLE with nothing assessed; a rounded compliance value; an
+    assessed status with no reading; uncalibrated turbidity given a status; duplicate rows; an empty or
+    contradictory not-assessed list; an extra field (`cod_mg_l`); an invented derived quantity
+    (`do_estimate_mg_l`); a derived value without a limitation; NaN; mutation after build.
+  - Out-of-range values are kept.
+  - `quality_flag` names match §3.2.
+  - Window, event, forecast and WQI consistency.
+  - The published JSON Schema is up to date.
+- **Known limitations:**
+  - Timestamps are required integers, so "untimed" rows (CLAUDE.md §9 item 2) cannot be represented
+    yet. If P-2 is approved in F01, this needs a schema version bump.
+  - Event `severity` is a free string until F11 defines its values.
+  - Sensor-health scores (F05) are not in the schema yet. Adding them is a minor version bump.
+  - The schema does not check that a status agrees with the limits; F07's tests cover that.
+- **Viva notes:**
+  - All numbers and the verdict live in one validated object. The dashboard, Telegram, PDF and the AI
+    can only copy from it, never compute their own.
+  - The object checks itself: if anyone (including ML or an LLM) changes the verdict without the
+    table supporting it, building the result fails.
+  - Numbers must match exactly, not "approximately", because a rounded pH of 6.5 would hide an
+    exceedance at 6.40.
+  - Uncalibrated turbidity can't be judged against an NTU limit. That's why there is a CANNOT_ASSESS
+    status, and NOT_ASSESSABLE for the case where nothing could be judged.
+  - Unknown fields are rejected, so a made-up measurement (COD, "estimated DO") can't sneak into a report.
+
 ---
 
 ## 6. Data model
 
-Not built yet. Target schemas: Firebase paths (blueprint §4.1), SQL tables (§4.2), SD record format and
-`quality_flag` bits (§3.2), structured-result schema (F03). This section is filled in by F01–F03.
+**Structured result (F03, schema version 1.0.0)**: built. Full definition in
+`backend/structured_result.py`; JSON Schema in `docs/schema/structured_result.schema.json`.
+
+| Field | Type | Notes |
+|---|---|---|
+| `schema_version` | "1.0.0" | fixed |
+| `source` | real / synthetic / public | honesty label (CLAUDE.md §8) |
+| `device_id`, `area_id` | string | |
+| `generated_at` | int | UTC epoch seconds |
+| `window` | {start_ts, end_ts} | data period the result describes |
+| `reading` | Reading | ts, ph, ph_mv, tds_ppm, tds_mv, temp_c, turb_rel, turb_mv, turb_ntu_est, quality_flag |
+| `window_stats` | list | per field: n, min, mean, max |
+| `derived` | list | name (4 allowed), value, unit, basis, limitation (§5.3) |
+| `standard` | "IS 10500:2012" | fixed |
+| `limits_version` | string | version of `config/limits_is10500.json` |
+| `compliance` | list | parameter (ph/tds/turbidity), value, status, limit_acceptable, limit_permissible, note |
+| `verdict` | ACCEPTABLE / PERMISSIBLE_ONLY / EXCEEDED / NOT_ASSESSABLE | worst of table (§6.1, P-1) |
+| `not_assessed` | list of strings, never empty | "requires laboratory testing" |
+| `wqi` | WQIResult or null | label, computable, value, wqi_class, parameters_used, rolling_24h_avg, reason |
+| `events` | list | type, ts_start, ts_end, parameters, magnitude, severity, cause_category, cause_confidence, explanation |
+| `forecasts` | list | parameter, made_at, target_ts, yhat, yhat_lower, yhat_upper, model_version |
+
+**`quality_flag` bits (§3.2, `QualityFlag` in code):** 1 pH out of range, 2 TDS out of range,
+4 turbidity out of range, 8 temperature sensor error, 16 ADC saturated, 32 SD error recovered.
+F05 may add higher bits for backend QC checks.
+
+Not built yet: Firebase paths (§4.1, F02), SQL tables (§4.2, F02), SD record format (§3.2, F01).
 
 ---
 
@@ -255,3 +351,4 @@ Open:
 | 2026-10-30 | S-00 | F00: repo skeleton per §12.1, tooling, CI, secret hygiene, `check_setup.py`, both docs |
 | 2026-10-30 | S-01 | F00: tools installed, suite passes on Python 3.11, firmware builds, serial-port check fixed |
 | 2026-10-30 | S-02 | F00: private GitHub repo created and pushed; CI green (gitleaks CLI fix); F00 IMPLEMENTED |
+| 2026-10-30 | S-03 | F03: structured result schema 1.0.0 with self-consistency rules, example, JSON Schema; P-1 approved |

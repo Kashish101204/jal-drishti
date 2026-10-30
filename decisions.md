@@ -224,3 +224,90 @@ Context: GitHub warned that checkout@v4 and setup-python@v5 run on deprecated No
 Decision: actions/checkout@v5, actions/setup-python@v6. actions/cache stays at v4.
 Rationale: Removes the deprecation path; there is no change in behaviour for our jobs.
 Consequences / follow-ups: none.
+
+---
+
+## Step S-03 — Structured result schema   (2026-10-30)
+Feature(s): F03 (Structured result schema)
+Blueprint sections: §2 (structured result is final), §8.2 (G1 input, `verdict`, `not_assessed`), §3.2
+(quality_flag bits), §4.2 (events, forecasts, compliance columns), §5.2, §5.3, §6.1, §6.2, §7.3
+Goal: A versioned Pydantic schema for the per-reading / per-window result that every output channel uses.
+What was done:
+- Raised P-1 (overall verdict when nothing can be assessed); the team approved option A (D-015).
+- Wrote `tests/test_structured_result.py` first (37 tests), then `backend/structured_result.py`
+  (schema 1.0.0).
+- Added `scripts/export_schema.py` and the generated `docs/schema/structured_result.schema.json`.
+  A test fails if the generated file is stale.
+- Added a synthetic example, `docs/schema/structured_result.example.json`, built from the §6.1 worked
+  example (pH 6.40, TDS 920, relative turbidity 6.5 → EXCEEDED). Its derived values were computed from
+  the §5.3 formulas: EC 1415.38 uS/cm with k = 0.65; salinity 0.92 ppt; Benson-Krause DO saturation at
+  29 °C = 7.691 mg/L, which matches the blueprint's own "about 7.69". The window stats, event and
+  forecast are invented to show the shape and are labelled as such in `docs/schema/README.md`.
+- Documented in architecture.md §5.1 (module) and §6 (data model).
+Files created / changed: backend/structured_result.py, scripts/export_schema.py,
+tests/test_structured_result.py, docs/schema/structured_result.schema.json,
+docs/schema/structured_result.example.json, docs/schema/README.md, architecture.md, decisions.md
+Tests run (Python 3.11.9, `.venv`):
+- `pytest -q` → 94 passed, 0 failed, 0 skipped (37 new F03 tests + 57 existing)
+- `ruff check .` → All checks passed
+- `python -m scripts.export_schema` → wrote docs/schema/structured_result.schema.json
+- Firmware unchanged, so `pio run` was not re-run. CI runs on the next push.
+HUMAN TASKS raised: none.
+Status: DONE
+
+### D-015 — Overall verdict when no parameter can be assessed (P-1)
+Type: APPROVED (P-1, approved by the team in the Claude Code session, 2026-10-30)
+Context: §6.1 defines overall = worst_of(statuses), which is undefined for an empty set (e.g. pH sensor
+error, TDS missing, turbidity still relative). A careless default could show ACCEPTABLE for water nobody
+measured.
+Options considered: A) a fourth verdict, NOT_ASSESSABLE; B) produce no result for such readings;
+C) keep the blueprint as is (undefined).
+Decision: A. `Verdict.NOT_ASSESSABLE` is used only when no compliance row is ACCEPTABLE,
+PERMISSIBLE_ONLY or EXCEEDED.
+Rationale: Explicit and safe. The G1 rule "never claim safe unless verdict == ACCEPTABLE" already covers it.
+Consequences / follow-ups: The F07 engine, the F10 alert templates and the F16 G1 prompt/validator must
+word NOT_ASSESSABLE ("cannot be assessed; laboratory testing required").
+
+### D-016 — Schema location and published files
+Type: IN-SCOPE
+Context: §12.1 has no folder for the schema, and CLAUDE.md requires the §12.1 layout exactly.
+Options considered: a new `backend/schema/` folder (changes the layout); a single module in `backend/`.
+Decision: A single module, `backend/structured_result.py`, with no new folder. The JSON Schema and the
+example live in `docs/schema/`; the exporter is `scripts/export_schema.py`.
+Rationale: Stays inside the §12.1 layout. Every stage imports one obvious file.
+Consequences / follow-ups: none.
+
+### D-017 — What the schema enforces, and what it leaves to F07/F08
+Type: IN-SCOPE
+Context: The schema must make the result trustworthy without taking over the compliance engine's job.
+Decision: The schema enforces only self-consistency:
+- unknown fields forbidden; frozen with tuples; no NaN or infinity;
+- verdict = worst of the table;
+- compliance value exactly equal to the reading field (ph → `ph`, tds → `tds_ppm`, turbidity →
+  `turb_ntu_est`), so uncalibrated turbidity can only be CANNOT_ASSESS;
+- CANNOT_ASSESS rows carry no value;
+- `not_assessed` non-empty, unique, with no measured parameters;
+- only the four §5.3 derived names, each with basis and limitation;
+- the WQI label is fixed and the WQI uses only parameters with a valid reading;
+- ordering checks on window, event, forecast and stats.
+It does NOT compare values with limits (boundary rules belong to F07 and its tests) and does NOT
+range-check sensor values (§5.2: values are kept and flagged). Temperature has no IS 10500 limit, so it
+is not a compliance row; it stays in `reading`.
+Rationale: A result that contradicts itself can never be built, while each formula stays in its own
+tested module.
+Consequences / follow-ups: F07 imports `overall_verdict()` rather than reimplementing worst-of.
+
+### D-018 — Staying neutral on known blueprint issues; `model_version` field name
+Type: IN-SCOPE
+Context: CLAUDE.md §9 items 2, 4 and 5 are decided in F01, F08 and F07, but they touch the schema.
+Decision:
+- `wqi` may be null (stage not run) or `computable: false` with a reason. No range is placed on the WQI
+  value, and class boundaries are not checked (item 4 is decided in F08).
+- The contents of `not_assessed` are free strings (item 5 is decided in F07). The example copies the
+  §6.1 table as is.
+- Timestamps stay required integers (item 2 is decided in F01; a schema bump if needed).
+- The §4.2 column name `model_version` is kept on `Forecast`, with Pydantic's `protected_namespaces`
+  cleared for that model only. All other guards are unchanged (checked: extra=forbid, frozen,
+  allow_inf_nan=False).
+Rationale: F03 must not pre-decide anything awaiting a proposal.
+Consequences / follow-ups: Each of those features may bump the schema version.

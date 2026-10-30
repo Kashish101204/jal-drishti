@@ -1,0 +1,113 @@
+{
+  "schema_version": "1.0.0",
+  "source": "synthetic",
+  "device_id": "jd-node-01",
+  "area_id": "area-01",
+  "generated_at": 1793340005,
+  "window": {
+    "start_ts": 1793336400,
+    "end_ts": 1793340000
+  },
+  "reading": {
+    "ts": 1793340000,
+    "ph": 6.40,
+    "ph_mv": null,
+    "tds_ppm": 920.0,
+    "tds_mv": null,
+    "temp_c": 29.0,
+    "turb_rel": 6.5,
+    "turb_mv": null,
+    "turb_ntu_est": null,
+    "quality_flag": 0
+  },
+  "window_stats": [
+    { "parameter": "tds_ppm", "n": 60, "min": 610.0, "mean": 781.4, "max": 920.0 },
+    { "parameter": "ph", "n": 60, "min": 6.40, "mean": 6.62, "max": 6.85 }
+  ],
+  "derived": [
+    {
+      "name": "ec_us_cm",
+      "value": 1415.38,
+      "unit": "uS/cm",
+      "basis": "EC = TDS / k with k = 0.65 (blueprint §5.3; factor to be confirmed in F06)",
+      "limitation": "Derived, not measured: k depends on the ionic mix and EC inherits the TDS uncertainty."
+    },
+    {
+      "name": "salinity_ppt",
+      "value": 0.92,
+      "unit": "ppt",
+      "basis": "Salinity = TDS / 1000 (blueprint §5.3)",
+      "limitation": "Rough estimate only, not a practical salinity scale value."
+    },
+    {
+      "name": "do_saturation_mg_l",
+      "value": 7.69,
+      "unit": "mg/L",
+      "basis": "Benson-Krause, freshwater, 1 atm, at the measured 29.0 C (blueprint §5.3)",
+      "limitation": "Theoretical maximum dissolved oxygen at this temperature, NOT measured DO."
+    }
+  ],
+  "standard": "IS 10500:2012",
+  "limits_version": "blueprint-6.1-unverified",
+  "compliance": [
+    {
+      "parameter": "ph",
+      "value": 6.40,
+      "status": "EXCEEDED",
+      "limit_acceptable": { "min": 6.5, "max": 8.5 },
+      "limit_permissible": null,
+      "note": "No relaxation: outside 6.5-8.5 is exceeded."
+    },
+    {
+      "parameter": "tds",
+      "value": 920.0,
+      "status": "PERMISSIBLE_ONLY",
+      "limit_acceptable": { "min": null, "max": 500 },
+      "limit_permissible": { "min": null, "max": 2000 },
+      "note": null
+    },
+    {
+      "parameter": "turbidity",
+      "value": null,
+      "status": "CANNOT_ASSESS",
+      "limit_acceptable": { "min": null, "max": 1 },
+      "limit_permissible": { "min": null, "max": 5 },
+      "note": "Turbidity is on a relative scale (not calibrated to NTU)."
+    }
+  ],
+  "verdict": "EXCEEDED",
+  "not_assessed": [
+    "hardness",
+    "chloride",
+    "sulfate",
+    "chloramines",
+    "trihalomethanes",
+    "organic carbon"
+  ],
+  "wqi": null,
+  "events": [
+    {
+      "event_id": "example-1",
+      "type": "change-point",
+      "ts_start": 1793337000,
+      "ts_end": 1793339400,
+      "parameters": ["tds_ppm"],
+      "magnitude": 310.0,
+      "severity": null,
+      "cause_category": "Dissolved-salt input (saline or industrial discharge, groundwater mixing)",
+      "cause_confidence": "medium",
+      "explanation": null
+    }
+  ],
+  "forecasts": [
+    {
+      "parameter": "tds",
+      "made_at": 1793340000,
+      "target_ts": 1793343600,
+      "yhat": 955.0,
+      "yhat_lower": 890.0,
+      "yhat_upper": 1020.0,
+      "model_version": "example-0"
+    }
+  ]
+}
