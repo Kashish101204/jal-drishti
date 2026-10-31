@@ -45,6 +45,12 @@ IS 10500 → WQI.
   Hindi and Punjabi, a mandatory validator, one retry and fixed templates. Tested with simulated
   LLM answers only; the first real API run waits for the team's API key (HT-24).
 
+- **F17 assistant (G2):** questions on Telegram (/ask) and the dashboard are answered by the LLM
+  through seven whitelisted, validated tools.
+  - Drinking questions get the engine's verdict first; medical questions are refused.
+  - Answers may only use numbers the tools returned.
+  - Tested with simulated LLM turns; the real tool-call measurement needs the key and approval
+    (HT-28).
 - **F22 PDF reports:** daily and weekly reports in English, Hindi and Punjabi with the seven §10.2
   sections. Numbers come from the structured result; only the summary comes from G1. Hindi and
   Punjabi are shaped correctly (P-24). The PDFs go out by /report, the daily summary and a
@@ -61,8 +67,9 @@ IS 10500 → WQI.
   MODE: everything goes only to the team's test group until the team switches it off. Not yet
   run against Telegram (needs the bot token and test group, HT-25 / HT-26).
 
-Not built yet: forecasting (F14), the ML classifier (F13 ML part) and the other GenAI features
-(F17-F21). The SMS channel is a disabled stub (§9.1).
+Not built yet: forecasting (F14), the ML classifier (F13 ML part) and the GenAI features F18-F21
+(anomaly explainer, document search, sensor-health assistant, voice). The SMS channel is a
+disabled stub (§9.1).
 
 ---
 
@@ -77,7 +84,7 @@ flowchart LR
   FB --> ING["ingest worker -> SQLite readings_raw (F02, built)"] --> CAL["calibrate (F04, built)"] --> QC["QC -> readings_clean (F05, built)"] --> CHEM["chemistry: EC, salinity, DO saturation (F06, built)"]
   CHEM --> COMP["IS 10500 compliance -> compliance table (F07, built)"] --> WQI["WQI -> wqi table (F08, built)"] --> AN["analytics / ML (F11-F15)"]
   AN --> SR[["STRUCTURED RESULT (F03, built: schema 1.0.0)"]]
-  SR --> GEN["GenAI: G1 reports (F16, built); F17-F21 not built"]
+  SR --> GEN["GenAI: G1 reports (F16) and assistant (F17) built; F18-F21 not built"]
   SR --> TG["Telegram bot + alerts (F10, built; test mode)"]
   SR --> DB["Dashboard (F09, built)"]
   SR --> PDF["PDF reports EN/HI/PA (F22, built)"]
@@ -141,6 +148,8 @@ jal-drishti/
     genai/templates.py            fixed EN/HI/PA template reports (fallback) (F16)
     genai/g1_report.py            G1 flow: LLM -> validator -> retry -> template; command line (F16)
     genai/llm_log.py              writes every LLM call to llm_log (hashes only) (F16)
+    genai/tools.py                the seven whitelisted assistant tools, validated (F17)
+    genai/assistant.py            G2 loop: verdict first, refusals, answer checks, limits (F17)
     alerts/settings.py            alert settings from config/thresholds.yaml `alerts:` (F10)
     alerts/rules.py               §9.3 rules: severity, confirmation, cooldown, hysteresis (F10)
     alerts/engine.py              recipients, test/quiet mode, throttled delivery, daily summary (F10)
@@ -167,6 +176,7 @@ jal-drishti/
   scripts/calibrate.py            team calibration command: fit, save, window-stats, validate (F04)
   scripts/make_demo_data.py       builds the SYNTHETIC demo database data/synthetic/demo.sqlite (F09)
   scripts/evaluate_detectors.py   F11 detector evaluation on real logs -> docs/evaluation.md
+  scripts/evaluate_assistant.py   F17 tool-call correctness (paid; needs --yes) -> docs/evaluation.md
   scripts/telegram_chat_ids.py    team helper: lists chat IDs that messaged the bot, for .env (F10)
   config/README.md                config files added by later features
   config/database.rules.json      Firebase Realtime Database security rules (F02)
@@ -176,6 +186,7 @@ jal-drishti/
   config/areas.json               areas and their devices; the pilot area name is a placeholder (F09)
   config/llm.yaml                 LLM model, effort, max tokens, timeout; G1 settings (F16)
   data/raw/legacy/  data/cleaned/  data/labelled/  data/public/  data/synthetic/
+  data/labelled/assistant_questions.json   21 questions with the expected tool (F17)
   docs/blueprint/README.md        blueprint PDF must be placed here
   docs/schema/                    JSON Schema, synthetic example, README (F03)
   tests/conftest.py               Firebase emulator fixture (starts/reuses it; demo project)
@@ -190,6 +201,7 @@ jal-drishti/
   tests/alert_helpers.py  tests/test_alert_rules.py  tests/test_alert_engine.py  tests/test_bot.py
   tests/test_classify.py  tests/test_anomaly_detectors.py  tests/test_anomaly_events.py
   tests/test_attribution.py  tests/test_injection.py  tests/test_reports_pdf.py
+  tests/test_assistant_tools.py  tests/test_assistant.py  tests/test_assistant_eval.py
 ```
 
 ---
@@ -207,7 +219,7 @@ jal-drishti/
 | F06 | Derived chemistry | Must | PROTOTYPE (built + tested; DO table values to verify, HT-17) |
 | F07 | IS 10500 compliance engine | Must | PROTOTYPE (built + tested incl. §6.1 example; limits/list to verify, HT-18) |
 | F08 | Water Quality Index | Must | IMPLEMENTED (P-14 fixes; not computable until TDS is calibrated, P-15) |
-| F09 | Dashboard | Must / Should | IMPLEMENTED (Must pages on real data; Analytics shows the F13 class, Alerts the F10 history; Assistant awaits F17) |
+| F09 | Dashboard | Must / Should | IMPLEMENTED (Must pages on real data; Analytics shows the F13 class, Alerts the F10 history, Assistant the F17 chat) |
 | F10 | Telegram bot and alert engine | Must | PROTOTYPE (built and tested offline; test mode on; live Telegram checks HT-25 / HT-26 pending) |
 | F11 | Anomaly and change-point detection | Should | PROTOTYPE (built and tested on crafted series; real-log evaluation HT-27 pending) |
 | F12 | Source attribution (rule-based) | Should | IMPLEMENTED (§7.3 table, P-23; every rule tested) |
@@ -215,7 +227,7 @@ jal-drishti/
 | F14 | LSTM forecasting | If time | PLANNED |
 | F15 | COD proxy | If time (conditional) | FUTURE WORK (no lab COD data) |
 | F16 | LLM client and G1 reports | Must | PROTOTYPE (built and tested with simulated LLM answers; first real API run HT-24 and native-speaker review HT-23 pending) |
-| F17 | Conversational assistant (G2) | Should | PLANNED |
+| F17 | Conversational assistant (G2) | Should | PROTOTYPE (built and tested with simulated LLM turns; tool-call correctness run HT-28 pending) |
 | F18 | Anomaly explainer (G3) | Should | PLANNED |
 | F19 | RAG guidance (G4) | Should | PLANNED |
 | F20 | Sensor-health assistant (G5) | Should | PLANNED |
@@ -1303,6 +1315,80 @@ jal-drishti/
     browsers use) shapes them inside ReportLab, so the text stays real, searchable text.
   - A test proves that every number in the report also appears in the structured result.
 
+### 5.15 Conversational assistant with tool calling (F17, G2)
+
+- **Purpose and status:** residents and the team ask about the water on Telegram (/ask or any text)
+  or on the dashboard's Assistant page (§8.3). PROTOTYPE:
+  - built and tested with scripted LLM turns;
+  - the real model has not answered yet (API key, HT-24);
+  - the tool-call correctness run needs the team's approval for its paid calls (HT-28).
+- **Inputs:** the question, the person's language, the processed store (through the tools only),
+  `config/llm.yaml` (`assistant:` limits).
+- **Outputs:** the answer text (verdict line first when relevant, disclaimer last), the tools used,
+  and `llm_log` rows (`G2:<lang>`).
+- **Key files:** `backend/genai/{assistant,tools}.py`; `backend/genai/client.py` (tool calling);
+  `bot/commands.py: ask`; `dashboard/views.py: assistant`; `scripts/evaluate_assistant.py`;
+  `data/labelled/assistant_questions.json`.
+- **The tools (`tools.py`, §8.3):**
+  - `get_latest`, `get_trend` (min / mean / max / slope of clean readings), `check_compliance`,
+    `get_events` (F11/F12), `get_sensor_health` (today's health score per sensor, last
+    calibration);
+  - `get_forecast` and `search_guidelines` answer "not available yet" (F14, F19).
+  - Every argument is validated. An unknown tool, a device outside the person's area, an unknown
+    parameter, an extra argument (e.g. "sql") or an out-of-range number gives an error result,
+    which goes back to the model.
+  - The schemas are strict (all properties required, nothing else allowed).
+- **The loop (`assistant.py`):**
+  1. A medical question (word lists in EN/HI/PA) gets a fixed refusal with a pointer to a doctor
+     or the local water authority. No LLM call is made.
+  2. A drinking question ("can I drink it?", "पी सकते", "ਪੀਣ") gets the engine's verdict sentence
+     FIRST, written by code (§8.3).
+  3. The model chooses tools; the backend runs them; the results go back (`turns`). At most 4
+     model turns with tools and 6 tool calls.
+  4. The answer is checked:
+     - every number must appear in a tool result or the question;
+     - no "safe"-type word unless the verdict is ACCEPTABLE;
+     - the requested language.
+  5. One retry with the problems appended; otherwise a fixed answer that points to /status and
+     /report. API failures go straight to that fixed answer.
+  6. The §8.8 disclaimer is always the last line.
+- **Limits (§8.3):**
+  - per user, 5 questions per 10 minutes (Telegram per chat ID, the dashboard per session);
+  - the tool limits above;
+  - all values in `config/llm.yaml`.
+- **Evaluation (F17 "Done when", §8.9):**
+  - `data/labelled/assistant_questions.json` has 21 questions in EN/HI/PA, every tool at least
+    twice, each with the expected tool and arguments.
+  - `python -m scripts.evaluate_assistant --yes --write` scores the model's first turn (one paid
+    call per question) into `docs/evaluation.md`. Without `--yes` it only shows the cost.
+- **Tests (46 new; two old "not built yet" tests replaced; suite 666 -> 710):**
+  - `test_assistant_tools.py` (14): the seven strict specs; each tool's result; argument refusals;
+    "not available" tools; no data.
+  - `test_assistant.py` (21):
+    - the loop with tool results replayed; invalid arguments returned as errors; too many tool
+      calls;
+    - drinking-question recognition (incl. Hindi "पीएच" = pH is not "drink"); verdict first with
+      and without an LLM;
+    - medical refusals in three languages with no LLM call;
+    - invented number retried; "safe" refused for EXCEEDED; wrong language; API failure; the rate
+      limit.
+  - `test_assistant_eval.py` (4): the question set; scoring; failures; no paid call without `--yes`.
+  - Plus 3 client tests (Claude strict tools and replay; Gemini function calling), 3 bot tests
+    and 1 dashboard test.
+- **Known limitations:**
+  - No real LLM answer yet.
+  - Recognising medical and drinking questions uses word lists (they can miss phrasings); the
+    model is also told to refuse.
+  - The number check cannot judge wording.
+  - One device per area.
+  - The rate limit is in memory, so a restart resets it.
+- **Viva notes:**
+  - The model never reads the database. It asks for whitelisted functions, the backend checks the
+    arguments, and the model can only repeat what came back.
+  - The verdict for "can I drink it?" is put first by code, so the AI cannot soften it.
+  - Medical questions never reach the AI; residents are sent to a doctor or the water authority.
+  - Tool choice is measured on a fixed question set, as the blueprint's §8.9 asks.
+
 ---
 
 ## 6. Data model
@@ -1383,8 +1469,12 @@ implausible. The backend range check also sets 1/2/4. Which bits belong to which
 - `backend/store.py`: `connect()`, `insert_raw_readings()`, `latest_raw_ts()`.
 
 **LLMClient (§8.1, F16):** `backend/genai/client.py`.
-- `generate(system, user, *, json_mode=False, tools=None) -> LLMResult` (text, model, latency_ms,
-  stop_reason, token counts).
+- `generate(system, user, *, json_mode=False, tools=None, turns=()) -> LLMResult` (text, model,
+  latency_ms, stop_reason, token counts, `tool_calls`, `raw`).
+- Tools (F17): `tools` is a list of `ToolSpec` (name, description, JSON Schema; sent as strict
+  tools to Claude, function declarations to Gemini).
+  - `turns` carries the earlier rounds of the §8.3 loop: the model's own reply, replayed
+    unchanged (thinking blocks included), and the `ToolResult`s (D-100).
 - Implemented by `ClaudeClient` and `GeminiClient`, and by a scripted fake in the tests.
 - `client_from_env()` picks the client from `LLM_PROVIDER`; empty means no LLM (templates only).
 
@@ -1488,6 +1578,10 @@ http://localhost:8501). Choose "Live database" (needs the ingestion worker runni
 **G1 plain-language reports (F16):** `python -m backend.genai.g1_report --device jd-node-01 --lang all`.
 Each language makes one or two paid API calls when `LLM_PROVIDER` is set. Add `--template-only`
 for the fixed templates (no API call), or `--db data/synthetic/demo.sqlite` for the demo data.
+
+**Assistant (F17):** Telegram `/ask <question>` (or any text to the bot), or the dashboard's
+Assistant page. Tool-call evaluation: `python -m scripts.evaluate_assistant` (shows the cost),
+then with `--yes --write` after HT-28 approval.
 
 **PDF reports (F22):** `python -m backend.reports.pdf --device jd-node-01 --period daily --lang all`
 (`--period weekly`; `--template-only` for no LLM call; `--db data/synthetic/demo.sqlite` for the
@@ -1662,7 +1756,16 @@ Open:
      `--db data/synthetic/demo.sqlite --period weekly`). In `data/reports/`, it opens the
      Hindi and Punjabi PDFs and checks that every word looks right (vowel signs, joined
      letters), and reads the labels in `backend/reports/texts.py`.
-  6. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
+  6. Assistant (F17): the refusal and fallback texts and the word lists that recognise
+     drinking and medical questions in `backend/genai/assistant.py` (`_DRINKING`,
+     `_MEDICAL`), and the Hindi and Punjabi questions in
+     `data/labelled/assistant_questions.json`.
+  7. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
+- **HT-28 Approve the assistant evaluation (F17; after HT-24; about 10 minutes).**
+  `python -m scripts.evaluate_assistant` prints how many paid calls the run makes (21, one per
+  question; a few US cents each on Claude Opus 5.5, about USD 0.50 in total, an estimate).
+  If you agree, tell Claude Code "run the assistant evaluation". Claude Code then runs it with
+  `--yes --write` and reports the tool and argument accuracy.
 - **HT-27 Continuous logging for the detector evaluation (F11; mostly waiting).**
   1. Keep the node powered on 2.4 GHz Wi-Fi and the ingestion worker running for at least
      3 days (more is better), in ordinary water.
@@ -1756,3 +1859,4 @@ Open:
 | 2026-10-31 | S-18 | F13 rule-based class (P-22: verdict + WQI), label generator; dashboard Analytics (class after verdict) and Alerts (F10 history) pages; F13 rule-based IMPLEMENTED |
 | 2026-10-31 | S-19 | F11 detectors (EWMA, CUSUM, PELT, Isolation Forest, drift) and F12 §7.3 attribution (P-23), events table, anomaly/drift alerts, dashboard overlay and table, injection harness, docs/evaluation.md; F11 PROTOTYPE, F12 IMPLEMENTED |
 | 2026-10-31 | S-20 | F22 PDF reports EN/HI/PA (§10.2 sections; ReportLab + HarfBuzz shaping, P-24; Noto fonts), numbers tested against the structured result; /report PDF, daily-summary PDF, weekly PDF job; PROTOTYPE until HT-23/HT-26 |
+| 2026-10-31 | S-21 | F17 assistant: tool calling in LLMClient (turns), seven validated §8.3 tools, verdict first, medical refusal, answer checks, limits; Telegram /ask and dashboard chat; 21-question tool-call set and paid-run harness; PROTOTYPE until HT-24/HT-28 |

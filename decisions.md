@@ -2150,3 +2150,139 @@ Decision:
 - **Logging:** `report:daily` / `report:weekly` rows, with the hash of the English PDF.
 Rationale: The same reports reach the people who asked for summaries, with the existing safety
 rules.
+
+---
+
+## Step S-21 — Conversational assistant with tool calling   (2026-10-31)
+Feature(s): F17 (conversational assistant, G2); F16 client extension; F10 /ask; F09 Assistant page
+Blueprint sections: §8.3 (tools table, loop, rules, limits), §8.1 (LLMClient with `tools`), §8.8
+(guardrails, disclaimer, rate limits), §8.9 (tool-call correctness), CLAUDE.md §7 (ask before bulk
+paid calls)
+Goal: Questions answered only from whitelisted, validated tools, with the deterministic verdict
+first for drinking questions, refusals for medical questions, no invented numbers, and a way to
+measure tool choice.
+What was done:
+- Checked the installed libraries first:
+  - anthropic 1.15.0 tools take `strict`, `tool_use` blocks and `tool_result` content.
+  - google-genai 2.31.0 has FunctionDeclaration (`parameters_json_schema`), `function_calls`,
+    `Part.from_function_response` and the automatic-function-calling switch.
+- Tests first:
+  - new files `tests/test_assistant_tools.py` (14), `test_assistant.py` (21),
+    `test_assistant_eval.py` (4);
+  - plus 3 client tests, 3 bot tests and 1 dashboard test.
+  - Two placeholder tests that asserted "not built yet" were replaced by tests of the real
+    behaviour: `test_tool_calling_is_not_built_yet` (client) and `test_ask_is_not_available_until_f17`
+    (bot). The behaviour they described is what F17 changes. No check was weakened.
+- Implemented:
+  - tool calling in `backend/genai/client.py`;
+  - `backend/genai/tools.py` and `assistant.py` (with `safe_claim_problem` and `language_problem`
+    made public in the validator);
+  - `config/llm.yaml` `assistant:`;
+  - bot /ask and free text; the dashboard Assistant chat;
+  - `data/labelled/assistant_questions.json`; `scripts/evaluate_assistant.py`.
+- One test fix: the trend test expected 60 readings, but the hour window ends at the newest
+  (flagged) reading, so it holds 59. The test arithmetic was corrected, not the code.
+- No real LLM call was made: the key is not set (HT-24), and the evaluation needs approval (HT-28).
+Files created / changed:
+- Created:
+  - backend/genai/tools.py, assistant.py;
+  - scripts/evaluate_assistant.py; data/labelled/assistant_questions.json;
+  - tests/test_assistant_tools.py, test_assistant.py, test_assistant_eval.py.
+- Changed:
+  - backend/genai/client.py, validator.py; config/llm.yaml;
+  - bot/commands.py, texts.py, main.py; dashboard/views.py;
+  - tests/test_genai_client.py, test_bot.py, test_dashboard.py;
+  - architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows):
+- `pytest tests/test_genai_client.py tests/test_genai_report.py` → 51 passed.
+- `pytest tests/test_assistant_tools.py`: 13 passed, 1 failed (test arithmetic) → 14 passed.
+- `pytest tests/test_assistant.py` → 21 passed; `pytest tests/test_bot.py` → 22 passed;
+  `pytest tests/test_dashboard.py` → 26 passed; `pytest tests/test_assistant_eval.py` → 4 passed.
+- `REQUIRE_EMULATOR=1 pytest -q` → 710 passed, 0 failed, 0 skipped.
+- `ruff check .` → All checks passed (after import sorting and 2 long lines); `black --check` →
+  clean.
+HUMAN TASKS raised: HT-28 approve and run the tool-call evaluation (21 paid calls, about USD 0.50,
+an estimate); HT-23 step 6 (assistant texts and word lists).
+Status: PARTIAL. All code and offline tests are done. F17's "Done when" (tool-call correctness
+tested on questions with known tools and arguments): the question set and harness exist and are
+tested, but the measurement itself needs the real model (HT-24 key, HT-28 approval).
+
+### D-099 — The assistant tools and argument validation
+Type: IN-SCOPE (implements the §8.3 tools table)
+Decision:
+- **The seven tools** of §8.3 with strict JSON Schemas (every property required, no others).
+  - `get_latest` and `check_compliance` take a device limited to the person's area (an enum in the
+    schema, checked again in code).
+  - `get_trend(parameter, hours <= 168)` uses only readings without a fault flag (§5.2).
+  - `get_events(hours <= 720)`, `get_forecast(parameter, horizon_hours <= 48)`,
+    `get_sensor_health()` (today's flagged share per sensor, last calibration) and
+    `search_guidelines(query)`.
+  - Forecast and guidelines answer "not available yet" until F14 and F19 exist.
+- **Validation:** Pydantic models with `extra="forbid"` check every argument. A refused call
+  returns an error result to the model and never touches the database.
+- **Precision:** the results use the same display precision as G1 (D-075).
+Rationale: §8.3 "The model does not read the database. It calls whitelisted functions" "with
+argument validation".
+
+### D-100 — Tool calling in LLMClient: `turns`
+Type: IN-SCOPE (completes the §8.1 interface: its `generate` already has `tools=None`, and §8.3
+describes results going back to the model)
+Context: A single `generate(system, user, tools)` call cannot return tool results to the model.
+Decision:
+- New optional argument `turns: Sequence[ToolTurn] = ()`. Each turn holds the model's previous
+  reply exactly as received, plus the `ToolResult`s.
+- `LLMResult` gains `tool_calls` and `raw`.
+- Claude: tools are sent as `strict` tools. The previous reply is replayed unchanged (the provider
+  requires thinking blocks to be passed back), and the results go as `tool_result` blocks.
+- Gemini: function declarations, with automatic function calling switched off (the backend runs
+  the tools); results go as function responses.
+- Existing callers are unchanged.
+Rationale: The smallest additive change that makes the §8.3 loop possible on both providers.
+
+### D-101 — Deterministic guards around the assistant
+Type: IN-SCOPE (implements §8.3 rules and §8.8)
+Decision:
+- **Medical questions:** detected by EN/HI/PA word lists. They get a fixed refusal pointing to a
+  doctor or the local water authority, without calling the LLM.
+- **Drinking questions:** "can I drink it" / "safe" / "पी सकते" / "ਪੀਣ" (Hindi "पीएच" = pH
+  excluded). Code puts the engine's verdict sentence first, whatever the model writes, and also
+  when there is no LLM.
+- **Answer checks:**
+  - every number must appear in a tool result, the question or the system prompt (plus 10500 and
+    2012);
+  - no "safe"-type word unless the verdict is ACCEPTABLE;
+  - the requested script.
+  - These checks reuse the G1 validator, whose two checks were made public.
+- **Retry and fallback:** one retry with the problems appended. Otherwise, or on an API failure, a
+  fixed answer pointing to /status and /report.
+- **Disclaimer:** always the last line.
+Rationale: §8.3 "never guesses a number", "the deterministic verdict first", "refusal ... with a
+pointer to a doctor or the local water authority".
+Consequences / follow-ups: The word lists can miss phrasings (the model is also told to refuse)
+and need native-speaker review (HT-23).
+
+### D-102 — Assistant limits and where it runs
+Type: IN-SCOPE (§8.3 limits; settings in `config/llm.yaml`, PROVISIONAL)
+Decision:
+- **Rate limit:** 5 questions per 10 minutes per Telegram chat or dashboard session, kept in
+  memory, so a restart resets it.
+- **Tool limits:** at most 4 model turns with tools and 6 tool calls per question.
+- **Telegram:** /ask and free text, run in a worker thread like the other commands.
+- **Dashboard:** the Assistant page is a chat with a language selector, showing which tools were
+  used.
+Rationale: Bounded cost and latency per question, and the same assistant everywhere.
+
+### D-103 — Tool-call correctness evaluation
+Type: IN-SCOPE (F17 "Done when", §8.9; CLAUDE.md §7 for the paid run)
+Decision:
+- `data/labelled/assistant_questions.json`: 21 questions written from the §8.3 examples, in
+  EN/HI/PA, every tool at least twice, with the expected tool and the arguments the question
+  fixes.
+- `scripts/evaluate_assistant.py` scores only the model's first turn, with the real system prompt
+  and tools (one paid call per question):
+  - "right tool" means a call with the expected name;
+  - "right arguments" means one such call contains every expected argument.
+- Without `--yes` the script only prints the number of paid calls. `--write` appends the result
+  to `docs/evaluation.md`.
+Rationale: A repeatable measurement at a known, small cost, run only with the team's approval.
+Consequences / follow-ups: HT-28.

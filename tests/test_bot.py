@@ -156,8 +156,21 @@ def test_trend_without_data_says_so(ctx, tmp_path):
     assert reply.photo is None and "No sensor data" in reply.text
 
 
-def test_ask_is_not_available_until_f17(ctx):
-    assert "not available yet" in cmd.ask(ctx, USER, "Can I drink the water?").text
+def test_ask_puts_the_verdict_first_for_drinking_questions(ctx):
+    text = cmd.ask(ctx, USER, "Can I drink the water?").text  # no LLM in tests
+    assert text.startswith("SYNTHETIC DEMO DATA")
+    assert "IS 10500 verdict: ACCEPTABLE." in text and "/status" in text
+
+
+def test_ask_refuses_medical_questions(ctx):
+    assert "doctor" in cmd.ask(ctx, USER, "Which medicine helps with fever?").text
+
+
+def test_ask_needs_a_question_and_is_rate_limited(ctx):
+    assert "/ask" in cmd.ask(ctx, USER, "  ").text
+    for _ in range(5):
+        cmd.ask(ctx, USER, "How is the water?")
+    assert "many questions" in cmd.ask(ctx, USER, "How is the water?").text
 
 
 def test_help_lists_every_resident_command_and_the_disclaimer(ctx):

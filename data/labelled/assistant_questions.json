@@ -1,0 +1,27 @@
+{
+  "description": "F17 tool-call correctness set (blueprint §8.3 / §8.9 'Test questions with known correct tool and arguments'). Hand-written by Claude Code from the §8.3 example questions; expected_args lists only the arguments the question fixes. Hindi and Punjabi wording awaits native-speaker review (HT-23).",
+  "version": "assistant-questions-2026-10-31",
+  "questions": [
+    {"id": "q01", "language": "en", "question": "Is the water okay right now?", "expected_tool": "get_latest", "expected_args": {"device_id": "jd-node-01"}},
+    {"id": "q02", "language": "hi", "question": "अभी पानी कैसा है?", "expected_tool": "get_latest", "expected_args": {"device_id": "jd-node-01"}},
+    {"id": "q03", "language": "pa", "question": "ਹੁਣ ਪਾਣੀ ਕਿਹੋ ਜਿਹਾ ਹੈ?", "expected_tool": "get_latest", "expected_args": {"device_id": "jd-node-01"}},
+    {"id": "q04", "language": "en", "question": "What is the WQI now?", "expected_tool": "get_latest", "expected_args": {"device_id": "jd-node-01"}},
+    {"id": "q05", "language": "en", "question": "How has TDS changed in the last 6 hours?", "expected_tool": "get_trend", "expected_args": {"parameter": "tds_ppm", "hours": 6}},
+    {"id": "q06", "language": "en", "question": "Has the pH gone up or down over the last day?", "expected_tool": "get_trend", "expected_args": {"parameter": "ph", "hours": 24}},
+    {"id": "q07", "language": "hi", "question": "पिछले 12 घंटों में तापमान कैसे बदला?", "expected_tool": "get_trend", "expected_args": {"parameter": "temp_c", "hours": 12}},
+    {"id": "q08", "language": "en", "question": "Which IS 10500 limits are exceeded?", "expected_tool": "check_compliance", "expected_args": {"device_id": "jd-node-01"}},
+    {"id": "q09", "language": "hi", "question": "IS 10500 की कौन-सी सीमाएँ पार हुई हैं?", "expected_tool": "check_compliance", "expected_args": {"device_id": "jd-node-01"}},
+    {"id": "q10", "language": "pa", "question": "IS 10500 ਦੀਆਂ ਕਿਹੜੀਆਂ ਸੀਮਾਵਾਂ ਤੋਂ ਪਾਣੀ ਬਾਹਰ ਹੈ?", "expected_tool": "check_compliance", "expected_args": {"device_id": "jd-node-01"}},
+    {"id": "q11", "language": "en", "question": "Which parameters still need a laboratory test?", "expected_tool": "check_compliance", "expected_args": {"device_id": "jd-node-01"}},
+    {"id": "q12", "language": "en", "question": "Why did turbidity jump in the last 24 hours?", "expected_tool": "get_events", "expected_args": {"hours": 24}},
+    {"id": "q13", "language": "en", "question": "Were there any unusual changes in the last 3 days?", "expected_tool": "get_events", "expected_args": {"hours": 72}},
+    {"id": "q14", "language": "pa", "question": "ਪਿਛਲੇ 24 ਘੰਟਿਆਂ ਵਿੱਚ ਕੋਈ ਅਸਧਾਰਨ ਬਦਲਾਅ ਹੋਇਆ?", "expected_tool": "get_events", "expected_args": {"hours": 24}},
+    {"id": "q15", "language": "en", "question": "Will TDS get worse in the next 6 hours?", "expected_tool": "get_forecast", "expected_args": {"parameter": "tds_ppm", "horizon_hours": 6}},
+    {"id": "q16", "language": "hi", "question": "क्या अगले 12 घंटों में pH बदलेगा?", "expected_tool": "get_forecast", "expected_args": {"parameter": "ph", "horizon_hours": 12}},
+    {"id": "q17", "language": "en", "question": "Can I trust the TDS reading?", "expected_tool": "get_sensor_health", "expected_args": {}},
+    {"id": "q18", "language": "en", "question": "Is any sensor faulty today?", "expected_tool": "get_sensor_health", "expected_args": {}},
+    {"id": "q19", "language": "pa", "question": "ਕੀ pH ਸੈਂਸਰ ਠੀਕ ਕੰਮ ਕਰ ਰਿਹਾ ਹੈ?", "expected_tool": "get_sensor_health", "expected_args": {}},
+    {"id": "q20", "language": "en", "question": "What does high TDS mean for drinking water, according to the guidelines?", "expected_tool": "search_guidelines", "expected_args": {}},
+    {"id": "q21", "language": "hi", "question": "दिशानिर्देशों के अनुसार ज़्यादा गंदलापन का क्या मतलब है?", "expected_tool": "search_guidelines", "expected_args": {}}
+  ]
+}

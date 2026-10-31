@@ -38,7 +38,7 @@ UI: dict[str, dict[str, str]] = {
         "sev_WARNING": "WARNING and CRITICAL",
         "sev_INFO": "All, including the daily summary",
         "severity_set": "Saved: {label}.",
-        "ask_unavailable": "The question assistant is not available yet. Use /status or /report.",
+        "ask_usage": "Write your question after /ask, for example: /ask How is the water today?",
         "report_wait": "Please wait a few minutes before asking for another report.",
         "no_data": "No sensor data is available for this area yet.",
         "trend_caption": (
@@ -48,7 +48,7 @@ UI: dict[str, dict[str, str]] = {
         "help": (
             "Commands:\n/subscribe - choose your area and language\n/status - latest verdict and "
             "readings\n/report - plain-language report\n/trend - chart of the last 24 hours\n"
-            "/ask - ask a question (coming later)\n/language - change the language\n"
+            "/ask - ask a question about the water\n/language - change the language\n"
             "/severity - choose which alerts you get\n/stop - unsubscribe and delete your record\n"
             "/help - this list"
         ),
@@ -77,7 +77,7 @@ UI: dict[str, dict[str, str]] = {
         "sev_WARNING": "WARNING और CRITICAL",
         "sev_INFO": "सभी, दैनिक सारांश सहित",
         "severity_set": "सहेजा गया: {label}।",
-        "ask_unavailable": "सवाल-जवाब सहायक अभी उपलब्ध नहीं है। /status या /report का उपयोग करें।",
+        "ask_usage": "अपना सवाल /ask के बाद लिखें, जैसे: /ask आज पानी कैसा है?",
         "report_wait": "दूसरी रिपोर्ट के लिए कुछ मिनट रुकें।",
         "no_data": "इस क्षेत्र के लिए अभी कोई सेंसर डेटा उपलब्ध नहीं है।",
         "trend_caption": (
@@ -87,7 +87,7 @@ UI: dict[str, dict[str, str]] = {
         "help": (
             "कमांड:\n/subscribe - अपना क्षेत्र और भाषा चुनें\n/status - ताज़ा निर्णय और रीडिंग\n"
             "/report - सरल भाषा में रिपोर्ट\n/trend - पिछले 24 घंटे का चार्ट\n"
-            "/ask - सवाल पूछें (बाद में उपलब्ध)\n/language - भाषा बदलें\n"
+            "/ask - पानी के बारे में सवाल पूछें\n/language - भाषा बदलें\n"
             "/severity - चुनें कि कौन-से अलर्ट मिलें\n/stop - सदस्यता समाप्त करें और रिकॉर्ड हटाएँ\n"
             "/help - यह सूची"
         ),
@@ -117,7 +117,7 @@ UI: dict[str, dict[str, str]] = {
         "sev_WARNING": "WARNING ਅਤੇ CRITICAL",
         "sev_INFO": "ਸਾਰੇ, ਰੋਜ਼ਾਨਾ ਸਾਰ ਸਮੇਤ",
         "severity_set": "ਸੰਭਾਲਿਆ ਗਿਆ: {label}।",
-        "ask_unavailable": "ਸਵਾਲ-ਜਵਾਬ ਸਹਾਇਕ ਅਜੇ ਉਪਲਬਧ ਨਹੀਂ ਹੈ। /status ਜਾਂ /report ਵਰਤੋ।",
+        "ask_usage": "ਆਪਣਾ ਸਵਾਲ /ask ਤੋਂ ਬਾਅਦ ਲਿਖੋ, ਜਿਵੇਂ: /ask ਅੱਜ ਪਾਣੀ ਕਿਹੋ ਜਿਹਾ ਹੈ?",
         "report_wait": "ਹੋਰ ਰਿਪੋਰਟ ਲਈ ਕੁਝ ਮਿੰਟ ਉਡੀਕ ਕਰੋ।",
         "no_data": "ਇਸ ਖੇਤਰ ਲਈ ਅਜੇ ਕੋਈ ਸੈਂਸਰ ਡੇਟਾ ਉਪਲਬਧ ਨਹੀਂ ਹੈ।",
         "trend_caption": (
@@ -127,7 +127,7 @@ UI: dict[str, dict[str, str]] = {
         "help": (
             "ਕਮਾਂਡਾਂ:\n/subscribe - ਆਪਣਾ ਖੇਤਰ ਅਤੇ ਭਾਸ਼ਾ ਚੁਣੋ\n/status - ਤਾਜ਼ਾ ਫ਼ੈਸਲਾ ਅਤੇ ਰੀਡਿੰਗਾਂ\n"
             "/report - ਸੌਖੀ ਭਾਸ਼ਾ ਵਿੱਚ ਰਿਪੋਰਟ\n/trend - ਪਿਛਲੇ 24 ਘੰਟਿਆਂ ਦਾ ਚਾਰਟ\n"
-            "/ask - ਸਵਾਲ ਪੁੱਛੋ (ਬਾਅਦ ਵਿੱਚ)\n/language - ਭਾਸ਼ਾ ਬਦਲੋ\n"
+            "/ask - ਪਾਣੀ ਬਾਰੇ ਸਵਾਲ ਪੁੱਛੋ\n/language - ਭਾਸ਼ਾ ਬਦਲੋ\n"
             "/severity - ਚੁਣੋ ਕਿ ਕਿਹੜੇ ਅਲਰਟ ਮਿਲਣ\n/stop - ਗਾਹਕੀ ਖ਼ਤਮ ਕਰੋ ਅਤੇ ਰਿਕਾਰਡ ਮਿਟਾਓ\n"
             "/help - ਇਹ ਸੂਚੀ"
         ),

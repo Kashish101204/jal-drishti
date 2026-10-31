@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import os
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -66,12 +67,26 @@ class G1Settings(BaseModel):
     retries_after_validation_failure: int = Field(ge=0, le=1)
 
 
+class AssistantSettings(BaseModel):
+    """G2 (§8.3) limits."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    max_sentences: int = Field(gt=0)
+    max_tool_rounds: int = Field(ge=1)
+    max_tool_calls: int = Field(ge=1)
+    questions_per_window: int = Field(ge=1)
+    window_s: int = Field(gt=0)
+    retries_after_validation_failure: int = Field(ge=0, le=1)
+
+
 class LLMConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     version: str
     providers: dict[Literal["claude", "gemini"], ProviderSettings]
     g1: G1Settings
+    assistant: AssistantSettings
 
 
 def load_llm_config(path: Path = CONFIG_PATH) -> LLMConfig:
@@ -85,13 +100,48 @@ def load_llm_config(path: Path = CONFIG_PATH) -> LLMConfig:
 
 
 @dataclass(frozen=True)
+class ToolSpec:
+    """A whitelisted function the model may call (§8.3). `parameters` is a JSON Schema."""
+
+    name: str
+    description: str
+    parameters: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    id: str
+    name: str
+    arguments: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    call_id: str
+    name: str
+    content: str  # JSON text
+    is_error: bool
+
+
+@dataclass(frozen=True)
+class ToolTurn:
+    """One round of the §8.3 loop: the model's reply exactly as received (thinking and tool-use
+    blocks are replayed unchanged, as the provider requires) and what the tools returned."""
+
+    assistant_raw: Any
+    results: tuple[ToolResult, ...]
+
+
+@dataclass(frozen=True)
 class LLMResult:
-    text: str  # the answer text only (no thinking blocks)
+    text: str  # the answer text only (no thinking blocks); empty when the model calls tools
     model: str  # the model that actually answered
     latency_ms: int
     stop_reason: str | None
     input_tokens: int | None
     output_tokens: int | None
+    tool_calls: tuple[ToolCall, ...] = ()
+    raw: Any = None  # the provider's own reply, for the next ToolTurn
 
 
 class LLMError(RuntimeError):
@@ -107,8 +157,17 @@ class LLMError(RuntimeError):
 
 
 class LLMClient(Protocol):
+    """§8.1 interface. `turns` (decisions.md D-100) carries the earlier tool rounds of the §8.3
+    loop, so the model sees what the tools returned."""
+
     def generate(
-        self, system: str, user: str, *, json_mode: bool = False, tools: list | None = None
+        self,
+        system: str,
+        user: str,
+        *,
+        json_mode: bool = False,
+        tools: list[ToolSpec] | None = None,
+        turns: Sequence[ToolTurn] = (),
     ) -> LLMResult: ...
 
 
@@ -134,19 +193,51 @@ class ClaudeClient:
         )
 
     def generate(
-        self, system: str, user: str, *, json_mode: bool = False, tools: list | None = None
+        self,
+        system: str,
+        user: str,
+        *,
+        json_mode: bool = False,
+        tools: list[ToolSpec] | None = None,
+        turns: Sequence[ToolTurn] = (),
     ) -> LLMResult:
-        if tools is not None:
-            raise NotImplementedError("tool calling arrives with F17 (G2, §8.3)")
         s = self.settings
         # json_mode: Claude has no plain "JSON mode" switch. The G1 prompt asks for JSON only, and
         # the parser and validator reject anything else (then retry, then the fixed template).
+        messages: list[dict[str, Any]] = [{"role": "user", "content": user}]
+        for turn in turns:
+            messages.append({"role": "assistant", "content": turn.assistant_raw})
+            messages.append(
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": r.call_id,
+                            "content": r.content,
+                            "is_error": r.is_error,
+                        }
+                        for r in turn.results
+                    ],
+                }
+            )
         request: dict[str, Any] = {
             "model": s.model,
             "max_tokens": s.max_tokens,
             "system": system,
-            "messages": [{"role": "user", "content": user}],
+            "messages": messages,
         }
+        if tools:
+            # strict: the arguments always match the schema (they are still checked by the tools)
+            request["tools"] = [
+                {
+                    "name": t.name,
+                    "description": t.description,
+                    "input_schema": t.parameters,
+                    "strict": True,
+                }
+                for t in tools
+            ]
         if s.effort:
             request["output_config"] = {"effort": s.effort}
         if s.temperature is not None:
@@ -179,7 +270,10 @@ class ClaudeClient:
                 "truncated", "answer cut off at max_tokens", model=s.model, latency_ms=latency_ms
             )
         text = "".join(b.text for b in response.content if b.type == "text").strip()
-        if not text:
+        calls = tuple(
+            ToolCall(b.id, b.name, dict(b.input)) for b in response.content if b.type == "tool_use"
+        )
+        if not text and not calls:
             raise LLMError("empty", "no text in the answer", model=s.model, latency_ms=latency_ms)
         return LLMResult(
             text=text,
@@ -188,6 +282,8 @@ class ClaudeClient:
             stop_reason=response.stop_reason,
             input_tokens=getattr(response.usage, "input_tokens", None),
             output_tokens=getattr(response.usage, "output_tokens", None),
+            tool_calls=calls,
+            raw=response.content,
         )
 
     def _error(self, kind: str, exc: Exception, start: float) -> LLMError:
@@ -226,24 +322,62 @@ class GeminiClient:
         self._sdk = sdk_client
 
     def generate(
-        self, system: str, user: str, *, json_mode: bool = False, tools: list | None = None
+        self,
+        system: str,
+        user: str,
+        *,
+        json_mode: bool = False,
+        tools: list[ToolSpec] | None = None,
+        turns: Sequence[ToolTurn] = (),
     ) -> LLMResult:
         import httpx  # the HTTP library google-genai uses (its own dependency)
         from google.genai import errors, types
 
-        if tools is not None:
-            raise NotImplementedError("tool calling arrives with F17 (G2, §8.3)")
         s = self.settings
+        extra: dict[str, Any] = {}
+        if tools:
+            extra["tools"] = [
+                types.Tool(
+                    function_declarations=[
+                        types.FunctionDeclaration(
+                            name=t.name,
+                            description=t.description,
+                            parameters_json_schema=t.parameters,
+                        )
+                        for t in tools
+                    ]
+                )
+            ]
+            # The library could call Python functions itself; the backend runs the tools instead.
+            extra["automatic_function_calling"] = types.AutomaticFunctionCallingConfig(disable=True)
         config = types.GenerateContentConfig(
             system_instruction=system,
             temperature=s.temperature,
             max_output_tokens=s.max_tokens,
             response_mime_type="application/json" if json_mode else None,
+            **extra,
         )
+        contents: Any = user
+        if turns:
+            contents = [types.Content(role="user", parts=[types.Part(text=user)])]
+            for turn in turns:
+                contents.append(turn.assistant_raw)
+                contents.append(
+                    types.Content(
+                        role="user",
+                        parts=[
+                            types.Part.from_function_response(
+                                name=r.name,
+                                response={"error" if r.is_error else "result": r.content},
+                            )
+                            for r in turn.results
+                        ],
+                    )
+                )
         start = time.perf_counter()
         try:
             response = self._sdk.models.generate_content(
-                model=s.model, contents=user, config=config
+                model=s.model, contents=contents, config=config
             )
         except errors.APIError as exc:
             raise LLMError(
@@ -255,12 +389,17 @@ class GeminiClient:
             ) from exc
 
         latency_ms = _elapsed_ms(start)
-        text = (response.text or "").strip()
-        if not text:
+        calls = tuple(
+            ToolCall(fc.id or fc.name, fc.name, dict(fc.args or {}))
+            for fc in (getattr(response, "function_calls", None) or [])
+        )
+        text = "" if calls else (response.text or "").strip()
+        if not text and not calls:
             raise LLMError(
                 "empty", "no text (blocked or cut off)", model=s.model, latency_ms=latency_ms
             )
         usage = response.usage_metadata
+        candidates = getattr(response, "candidates", None) or []
         return LLMResult(
             text=text,
             model=getattr(response, "model_version", None) or s.model,
@@ -268,6 +407,8 @@ class GeminiClient:
             stop_reason=None,
             input_tokens=getattr(usage, "prompt_token_count", None),
             output_tokens=getattr(usage, "candidates_token_count", None),
+            tool_calls=calls,
+            raw=candidates[0].content if candidates else None,
         )
 
 

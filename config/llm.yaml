@@ -39,3 +39,12 @@ g1:
   max_sentences: 8 # "{n}" in the §8.2 system prompt
   # §8.2: "retry once with the error appended, then fall back to the fixed template report"
   retries_after_validation_failure: 1
+
+# G2 conversational assistant (F17, blueprint §8.3). PROVISIONAL limits.
+assistant:
+  max_sentences: 6
+  max_tool_rounds: 4 # §8.3 "maximum tool calls per question": at most 4 model turns with tools ...
+  max_tool_calls: 6 # ... and at most 6 tool calls in total
+  questions_per_window: 5 # §8.3 "per-user rate limit": 5 questions ...
+  window_s: 600 # ... per 10 minutes
+  retries_after_validation_failure: 1 # as G1 (§8.2): one retry, then the fixed fallback

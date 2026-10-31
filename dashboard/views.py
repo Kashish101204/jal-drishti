@@ -23,9 +23,13 @@ from backend.alerts.settings import load_alert_settings
 from backend.calibration.history import calibration_set_for
 from backend.compliance.engine import VERDICT_TEXT
 from backend.compliance.limits import Is10500Limits
+from backend.genai.assistant import RATE_LIMITED, RateLimiter, answer_question
+from backend.genai.client import client_from_env, load_llm_config
+from backend.genai.prompts import LANGUAGES
+from backend.genai.tools import ToolContext
 from backend.ml.classify.rules import CLASS_NOTE, classify_result
 from backend.qc.thresholds import Thresholds
-from backend.results import NoDataError, build_structured_result
+from backend.results import Area, NoDataError, build_structured_result
 from backend.structured_result import COMPLIANCE_UNITS, DerivedName
 from backend.wqi.index import WQI_NOTE
 from dashboard import data
@@ -364,7 +368,54 @@ def _not_built(name: str, feature: str, what: str):
     return page
 
 
-assistant = _not_built("Assistant", "F17", "the question-answering assistant")
+def assistant(ctx: Context) -> None:
+    """F17 (§8.3): the same assistant as Telegram /ask, with a per-session rate limit."""
+    st.header("Assistant")
+    try:
+        client = client_from_env()
+    except ValueError as exc:  # e.g. LLM_PROVIDER=gemini without a model name
+        st.error(f"AI model not usable: {exc}")
+        client = None
+    if client is None:
+        st.info(
+            "No AI model is configured (LLM_PROVIDER in .env). Questions about drinking still get "
+            "the IS 10500 verdict first; other questions get a fixed answer."
+        )
+    st.caption(
+        "Answers come only from the system's own data tools; the IS 10500 verdict is never "
+        "decided by the AI. Not for medical questions."
+    )
+    language = st.selectbox(
+        "Language", list(LANGUAGES), format_func=lambda c: LANGUAGES[c], key="assistant_lang"
+    )
+    history = st.session_state.setdefault("assistant_history", [])
+    settings = load_llm_config().assistant
+    limiter = st.session_state.setdefault(
+        "assistant_limiter", RateLimiter(settings.questions_per_window, settings.window_s)
+    )
+    question = st.chat_input("Ask about the water")
+    if question:
+        if not limiter.allow("dashboard"):
+            history.append((question, RATE_LIMITED[language], ()))
+        else:
+            tool_ctx = ToolContext(
+                conn=ctx.conn,
+                device_id=ctx.device_id,
+                devices=(ctx.device_id,),
+                area=Area(ctx.area_id, ctx.area_name, (ctx.device_id,)),
+                source=ctx.source,
+                thresholds=ctx.thresholds,
+            )
+            answer = answer_question(question, language=language, client=client, ctx=tool_ctx)
+            history.append((question, answer.text, answer.tools_used))
+    for asked, answered, tools in history:
+        with st.chat_message("user"):
+            st.markdown(asked)
+        with st.chat_message("assistant"):
+            st.markdown(answered)
+            if tools:
+                st.caption("Tools used: " + ", ".join(tools))
+
 
 WEEK_S = 7 * 86_400
 

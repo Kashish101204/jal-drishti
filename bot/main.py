@@ -146,7 +146,10 @@ def _on_button(ctx: cmd.BotContext):
 
 def _on_text(ctx: cmd.BotContext):
     async def handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        reply = cmd.ask(ctx, str(update.effective_chat.id), update.effective_message.text or "")
+        # The assistant may call the LLM: run it off the event loop like the commands.
+        reply = await asyncio.to_thread(
+            cmd.ask, ctx, str(update.effective_chat.id), update.effective_message.text or ""
+        )
         await _send(update, reply)
 
     return handler

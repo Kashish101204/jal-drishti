@@ -221,3 +221,14 @@ def test_analytics_page_lists_events_and_trends_overlay_them(demo_db):
     assert any("Detected events" in s.value for s in at.subheader)
     assert len(at.dataframe) >= 1
     run_page(demo_db, "Trends")  # draws with the event shading, no exception
+
+
+# --- F17 assistant page ----------------------------------------------------------------------
+
+
+def test_assistant_page_answers_drinking_questions_with_the_verdict_first(demo_db):
+    at = run_page(demo_db, "Assistant")
+    at.chat_input[0].set_value("Can I drink this water?").run(timeout=60)
+    assert not at.exception
+    answers = [m.value for m in at.markdown]
+    assert any(a.startswith("IS 10500 verdict:") for a in answers)

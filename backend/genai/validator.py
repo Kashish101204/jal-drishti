@@ -139,15 +139,9 @@ def validate(
             f"other verdict word (found: {', '.join(found) or 'none'})."
         )
 
-    if verdict != Verdict.ACCEPTABLE:
-        for pattern in _SAFE_CLAIMS:
-            match = pattern.search(text)
-            if match:
-                errors.append(
-                    f'The text uses "{match.group(0)}", which says or implies the water is safe, '
-                    f"but the verdict is {verdict.value}. Do not use such words for this verdict."
-                )
-                break
+    claim = safe_claim_problem(text, verdict)
+    if claim:
+        errors.append(claim)
 
     # Checked in "limitations": a lab test in the advice ("confirm with a lab") is not enough.
     if not _LAB_WORDS.search(report.limitations):
@@ -155,12 +149,36 @@ def validate(
             '"limitations" must say that the parameters in "not_assessed" need laboratory testing.'
         )
 
+    language_error = language_problem(text, language)
+    if language_error:
+        errors.append(language_error)
+    return errors
+
+
+def safe_claim_problem(text: str, verdict: Verdict | None) -> str | None:
+    """§8.2 rule 3, also used by the assistant (F17): no "safe"-type word unless ACCEPTABLE.
+    `None` as verdict (no data) counts as not ACCEPTABLE."""
+    if verdict == Verdict.ACCEPTABLE:
+        return None
+    for pattern in _SAFE_CLAIMS:
+        match = pattern.search(text)
+        if match:
+            shown = verdict.value if verdict else "not available"
+            return (
+                f'The text uses "{match.group(0)}", which says or implies the water is safe, '
+                f"but the verdict is {shown}. Do not use such words for this verdict."
+            )
+    return None
+
+
+def language_problem(text: str, language: str) -> str | None:
+    """§8.2 rule 4: at least half of the letters in the requested script."""
     script, in_script = _SCRIPT[language]
     letters = [c for c in text if c.isalpha()]
     share = sum(map(in_script, letters)) / len(letters) if letters else 0.0
     if share < MIN_SCRIPT_SHARE:
-        errors.append(
+        return (
             f"The text must be written in {LANGUAGES[language]} ({script} script); only "
             f"{share:.0%} of its letters are."
         )
-    return errors
+    return None

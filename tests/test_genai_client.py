@@ -173,13 +173,6 @@ def test_claude_api_failures_become_llm_errors(exc, kind):
     assert info.value.model == "claude-opus-5-5"
 
 
-def test_tool_calling_is_not_built_yet():
-    with pytest.raises(NotImplementedError):
-        ClaudeClient(settings(), sdk_client=FakeAnthropic(claude_response())).generate(
-            "S", "U", tools=[{"name": "get_latest"}]
-        )
-
-
 # --- Gemini --------------------------------------------------------------------------------------
 
 
@@ -269,3 +262,110 @@ def test_unknown_provider_is_an_error(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "gpt")
     with pytest.raises(ValueError, match="LLM_PROVIDER"):
         client_from_env()
+
+
+# --- tool calling (F17, §8.3 loop) -------------------------------------------------------------
+
+from backend.genai.client import ToolCall, ToolResult, ToolSpec, ToolTurn  # noqa: E402
+
+SPEC = ToolSpec(
+    "get_latest",
+    "Most recent reading, verdict and WQI.",
+    {
+        "type": "object",
+        "properties": {"device_id": {"type": "string", "enum": ["jd-node-01"]}},
+        "required": ["device_id"],
+        "additionalProperties": False,
+    },
+)
+
+
+def tool_use_response():
+    return SimpleNamespace(
+        content=[
+            SimpleNamespace(type="thinking", thinking=""),
+            SimpleNamespace(
+                type="tool_use", id="toolu_1", name="get_latest", input={"device_id": "jd-node-01"}
+            ),
+        ],
+        stop_reason="tool_use",
+        model="claude-opus-5-5",
+        usage=SimpleNamespace(input_tokens=10, output_tokens=5),
+    )
+
+
+def test_claude_tools_are_strict_and_tool_calls_are_parsed():
+    fake = FakeAnthropic(tool_use_response())
+    result = ClaudeClient(settings(server_fallback=False), sdk_client=fake).generate(
+        "S", "Is the water okay?", tools=[SPEC]
+    )
+    (call,) = fake.messages.calls
+    (tool,) = call["tools"]
+    assert tool == {
+        "name": "get_latest",
+        "description": SPEC.description,
+        "input_schema": SPEC.parameters,
+        "strict": True,
+    }
+    assert result.text == "" and result.tool_calls == (
+        ToolCall("toolu_1", "get_latest", {"device_id": "jd-node-01"}),
+    )
+    assert result.raw is fake.messages.response.content  # replayed unchanged next turn
+
+
+def test_claude_replays_the_assistant_turn_and_sends_tool_results():
+    fake = FakeAnthropic(claude_response(text="pH is 7.5."))
+    raw = tool_use_response().content
+    turn = ToolTurn(raw, (ToolResult("toolu_1", "get_latest", '{"ph": 7.5}', False),))
+    ClaudeClient(settings(server_fallback=False), sdk_client=fake).generate(
+        "S", "Q", tools=[SPEC], turns=[turn]
+    )
+    messages = fake.messages.calls[0]["messages"]
+    assert messages[0] == {"role": "user", "content": "Q"}
+    assert messages[1] == {"role": "assistant", "content": raw}  # thinking blocks kept
+    assert messages[2] == {
+        "role": "user",
+        "content": [
+            {
+                "type": "tool_result",
+                "tool_use_id": "toolu_1",
+                "content": '{"ph": 7.5}',
+                "is_error": False,
+            }
+        ],
+    }
+
+
+def test_gemini_function_calling():
+    from google.genai import types
+
+    fake = FakeGenai(text=None)
+    response = SimpleNamespace(
+        text=None,
+        function_calls=[
+            SimpleNamespace(id="c1", name="get_latest", args={"device_id": "jd-node-01"})
+        ],
+        candidates=[SimpleNamespace(content="RAW-MODEL-CONTENT")],
+        usage_metadata=SimpleNamespace(prompt_token_count=1, candidates_token_count=1),
+        model_version="gemini-test-model",
+    )
+    fake.models = SimpleNamespace(
+        generate_content=lambda **kw: (fake.calls.append(kw), response)[1]
+    )
+    client = GeminiClient(gemini_settings(), sdk_client=fake)
+    result = client.generate("S", "Q", tools=[SPEC])
+    config = fake.calls[0]["config"]
+    (declaration,) = config.tools[0].function_declarations
+    assert (
+        declaration.name == "get_latest" and declaration.parameters_json_schema == SPEC.parameters
+    )
+    assert config.automatic_function_calling.disable is True
+    assert result.tool_calls == (ToolCall("c1", "get_latest", {"device_id": "jd-node-01"}),)
+    assert result.raw == "RAW-MODEL-CONTENT"
+
+    turn = ToolTurn("RAW-MODEL-CONTENT", (ToolResult("c1", "get_latest", '{"ph": 7.5}', False),))
+    client.generate("S", "Q", tools=[SPEC], turns=[turn])
+    contents = fake.calls[1]["contents"]
+    assert contents[1] == "RAW-MODEL-CONTENT"
+    part = contents[2].parts[0]
+    assert isinstance(part, types.Part) and part.function_response.name == "get_latest"

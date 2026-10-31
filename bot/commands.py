@@ -19,9 +19,12 @@ from backend.alerts.log import alert_stats, quiet_mode_on, set_quiet_mode
 from backend.alerts.messages import status_text
 from backend.alerts.settings import AlertSettings
 from backend.compliance.limits import load_limits
-from backend.genai.client import LLMClient
+from backend.genai.assistant import RATE_LIMITED, RateLimiter, answer_question
+from backend.genai.client import LLMClient, load_llm_config
 from backend.genai.g1_report import generate_g1_report, render_text
 from backend.genai.prompts import DISCLAIMER, LANGUAGES, ist_text
+from backend.genai.tools import ToolContext
+from backend.qc.thresholds import load_thresholds
 from backend.reports.pdf import render_pdf, report_content, report_filename
 from backend.results import Area, NoDataError, build_structured_result
 from bot import texts
@@ -29,6 +32,11 @@ from bot.trend_chart import render_trend_png
 
 SYNTHETIC_BANNER = "SYNTHETIC DEMO DATA (not a real measurement)\n\n"  # CLAUDE.md §8
 WEEK_S = 7 * 86_400
+
+
+def _default_limiter() -> RateLimiter:
+    a = load_llm_config().assistant
+    return RateLimiter(a.questions_per_window, a.window_s)
 
 
 @dataclass(frozen=True)
@@ -50,6 +58,8 @@ class BotContext:
     source: str = "real"
     clock: Callable[[], int] = field(default=lambda: int(time.time()))
     last_report: dict[str, int] = field(default_factory=dict)
+    # §8.3 per-user rate limit for /ask (config/llm.yaml `assistant:`)
+    ask_limiter: RateLimiter = field(default_factory=_default_limiter)
 
     def connect(self) -> sqlite3.Connection:
         return store.connect(self.db_path)
@@ -230,8 +240,27 @@ def trend(ctx: BotContext, chat_id: str) -> Reply:
 
 
 def ask(ctx: BotContext, chat_id: str, question: str) -> Reply:
-    """/ask and free text go to the assistant (F17), which is not built yet."""
-    return Reply(texts.UI[_lang(ctx, chat_id)]["ask_unavailable"])
+    """/ask and free text: the G2 assistant (F17, §8.3), with the per-user rate limit."""
+    lang, area = _lang(ctx, chat_id), _area_for(ctx, chat_id)
+    if area is None:
+        return Reply(texts.UI[lang]["not_subscribed"])
+    if not question.strip():
+        return Reply(texts.UI[lang]["ask_usage"])
+    if not ctx.ask_limiter.allow(chat_id):
+        return Reply(RATE_LIMITED[lang])
+    with closing(ctx.connect()) as conn:
+        tool_ctx = ToolContext(
+            conn=conn,
+            device_id=area.devices[0],
+            devices=area.devices,
+            area=area,
+            source=ctx.source,
+            thresholds=load_thresholds(),
+        )
+        answer = answer_question(
+            question, language=lang, client=ctx.llm_client, ctx=tool_ctx, now_ts=ctx.clock()
+        )
+    return Reply(_banner(ctx) + answer.text)
 
 
 # --- admin (§9.2) ------------------------------------------------------------------------------
