@@ -19,6 +19,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from backend import store
 from backend.alerts import subscribers as subs
 from backend.alerts.channels.base import AlertChannel, DeliveryResult, DeliveryStatus
 from backend.alerts.log import log_alert, quiet_mode_on
@@ -26,6 +27,7 @@ from backend.alerts.messages import compose_alert
 from backend.alerts.rules import AlertDecision, Severity, evaluate
 from backend.alerts.settings import AlertSettings
 from backend.compliance.limits import Is10500Limits
+from backend.genai.anomaly_explainer import explain_event
 from backend.genai.client import LLMClient
 from backend.genai.g1_report import generate_g1_report, render_text
 from backend.genai.prompts import LANGUAGES, ist_text
@@ -225,6 +227,33 @@ def _languages(recipients: list[Recipient], settings: AlertSettings) -> set[str]
     return needed | set(LANGUAGES) if settings.test_mode else needed
 
 
+def explanations(
+    conn: sqlite3.Connection,
+    decision: AlertDecision,
+    device_id: str,
+    languages: set[str],
+    *,
+    llm_client: LLMClient | None,
+    thresholds: Thresholds,
+    now_ts: int,
+) -> dict[str, str]:
+    """G3 (F18, §8.4): the checked explanation of the event an anomaly or drift alert is about,
+    per language (LLM if configured, else the fixed template). Admin messages are English."""
+    if decision.rule_id not in ("anomaly", "drift") or "event_id" not in decision.detail:
+        return {}
+    event = store.event_by_id(conn, decision.detail["event_id"])
+    if event is None:
+        return {}
+    if decision.audience == Severity.MAINTENANCE:
+        languages = {ADMIN_LANGUAGE}
+    return {
+        lang: explain_event(
+            conn, device_id, event, lang, client=llm_client, thresholds=thresholds, now_ts=now_ts
+        ).text
+        for lang in sorted(languages)
+    }
+
+
 def checklist_sensors(decision: AlertDecision) -> set[str]:
     """§9.3 / §8.6: the sensors whose G5 checklist goes with this alert (empty = none)."""
     if decision.kind != "alert":
@@ -282,8 +311,9 @@ async def process_device(
 ) -> list[AlertDecision]:
     """Run the rules for one device and deliver what they decide (§9.5 process_result).
 
-    Sensor and data problems also get the G5 checklist (§9.3 MAINTENANCE: "Sensor-health
-    checklist (G5)", admins only), each logged in maintenance_log (F20).
+    Anomaly and drift alerts carry the G3 explanation of their event (F18). Sensor and data
+    problems also get the G5 checklist (§9.3 MAINTENANCE: "Sensor-health checklist (G5)", admins
+    only), each logged in maintenance_log (F20).
     """
     decisions = evaluate(
         conn, device_id, now_ts, settings=settings, thresholds=thresholds, limits=limits
@@ -300,9 +330,27 @@ async def process_device(
     )
     for decision in decisions:
         recipients = recipients_for(conn, decision, area.area_id, admins=admins, quiet=quiet)
+        languages = _languages(recipients, settings)
+        explained = explanations(
+            conn,
+            decision,
+            device_id,
+            languages,
+            llm_client=llm_client,
+            thresholds=thresholds,
+            now_ts=now_ts,
+        )
         texts = {
-            lang: compose_alert(decision, result, lang, area.name)
-            for lang in _languages(recipients, settings)
+            lang: compose_alert(
+                decision,
+                result,
+                lang,
+                area.name,
+                explained.get(
+                    ADMIN_LANGUAGE if decision.audience == Severity.MAINTENANCE else lang
+                ),
+            )
+            for lang in languages
         }
         notes = checklists.for_sensors(checklist_sensors(decision))
         if notes and decision.audience == Severity.MAINTENANCE:  # admins only: one message

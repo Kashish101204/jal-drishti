@@ -201,11 +201,13 @@ CONFIDENCE_TEXT: dict[str, dict[str, str]] = {
 }
 
 
-def _anomaly(d: AlertDecision, lang: str) -> str:
+def _anomaly(d: AlertDecision, lang: str, explanation: str | None = None) -> str:
     m = MSG[lang]
     params = ", ".join(_label(_FIELD[f], lang) for f in d.detail.get("parameters", []))
     cause, confidence = d.detail.get("cause"), d.detail.get("confidence")
-    if cause:
+    if explanation:  # G3 (F18): the checked explanation names the same cause
+        cause_sentence = explanation
+    elif cause:
         cause_sentence = m["cause"].format(
             cause=CAUSE_TEXT.get(lang, {}).get(cause, cause.lower() if lang == "en" else cause),
             confidence=CONFIDENCE_TEXT.get(lang, {}).get(confidence, confidence),
@@ -246,7 +248,9 @@ def readings_line(payload: dict[str, Any], lang: str) -> str:
     return " · ".join(parts)
 
 
-def _what_happened(d: AlertDecision, payload: dict[str, Any], lang: str) -> tuple[str, str]:
+def _what_happened(
+    d: AlertDecision, payload: dict[str, Any], lang: str, explanation: str | None = None
+) -> tuple[str, str]:
     """(title, sentence) for a resident-facing decision."""
     m, t = MSG[lang], TEXT[lang]
     if d.kind == "recovery":
@@ -257,7 +261,7 @@ def _what_happened(d: AlertDecision, payload: dict[str, Any], lang: str) -> tupl
             )
         return m["title"]["recovery"], m["recovered_now"].format(param=param)
     if d.rule_id == "anomaly":
-        return m["title"]["anomaly"], _anomaly(d, lang)
+        return m["title"]["anomaly"], _anomaly(d, lang, explanation)
     if d.rule_id.startswith("sensor_health:"):
         return m["title"]["health"], m["health"].format(
             sensor=_label(d.parameter, lang), percent=d.detail.get("percent", "?")
@@ -286,8 +290,10 @@ def _what_happened(d: AlertDecision, payload: dict[str, Any], lang: str) -> tupl
     )
 
 
-def _maintenance(d: AlertDecision, result: StructuredResult) -> str:
+def _maintenance(d: AlertDecision, result: StructuredResult, explanation: str | None = None) -> str:
     """Admin messages (§9.3 MAINTENANCE: admins only), in English."""
+    if explanation:  # G3 (F18), e.g. for a drift event
+        return f"{_maintenance(d, result)}\nWhat the data shows: {explanation}"
     when = ist_text(d.reading_ts or result.reading.ts)
     minutes = d.detail.get("minutes")
     for_how_long = f" for {minutes} minutes" if minutes is not None else ""
@@ -313,14 +319,19 @@ def _maintenance(d: AlertDecision, result: StructuredResult) -> str:
 
 
 def compose_alert(
-    decision: AlertDecision, result: StructuredResult, lang: str, area_name: str
+    decision: AlertDecision,
+    result: StructuredResult,
+    lang: str,
+    area_name: str,
+    explanation: str | None = None,
 ) -> str:
-    """The §9.4 message for one decision, in one language."""
+    """The §9.4 message for one decision, in one language. `explanation` is the checked G3 text
+    (F18) for an anomaly or drift alert, in `lang`."""
     if decision.audience == Severity.MAINTENANCE:
-        return _maintenance(decision, result)
+        return _maintenance(decision, result, explanation)
     m, t = MSG[lang], TEXT[lang]
     payload = prompt_payload(result, area_name)
-    title, sentence = _what_happened(decision, payload, lang)
+    title, sentence = _what_happened(decision, payload, lang, explanation)
     verdict = result.verdict
     when = ist_text(decision.reading_ts or result.reading.ts)
     return "\n".join(

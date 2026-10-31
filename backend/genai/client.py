@@ -89,6 +89,15 @@ class SensorHealthSettings(BaseModel):
     retries_after_validation_failure: int = Field(ge=0, le=1)
 
 
+class AnomalyExplainerSettings(BaseModel):
+    """G3 (§8.4) explanations."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    max_sentences: int = Field(gt=0)
+    retries_after_validation_failure: int = Field(ge=0, le=1)
+
+
 class LLMConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -96,6 +105,7 @@ class LLMConfig(BaseModel):
     providers: dict[Literal["claude", "gemini"], ProviderSettings]
     g1: G1Settings
     assistant: AssistantSettings
+    anomaly_explainer: AnomalyExplainerSettings
     sensor_health: SensorHealthSettings
 
 

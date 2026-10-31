@@ -2443,3 +2443,118 @@ uses the F22 `build_report` with the template summary (no LLM, so no cost per cl
 the file for download (named `SYNTHETIC_...` for demo data).
 Rationale: F09 listed the button as waiting for F22, which is now built; the stale caption was
 removed.
+
+---
+
+## Step S-23 — Anomaly explainer (G3)   (2026-11-01)
+Feature(s): F18 (anomaly explainer, G3); F10 anomaly and drift messages; F09 Analytics page
+Blueprint sections: §8.4 (G3), §8.2 / §8.8 (validator, retry, fallback, disclaimer), §8.1
+(LLMClient, llm_log), §7.1 / §7.3 (events, cause categories), §9.3 / §9.4 (alert messages),
+§10.1 (Analytics)
+Goal: A one- or two-sentence explanation per event that words the rule-chosen cause category,
+mentions uncertainty and passes the validator, with a tested fallback template.
+What was done:
+- Before starting: F18's dependencies (F16, F11, F12) are built and it has no team
+  prerequisites. No proposal was needed: the explainer uses the approved LLMClient and adds no
+  library, table or service.
+- Tests first: `tests/test_anomaly_explainer.py` (41) and one dashboard test.
+- Implemented:
+  - `backend/genai/anomaly_explainer.py`: input JSON, checks, LLM flow, EN/HI/PA template,
+    command line;
+  - `config/llm.yaml` `anomaly_explainer:` and `AnomalyExplainerSettings`;
+  - `backend/store.py` `event_by_id`; `backend/alerts/rules.py`: anomaly and drift decisions
+    carry `event_id`;
+  - `backend/alerts/messages.py`: `compose_alert(..., explanation=None)`;
+  - `backend/alerts/engine.py` `explanations()`;
+  - `dashboard/views.py`: "Explain this event" on Analytics.
+- Template wording: the first version said "Compared with the previous 24 hours, pH could not be
+  compared" and "This fits sensor fault, not pollution", which read badly on the real event. It
+  was reworded, and a test for fully flagged readings was added.
+- One test fix before the first run: the test built `LLMError` with positional arguments; the
+  class takes `model` and `latency_ms` as keywords.
+- Checked by hand: the command line printed the templates for the demo's salt event (EN/HI/PA)
+  and for the real database's one event (a pH spike on the last reading, a likely sensor
+  fault). Nothing was written.
+- No real LLM call was made (no key, HT-24).
+Files created / changed:
+- Created: backend/genai/anomaly_explainer.py; tests/test_anomaly_explainer.py.
+- Changed:
+  - backend/genai/client.py; config/llm.yaml; backend/store.py;
+  - backend/alerts/rules.py, messages.py, engine.py; dashboard/views.py;
+  - tests/test_dashboard.py; architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows):
+- `pytest tests/test_anomaly_explainer.py` → 40 passed.
+- `pytest tests/test_dashboard.py -k "explains or analytics"` → 4 passed.
+- After the template rewording and its new test: `pytest tests/test_anomaly_explainer.py` → 41
+  passed.
+- `black .` (4 files reformatted), then `ruff check .` → All checks passed.
+- `REQUIRE_EMULATOR=1 pytest -q` → 774 passed, 0 failed, 0 skipped (732 before; +41 explainer,
+  +1 dashboard).
+HUMAN TASKS raised: HT-23 step 7 (Hindi and Punjabi G3 template and word lists).
+Status: PARTIAL. F18's "Done when" is met by the tests: with mocked LLM output, the explanation
+keeps the rule-chosen category, mentions uncertainty and passes the validator, and the fallback
+template is tested. The real model has not been run (HT-24), and the Hindi and Punjabi texts
+await review (HT-23).
+
+### D-110 — G3 input and checks
+Type: IN-SCOPE (§8.4: "sends the event, the nearby readings, the QC flags and the rule-based
+cause category to the model"; "the model only words it and must mention uncertainty. The same
+validator applies.")
+Decision:
+- **Input JSON:**
+  - type, start, end, duration, size in baseline SDs, severity;
+  - for each parameter of the event: median before (the 24 h attribution baseline) and during,
+    lowest and highest during, from readings without a fault flag, at G1 display precision;
+  - the QC flag names set during the event;
+  - the cause and confidence in the reader's language (the F10 translations).
+- **Checks:**
+  - the G1 checks: numbers only from the input, no "safe" claim, the requested script;
+  - at most `max_sentences` (2) sentences;
+  - the rule's category is named, by word lists per category and language that follow the
+    category texts, and no other category is;
+  - an uncertainty word is present.
+- **Flow:** one retry with the problems listed, then the template; an API failure goes straight
+  to the template. Each call is logged as `G3:<lang>`.
+- **No call when there is nothing to word:** no LLM configured, or no likely cause (the rule
+  table matched no signature).
+- **Settings:** `anomaly_explainer:` in `config/llm.yaml`.
+Rationale: The category is decided by the deterministic table; the checks make it impossible for
+the model to change it, drop the uncertainty or add numbers.
+Consequences / follow-ups: The word lists can reject a correct wording (then the template is
+used); HT-23 reviews them.
+
+### D-111 — Explanations are made when an event is shown, not stored
+Type: IN-SCOPE (§8.4 does not say where the explanation is kept)
+Context: Detection re-runs every 15 minutes and replaces the window's events (D-090). An
+explanation stored in `events.explanation` would be overwritten, or would need a new LLM call on
+every run.
+Options considered: A) store G3 text in the events table and carry it over between runs; B) a
+new table keyed by event; C) explain at the moment an event reaches a person.
+Decision: C.
+- The `explanation` column keeps the F12 rule text.
+- G3 runs:
+  - for the event an anomaly WARNING or drift MAINTENANCE alert is about (the decision now
+    carries its `event_id`);
+  - on the dashboard's "Explain this event";
+  - on the command line.
+- The alerts' cooldown limits the number of calls.
+Rationale: No schema change, one explanation per alert and language, and no cost on runs nobody
+reads.
+Consequences / follow-ups: The text sent is not kept, only its hash in `alerts_log` and
+`llm_log`.
+
+### D-112 — Where G3 text appears in alerts, and the template
+Type: IN-SCOPE (§9.4 message structure; §8.2 fixed-template fallback)
+Decision:
+- **Anomaly WARNING:** the explanation replaces the fixed cause sentence, in each recipient's
+  language (all three in test mode). The message keeps its "This is not a certain diagnosis"
+  line, verdict, readings and note.
+- **Drift MAINTENANCE (admins):** the English explanation is added as "What the data shows: ...".
+- **Without an LLM:** the G3 template is used. It is richer than the old fixed sentence because
+  it includes the before and during levels.
+- **The template:** "Compared with the previous 24 hours, the typical <parameter> level went from
+  <before> to <during> <unit>. The likely cause is <category>, with <confidence> confidence, but
+  this is not a certain diagnosis." The same in Hindi and Punjabi. When no reading could be
+  compared, it says the readings were flagged.
+- Tests check the template passes the same checks for all categories and languages.
+Rationale: One code path for every explanation; the fallback is always available and checked.

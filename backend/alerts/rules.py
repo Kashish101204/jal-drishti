@@ -253,7 +253,7 @@ class _Rules:
         """F11 events: a fresh moderate/high change is a WARNING ("moderate anomaly", §9.3) unless
         a water-quality alert already covers it; a drift event asks admins to check calibration."""
         row = self.conn.execute(
-            "SELECT type, parameters, cause_category, cause_confidence, ts_start FROM events "
+            "SELECT id, type, parameters, cause_category, cause_confidence, ts_start FROM events "
             "WHERE device_id = ? AND type IN ('change-point', 'drift') "
             "AND severity IN ('moderate', 'high') AND ts_end >= ? ORDER BY ts_end DESC LIMIT 1",
             (self.device_id, latest_ts - self.s.anomaly_fresh_s),
@@ -261,6 +261,7 @@ class _Rules:
         if row is None:
             return
         detail = dict(
+            event_id=row["id"],  # F18 explains this event
             parameters=json.loads(row["parameters"]),
             since_ts=row["ts_start"],
             cause=row["cause_category"],

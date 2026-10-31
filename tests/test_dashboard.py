@@ -281,3 +281,16 @@ def test_export_page_makes_a_pdf_report(demo_db):
     assert name.startswith("SYNTHETIC_jd-node-01_daily_") and name.endswith("_hi.pdf")
     assert pdf.startswith(b"%PDF")
     assert len(at.get("download_button")) == 3  # raw CSV, cleaned CSV, the PDF
+
+
+# --- F18 anomaly explainer (Analytics) -------------------------------------------------------
+
+
+def test_analytics_page_explains_an_event(demo_db, monkeypatch):
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)  # template only: never a paid call
+    at = run_page(demo_db, "Analytics")
+    at.selectbox(key="analytics_range").set_value("Last 3 days").run(timeout=60)
+    next(b for b in at.button if b.label == "Explain this event").click().run(timeout=60)
+    assert not at.exception
+    assert any("Compared with the previous 24 hours" in i.value for i in at.info)
+    assert any("Fixed template" in c.value for c in at.caption)

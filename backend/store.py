@@ -433,6 +433,27 @@ def replace_events(
     )
 
 
+def event_by_id(conn: sqlite3.Connection, event_id: int) -> Event | None:
+    """One stored event (F18 explains the event an alert is about)."""
+    row = conn.execute("SELECT * FROM events WHERE id = ?", (event_id,)).fetchone()
+    return _event(row) if row is not None else None
+
+
+def _event(r: sqlite3.Row) -> Event:
+    return Event(
+        event_id=str(r["id"]),
+        type=r["type"],
+        ts_start=r["ts_start"],
+        ts_end=r["ts_end"],
+        parameters=tuple(json.loads(r["parameters"])),
+        magnitude=r["magnitude"],
+        severity=r["severity"],
+        cause_category=r["cause_category"],
+        cause_confidence=r["cause_confidence"],
+        explanation=r["explanation"],
+    )
+
+
 def events_between(
     conn: sqlite3.Connection, device_id: str, start_ts: int, end_ts: int, limit: int = 50
 ) -> list[Event]:
@@ -442,18 +463,4 @@ def events_between(
         "ORDER BY ts_start LIMIT ?",
         (device_id, start_ts, end_ts, limit),
     ).fetchall()
-    return [
-        Event(
-            event_id=str(r["id"]),
-            type=r["type"],
-            ts_start=r["ts_start"],
-            ts_end=r["ts_end"],
-            parameters=tuple(json.loads(r["parameters"])),
-            magnitude=r["magnitude"],
-            severity=r["severity"],
-            cause_category=r["cause_category"],
-            cause_confidence=r["cause_confidence"],
-            explanation=r["explanation"],
-        )
-        for r in rows
-    ]
+    return [_event(r) for r in rows]

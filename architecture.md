@@ -51,6 +51,11 @@ IS 10500 → WQI.
   - Answers may only use numbers the tools returned.
   - Tested with simulated LLM turns; the real tool-call measurement needs the key and approval
     (HT-28).
+- **F18 anomaly explainer (G3):** each anomaly or drift alert says, in one or two sentences
+  in the reader's language, what the readings did and the rule-chosen likely cause, with its
+  uncertainty. The LLM only words it; checks reject a changed cause, a missing "likely",
+  invented numbers and "safe" claims, and a fixed template takes over. Also on the
+  dashboard's Analytics page.
 - **F20 sensor-health assistant (G5):** code finds each sensor's symptoms (QC flags, today's
   health score, calibration age, drift, missing data). The checks come only from the team's
   knowledge base (`config/maintenance_kb.yaml`, a DRAFT until HT-29); the LLM may only reorder
@@ -72,8 +77,8 @@ IS 10500 → WQI.
   MODE: everything goes only to the team's test group until the team switches it off. Not yet
   run against Telegram (needs the bot token and test group, HT-25 / HT-26).
 
-Not built yet: forecasting (F14), the ML classifier (F13 ML part) and the GenAI features F18,
-F19 and F21 (anomaly explainer, document search, voice). The SMS channel is a disabled stub
+Not built yet: forecasting (F14), the ML classifier (F13 ML part) and the GenAI features F19
+and F21 (document search, voice). The SMS channel is a disabled stub
 (§9.1).
 
 ---
@@ -89,7 +94,7 @@ flowchart LR
   FB --> ING["ingest worker -> SQLite readings_raw (F02, built)"] --> CAL["calibrate (F04, built)"] --> QC["QC -> readings_clean (F05, built)"] --> CHEM["chemistry: EC, salinity, DO saturation (F06, built)"]
   CHEM --> COMP["IS 10500 compliance -> compliance table (F07, built)"] --> WQI["WQI -> wqi table (F08, built)"] --> AN["analytics / ML (F11-F15)"]
   AN --> SR[["STRUCTURED RESULT (F03, built: schema 1.0.0)"]]
-  SR --> GEN["GenAI: G1 reports (F16), assistant (F17), sensor-health checklist (F20) built; F18, F19, F21 not built"]
+  SR --> GEN["GenAI: G1 reports (F16), assistant (F17), anomaly explainer (F18), sensor-health checklist (F20) built; F19, F21 not built"]
   SR --> TG["Telegram bot + alerts (F10, built; test mode)"]
   SR --> DB["Dashboard (F09, built)"]
   SR --> PDF["PDF reports EN/HI/PA (F22, built)"]
@@ -155,6 +160,7 @@ jal-drishti/
     genai/llm_log.py              writes every LLM call to llm_log (hashes only) (F16)
     genai/tools.py                the seven whitelisted assistant tools, validated (F17)
     genai/assistant.py            G2 loop: verdict first, refusals, answer checks, limits (F17)
+    genai/anomaly_explainer.py    G3: event + nearby readings -> checked 1-2 sentence explanation (F18)
     genai/sensor_health.py        G5: diagnosis, knowledge-base checklist, LLM order, maintenance log (F20)
     alerts/settings.py            alert settings from config/thresholds.yaml `alerts:` (F10)
     alerts/rules.py               §9.3 rules: severity, confirmation, cooldown, hysteresis (F10)
@@ -190,7 +196,7 @@ jal-drishti/
   config/chemistry.yaml           the single EC<->TDS factor k = 0.5 (F06, P-11)
   config/limits_is10500.json      IS 10500:2012 limits + not-assessed list, versioned (F07)
   config/areas.json               areas and their devices; the pilot area name is a placeholder (F09)
-  config/llm.yaml                 LLM model, effort, max tokens, timeout; G1, assistant, G5 settings
+  config/llm.yaml                 LLM model, effort, max tokens, timeout; G1, assistant, G3, G5 settings
   config/maintenance_kb.yaml      sensor-failure knowledge base for G5 (F20; DRAFT, team review HT-29)
   data/raw/legacy/  data/cleaned/  data/labelled/  data/public/  data/synthetic/
   data/labelled/assistant_questions.json   21 questions with the expected tool (F17)
@@ -209,7 +215,7 @@ jal-drishti/
   tests/test_classify.py  tests/test_anomaly_detectors.py  tests/test_anomaly_events.py
   tests/test_attribution.py  tests/test_injection.py  tests/test_reports_pdf.py
   tests/test_assistant_tools.py  tests/test_assistant.py  tests/test_assistant_eval.py
-  tests/test_sensor_health.py
+  tests/test_sensor_health.py  tests/test_anomaly_explainer.py
 ```
 
 ---
@@ -236,7 +242,7 @@ jal-drishti/
 | F15 | COD proxy | If time (conditional) | FUTURE WORK (no lab COD data) |
 | F16 | LLM client and G1 reports | Must | PROTOTYPE (built and tested with simulated LLM answers; first real API run HT-24 and native-speaker review HT-23 pending) |
 | F17 | Conversational assistant (G2) | Should | PROTOTYPE (built and tested with simulated LLM turns; tool-call correctness run HT-28 pending) |
-| F18 | Anomaly explainer (G3) | Should | PLANNED |
+| F18 | Anomaly explainer (G3) | Should | PROTOTYPE (built and tested with simulated LLM answers; no real LLM run yet, HT-24; Hindi and Punjabi texts and word lists in review, HT-23) |
 | F19 | RAG guidance (G4) | Should | PLANNED |
 | F20 | Sensor-health assistant (G5) | Should | PROTOTYPE (built and tested with crafted faults and simulated LLM answers; knowledge base is a draft until the team reviews it, HT-29; no real LLM run yet, HT-24) |
 | F21 | Voice notes (G6) | If time | PLANNED |
@@ -834,7 +840,8 @@ jal-drishti/
 - **Purpose and status:** a web dashboard (Streamlit + Plotly, §2.1 / §10.1) over the processed store.
   IMPLEMENTED for the Must pages (Live, Trends, Compliance), shown on real data on 2026-10-31.
   Calibration and Data & export also work. Analytics shows the F13 class (S-18) and the F11/F12
-  events, Alerts the F10 alert history, Assistant the F17 chat, and Admin the versions plus the
+  events with an "Explain this event" button (F18), Alerts the F10 alert history, Assistant
+  the F17 chat, and Admin the versions plus the
   F20 maintenance checklist and log. Data & export also makes the F22 PDF (S-22).
 - **Inputs:** the SQLite store (live: `DATABASE_URL`; demo: `data/synthetic/demo.sqlite`), plus
   `config/areas.json`, `config/limits_is10500.json` and `config/thresholds.yaml`.
@@ -1021,7 +1028,8 @@ jal-drishti/
       everyone who got the alert;
     - after a recovery, a new episode is always sent (D-083).
   - The state comes from `alerts_log`, so it survives a restart and needs no extra table.
-  - Not yet: forecast-crossing and anomaly WARNINGs (they arrive with F14 / F11).
+  - Anomaly WARNINGs and drift notices (F11, S-19) carry the G3 explanation of their event
+    (F18). Not yet: forecast-crossing WARNINGs (F14).
 - **Delivery (`engine.py`):**
   - Recipients follow the §9.3 table: CRITICAL to every subscriber in the area; WARNING to
     "WARNING and above" subscribers; admins get both; MAINTENANCE goes to admins only.
@@ -1162,7 +1170,10 @@ jal-drishti/
   - `events` rows: type, start and end, parameters, size in baseline SDs, severity, likely cause,
     confidence, explanation.
   - The events in the structured result (so G1 and the dashboard see them).
-  - A WARNING "anomaly" or a MAINTENANCE "drift" alert (F10).
+  - A WARNING "anomaly" or a MAINTENANCE "drift" alert (F10), which names its event so G3
+    (F18) can explain it. The `explanation` column keeps the F12 rule text; G3 explanations
+    are made when an event is shown to a person, because each run replaces the window's
+    events.
 - **Key files:**
   - `backend/ml/anomaly/{detectors,events,inject,settings}.py`;
   - `backend/ml/attribution/rules.py`; `scripts/evaluate_detectors.py`;
@@ -1488,6 +1499,85 @@ jal-drishti/
   - Every checklist becomes a maintenance-log entry, so the report can show what went wrong and
     what was done.
 
+### 5.17 Anomaly explainer (F18, G3)
+
+- **Purpose and status:** turns a detected event into one or two plain sentences in English,
+  Hindi or Punjabi: what the readings did, and the likely cause the §7.3 rule table chose, with
+  its uncertainty (§8.4). PROTOTYPE:
+  - built and tested with scripted LLM answers, including adversarial ones;
+  - no real LLM run yet (API key, HT-24);
+  - the Hindi and Punjabi template sentences and word lists await native-speaker review
+    (HT-23).
+- **Inputs:** one event (F11) with its rule-based cause and confidence (F12); the readings from
+  the 24 h before the event to its end (`readings_clean`); `attribution.baseline_hours` from
+  `config/thresholds.yaml`; `config/llm.yaml` (`anomaly_explainer:`).
+- **Outputs:** the explanation text, its source (llm or template), `llm_log` rows (`G3:<lang>`).
+- **Key files:** `backend/genai/anomaly_explainer.py`; `backend/alerts/engine.py`
+  (`explanations`); `backend/alerts/messages.py` (`compose_alert(..., explanation)`);
+  `backend/alerts/rules.py` (the alert names its `event_id`); `backend/store.py`
+  (`event_by_id`); `dashboard/views.py` (`explain`).
+- **The input JSON (§8.4 "the event, the nearby readings, the QC flags and the rule-based cause
+  category"):**
+  - type, start and end (IST), duration in minutes, size in baseline SDs, severity;
+  - for each parameter of the event: the median before (24 h) and during, and the lowest and
+    highest during, using only readings without a fault flag, rounded as in G1 (D-075);
+  - the QC flags set during the event (names only);
+  - the likely cause and confidence, in the reader's language (the alert texts' translations).
+- **The checks ("the same validator applies"):**
+  - every number must be in the input JSON; no "safe" claim; the requested script (the G1
+    checks);
+  - at most two sentences (a decimal point does not end a sentence; the danda does);
+  - names the rule's cause (word lists per category and language) and no other category;
+  - says it is uncertain ("likely", "may", "संभावित", "ਸ਼ਾਇਦ", ...).
+- **Flow:** one retry with the problems listed, then the fixed template. An API failure goes
+  straight to the template. Without an LLM, or when the rule table found no likely cause
+  (nothing to word), the template is used without a call.
+- **The template:** "Compared with the previous 24 hours, the typical TDS level went from 258 to
+  544 mg/L. The likely cause is dissolved-salt input (...), with medium confidence, but this is
+  not a certain diagnosis." The same in Hindi and Punjabi. When every reading in the event was
+  flagged, the first sentence says that the readings could not be compared. Tests check that
+  the template passes the same checks for every category in all three languages.
+- **Where it is used:**
+  - Anomaly WARNING (residents): the explanation replaces the fixed cause sentence, in each
+    recipient's language (in test mode, all three).
+  - Drift MAINTENANCE (admins, English): added as "What the data shows: ...".
+  - Dashboard Analytics: "Explain this event" for a chosen event and language. With an AI model
+    configured a click costs one or two paid calls; without one the template is shown.
+  - Command line: `python -m backend.genai.anomaly_explainer [--lang all] [--template-only]
+    [--db ...]` explains the last 24 hours' events.
+- **Tests (`test_anomaly_explainer.py`, 41; plus 1 dashboard test):**
+  - The input: medians before and during, duration, baseline hours, the cause in English, Hindi
+    and Punjabi.
+  - The template passes the checks for all 7 categories in 3 languages (21 cases), says "no
+    likely cause" when there is none, and handles fully flagged readings.
+  - Scripted LLM answers: a good English and a good Hindi explanation are used and logged as
+    `G3:<lang>`. Each of these falls back to the template after the retry:
+    - another cause named; the cause left out; no uncertainty;
+    - an invented number; a "safe" claim; three sentences; not JSON;
+    - English when Hindi was asked.
+  - Also: the retry carries the problems and can succeed; no call without an LLM or without a
+    likely cause; an API failure gives the template.
+  - With the alert engine: the anomaly WARNING carries the LLM explanation (one call for one
+    language); the drift notice carries the template without an LLM.
+  - The command line prints labelled template explanations. Dashboard: "Explain this event"
+    shows the template.
+- **Checked by hand (2026-11-01):** the command printed the templates for the demo's salt event
+  in all three languages, and for the real database's one event (a pH spike on the last
+  reading, a likely sensor fault).
+- **Known limitations:**
+  - The word lists that check the cause and the uncertainty can miss a correct wording (the
+    answer then falls back to the template) and need native-speaker review (HT-23).
+  - The number check cannot tell whether a number is used correctly (e.g. before and during
+    swapped).
+  - Explanations are not stored; the alert and the llm_log hash record what was sent.
+- **Viva notes:**
+  - The rule table decides the likely cause; the AI only puts it into words, and the checks
+    reject any answer that names another cause or sounds certain.
+  - Every number in the explanation must come from the readings it was given.
+  - If the AI fails, residents still get a fixed sentence built from the same numbers.
+  - Explanations are made when an event is shown to someone, so each run of the detector does
+    not cost an AI call.
+
 ---
 
 ## 6. Data model
@@ -1551,7 +1641,7 @@ gains new tables without losing data. Notes:
   turbidity, temperature or node), `symptoms` and `checklist` (JSON lists of symptom codes and
   knowledge-base ids, in order), `source` (llm or template), `status` (open or done), and what
   the team did: `note`, `done_by`, `done_ts`.
-- `llm_log` (F16): one row per LLM call. `task` is e.g. `G1:hi`, `G2:en` or `G5`; prompt and output are stored only
+- `llm_log` (F16): one row per LLM call. `task` is e.g. `G1:hi`, `G2:en`, `G3:pa` or `G5`; prompt and output are stored only
   as SHA-256 hashes. `validation_passed` is 1 or 0, or NULL when the call failed (no answer).
 - `forecasts` adds `yhat_lower` and `yhat_upper` (§8.3 "error bar").
 - The allowed values for compliance status, verdict, parameter and event type come from the
@@ -1598,8 +1688,8 @@ Backend (`.env`, template `.env.example`):
 `TELEGRAM_TOKEN`, `TELEGRAM_ADMIN_CHAT_IDS`, `TELEGRAM_TEST_GROUP_ID`, `LLM_PROVIDER`,
 `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`.
 
-Non-secret LLM settings (model, effort, max tokens, timeout, G1 retry, assistant limits, G5
-reason length and retry): `config/llm.yaml`. The G5 knowledge base: `config/maintenance_kb.yaml`.
+Non-secret LLM settings (model, effort, max tokens, timeout, G1 retry, assistant limits, G3
+sentences and retry, G5 reason length and retry): `config/llm.yaml`. The G5 knowledge base: `config/maintenance_kb.yaml`.
 
 Firmware (`firmware/include/config.h`, template `config.example.h`):
 `WIFI_SSID`, `WIFI_PASSWORD`, `FIREBASE_API_KEY`, `FIREBASE_DATABASE_URL`, `FIREBASE_USER_EMAIL`,
@@ -1689,6 +1779,12 @@ for the fixed templates (no API call), or `--db data/synthetic/demo.sqlite` for 
 **Assistant (F17):** Telegram `/ask <question>` (or any text to the bot), or the dashboard's
 Assistant page. Tool-call evaluation: `python -m scripts.evaluate_assistant` (shows the cost),
 then with `--yes --write` after HT-28 approval.
+
+**Anomaly explanations (F18):** `python -m backend.genai.anomaly_explainer --lang all
+--template-only` explains the last 24 hours' events (add `--db data/synthetic/demo.sqlite` for
+the demo; without `--template-only` each event and language costs one or two paid calls). The
+bot adds them to anomaly and drift alerts; the dashboard's Analytics page has "Explain this
+event".
 
 **Sensor-health checklist (F20):** `python -m backend.genai.sensor_health --template-only`
 prints today's cases and checklists (add `--db data/synthetic/demo.sqlite` for the demo;
@@ -1873,7 +1969,12 @@ Open:
      drinking and medical questions in `backend/genai/assistant.py` (`_DRINKING`,
      `_MEDICAL`), and the Hindi and Punjabi questions in
      `data/labelled/assistant_questions.json`.
-  7. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
+  7. Anomaly explanations (F18): run `python -m backend.genai.anomaly_explainer --db
+     data/synthetic/demo.sqlite --template-only --lang all` and read the Hindi and Punjabi
+     sentences (e.g. "ਉੱਚਾ ਭਰੋਸੇ ਨਾਲ" should probably be "ਉੱਚੇ ਭਰੋਸੇ ਨਾਲ"). Check the
+     template texts and the word lists (`TEMPLATE`, `CAUSE_WORDS`, `UNCERTAIN_WORDS`) in
+     `backend/genai/anomaly_explainer.py`.
+  8. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
 - **HT-29 Review the sensor-health knowledge base (F20; about 1 hour, the whole team).**
   1. Open `config/maintenance_kb.yaml`. Claude Code wrote it as a DRAFT from the blueprint's
      example and the problems met while bringing up the node (pH module unplugged, hotspot on
@@ -1989,3 +2090,4 @@ Open:
 | 2026-10-31 | S-20 | F22 PDF reports EN/HI/PA (§10.2 sections; ReportLab + HarfBuzz shaping, P-24; Noto fonts), numbers tested against the structured result; /report PDF, daily-summary PDF, weekly PDF job; PROTOTYPE until HT-23/HT-26 |
 | 2026-10-31 | S-21 | F17 assistant: tool calling in LLMClient (turns), seven validated §8.3 tools, verdict first, medical refusal, answer checks, limits; Telegram /ask and dashboard chat; 21-question tool-call set and paid-run harness; PROTOTYPE until HT-24/HT-28 |
 | 2026-10-31 | S-22 | F20 sensor-health assistant: deterministic diagnosis, draft knowledge base (HT-29), LLM ordering of knowledge-base checks only (validated, KB-order fallback), maintenance_log table (P-25, schema 2), checklists with admin MAINTENANCE alerts, dashboard Admin maintenance section; F09 PDF button (F22); PROTOTYPE |
+| 2026-11-01 | S-23 | F18 anomaly explainer (G3): event + nearby readings + flags + rule cause -> checked 1-2 sentence explanation in EN/HI/PA (cause kept, uncertainty said, numbers from input), template fallback; in anomaly and drift alerts, dashboard Analytics and a command line; PROTOTYPE |

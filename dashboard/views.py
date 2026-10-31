@@ -23,6 +23,7 @@ from backend.alerts.settings import load_alert_settings
 from backend.calibration.history import calibration_set_for
 from backend.compliance.engine import VERDICT_TEXT
 from backend.compliance.limits import Is10500Limits
+from backend.genai.anomaly_explainer import explain_event
 from backend.genai.assistant import RATE_LIMITED, RateLimiter, answer_question
 from backend.genai.client import client_from_env, load_llm_config
 from backend.genai.prompts import LANGUAGES
@@ -489,7 +490,39 @@ def analytics(ctx: Context) -> None:
         st.info("No events in this period.")
     else:
         st.dataframe(events, width="stretch", hide_index=True)
+        explain(ctx, end - RANGES[span], end)
     st.caption("The optional ML classifier (F13 ML part) is not built yet.")
+
+
+def explain(ctx: Context, start: int, end: int) -> None:
+    """F18 (§8.4): the G3 explanation of one event, on demand. With an AI model configured, a
+    click costs one or two paid calls; without one, the fixed template is shown."""
+    found = store.events_between(ctx.conn, ctx.device_id, start, end)
+    st.markdown("**Explain an event (G3)**")
+    c1, c2 = st.columns([3, 1])
+    event = c1.selectbox(
+        "Event",
+        found,
+        format_func=lambda e: (
+            f"{data.ist_text(e.ts_start)} · {', '.join(e.parameters)} · "
+            f"{e.cause_category or 'no likely cause'}"
+        ),
+        key="g3_event",
+    )
+    lang = c2.selectbox("Language", list(LANGUAGES), format_func=LANGUAGES.get, key="g3_lang")
+    if not st.button("Explain this event"):
+        return
+    try:
+        client = client_from_env()
+    except ValueError as exc:  # e.g. LLM_PROVIDER=gemini without a model name
+        st.error(f"AI model not usable: {exc}")
+        client = None
+    out = explain_event(ctx.conn, ctx.device_id, event, lang, client=client)
+    st.info(out.text)
+    if out.source == "llm":
+        st.caption(f"Written by {out.model} and checked by the validator (§8.4).")
+    else:
+        st.caption("Fixed template (no AI model configured, or its answer failed the checks).")
 
 
 def alerts(ctx: Context) -> None:

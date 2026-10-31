@@ -49,6 +49,11 @@ assistant:
   window_s: 600 # ... per 10 minutes
   retries_after_validation_failure: 1 # as G1 (§8.2): one retry, then the fixed fallback
 
+# G3 anomaly explainer (F18, blueprint §8.4).
+anomaly_explainer:
+  max_sentences: 2 # §8.4: "a one or two sentence explanation"
+  retries_after_validation_failure: 1 # §8.4 "the same validator applies": as G1, one retry
+
 # G5 sensor-health checklist (F20, blueprint §8.6). PROVISIONAL.
 sensor_health:
   max_reason_chars: 200 # one short sentence per check
