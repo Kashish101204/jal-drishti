@@ -39,7 +39,10 @@ single source of truth for every output.
   "not computable" until TDS is calibrated (P-15).
 
 The deterministic core is therefore complete in software: raw → calibrate → QC → chemistry →
-IS 10500 → WQI. Not built yet: analytics/ML and every output channel.
+IS 10500 → WQI.
+- **F09 dashboard:** Streamlit pages over the processed store, plus a labelled synthetic demo dataset.
+
+Not built yet: analytics/ML, GenAI, Telegram/SMS alerts and PDF reports.
 
 ---
 
@@ -56,7 +59,7 @@ flowchart LR
   AN --> SR[["STRUCTURED RESULT (F03, built: schema 1.0.0)"]]
   SR --> GEN["GenAI (F16-F21)"]
   SR --> TG["Telegram alerts (F10)"]
-  SR --> DB["Dashboard (F09)"]
+  SR --> DB["Dashboard (F09, built)"]
   SR --> PDF["PDF reports (F22)"]
 ```
 
@@ -104,18 +107,24 @@ jal-drishti/
     compliance/limits.py          loads + validates config/limits_is10500.json (F07)
     compliance/engine.py          IS 10500 statuses, overall verdict, verdict sentences (F07)
     wqi/index.py                  reduced-parameter WQI, class, 24 h rolling average (F08)
+    results.py                    builds the structured result for a device (used by F09/F10/F16/F22)
     ml/{anomaly,classify,attribution,forecast}/ ml/models/    empty
     genai/ genai/rag/  alerts/ alerts/channels/  reports/{templates,fonts}/  api/
-  bot/  dashboard/                empty packages
+  bot/                            empty package
+  dashboard/app.py                Streamlit entry point: data source, page, render (F09)
+  dashboard/views.py              the pages: Live, Trends, Compliance, Calibration, Data & export, ... (F09)
+  dashboard/data.py               tested data functions behind the pages (F09)
   scripts/check_setup.py          pre-setup checker (F00)
   scripts/export_schema.py        writes docs/schema/structured_result.schema.json (F03)
   scripts/set_device_claim.py     one-time: tag a device's Firebase account with its device_id (F02)
   scripts/calibrate.py            team calibration command: fit, save, window-stats, validate (F04)
+  scripts/make_demo_data.py       builds the SYNTHETIC demo database data/synthetic/demo.sqlite (F09)
   config/README.md                config files added by later features
   config/database.rules.json      Firebase Realtime Database security rules (F02)
   config/thresholds.yaml          QC thresholds, each with its source (F05)
   config/chemistry.yaml           the single EC<->TDS factor k = 0.5 (F06, P-11)
   config/limits_is10500.json      IS 10500:2012 limits + not-assessed list, versioned (F07)
+  config/areas.json               areas and their devices; the pilot area name is a placeholder (F09)
   data/raw/legacy/  data/cleaned/  data/labelled/  data/public/  data/synthetic/
   docs/blueprint/README.md        blueprint PDF must be placed here
   docs/schema/                    JSON Schema, synthetic example, README (F03)
@@ -126,6 +135,7 @@ jal-drishti/
   tests/test_calibration_{ph,tds,turbidity,metrics,history,apply}.py  tests/test_calibrate_script.py
   tests/test_qc_{checks,run,series,health}.py  tests/test_pipeline.py  tests/test_chemistry.py
   tests/test_compliance.py  tests/test_wqi.py  tests/test_firmware_constants.py
+  tests/test_results_builder.py  tests/test_dashboard.py
 ```
 
 ---
@@ -143,7 +153,7 @@ jal-drishti/
 | F06 | Derived chemistry | Must | PROTOTYPE (built + tested; DO table values to verify, HT-17) |
 | F07 | IS 10500 compliance engine | Must | PROTOTYPE (built + tested incl. §6.1 example; limits/list to verify, HT-18) |
 | F08 | Water Quality Index | Must | IMPLEMENTED (P-14 fixes; not computable until TDS is calibrated, P-15) |
-| F09 | Dashboard | Must / Should | PLANNED |
+| F09 | Dashboard | Must / Should | IMPLEMENTED (Must pages on real data; Analytics/Assistant/Alerts await F10-F17) |
 | F10 | Telegram bot and alert engine | Must | PLANNED |
 | F11 | Anomaly and change-point detection | Should | PLANNED |
 | F12 | Source attribution (rule-based) | Should | PLANNED |
@@ -744,6 +754,71 @@ jal-drishti/
   - The board sends raw millivolts, so all calibration can be redone in the backend without
     reflashing.
 
+### 5.9 Dashboard (F09) and the structured-result builder
+
+- **Purpose and status:** a web dashboard (Streamlit + Plotly, §2.1 / §10.1) over the processed store.
+  IMPLEMENTED for the Must pages (Live, Trends, Compliance), shown on real data on 2026-10-31.
+  Calibration and Data & export also work. Analytics, Assistant and Alerts are honest "not built yet"
+  pages until F10-F17; Admin is read-only.
+- **Inputs:** the SQLite store (live: `DATABASE_URL`; demo: `data/synthetic/demo.sqlite`), plus
+  `config/areas.json`, `config/limits_is10500.json` and `config/thresholds.yaml`.
+- **Outputs:** pages in the browser; CSV downloads.
+- **Key files:** `backend/results.py`, `dashboard/app.py`, `dashboard/views.py`, `dashboard/data.py`,
+  `scripts/make_demo_data.py`, `config/areas.json`.
+- **The structured-result builder** (`backend/results.py`, D-068) is the one function every output
+  channel uses.
+  - It reads the newest reading at or before a time: `readings_clean` plus raw millivolts.
+  - It re-runs the F07 engine and the F08 function on that reading (same inputs, so the same result
+    as the stored rows; the engine also gives the notes), and attaches the stored F06 values with
+    their texts.
+  - It adds the 24 h WQI average and the window statistics. The F03 model then re-checks consistency.
+  - With no data it raises `NoDataError`, never a default verdict.
+- **Pages (§10.1):**
+  - **Live:** the IS 10500 verdict badge and sentence FIRST; then gauges (pH, TDS, relative turbidity
+    or estimated NTU, temperature) and the quality flags; derived values with their limitations; then
+    the WQI with `WQI_NOTE` (P-14); today's sensor health; the disclaimer.
+  - **Trends:** 24 h / 3 days / 7 days. IS 10500 limit lines (pH 6.5 / 8.5, TDS 500 / 2000, turbidity
+    1 / 5 only when in NTU); QC-flagged points in red (fault bits only, not "TDS uncorrected"); the WQI
+    with its note. Events (F11) and forecasts (F14) are not available yet.
+  - **Compliance:** verdict, a table of value, status, limits and note, the limits version and its
+    verification state, and the full "Requires laboratory testing" list grouped by IS 10500 table.
+  - **Calibration:** the coefficients in force and the history (with operator).
+  - **Data & export:** raw and clean CSV downloads (file names start with `SYNTHETIC_` for demo data);
+    firmware vs calibrated charts.
+  - **Admin:** versions of thresholds and limits (read-only).
+- **Honesty (CLAUDE.md §8):** demo data always shows a red "SYNTHETIC DEMO DATA" banner. Times are
+  shown in IST. Turbidity is labelled "relative" unless calibrated. The badge names the verdict and
+  never says "safe".
+- **Synthetic demo (D-069):** 3 days of minute rows with scripted events (acid discharge →
+  EXCEEDED; runoff turbidity; one pH spike; salt step → PERMISSIBLE_ONLY). It includes synthetic
+  pH and TDS calibrations (operator "SYNTHETIC DEMO ...") so the WQI shows, and is processed by the real
+  pipeline. Result: 1,619 ACCEPTABLE / 181 EXCEEDED / 2,520 PERMISSIBLE_ONLY rows; WQI on 4,315 of 4,320.
+- **Tests (29):**
+  - `test_results_builder.py` (10): a valid labelled result; the verdict equals the stored one;
+    numbers from the store; derived texts; the WQI reason before TDS calibration and its value after;
+    window stats; a result at an earlier time; `NoDataError`; NOT_ASSESSABLE (never a default
+    ACCEPTABLE); the areas file.
+  - `test_dashboard.py` (19): demo size, labels and events; IST series; limit lines; CSV export;
+    daily health.
+  - Headless page rendering (Streamlit AppTest): verdict before WQI with the note; the synthetic
+    banner on Live, Trends and Compliance; the lab list incl. E. coli; at least 4 trend charts; all
+    other pages render; an empty database gives a clear message.
+  - Checked once by hand: the server starts (health "ok", HTTP 200), and the three Must pages render
+    the live real-data database without errors and without the synthetic banner.
+- **Known limitations:**
+  - The live view does not refresh itself (Refresh button), and the ingestion worker must run separately.
+  - Analytics, Assistant and Alerts pages are placeholders.
+  - The pilot area name is a placeholder (HT-22).
+  - Guided calibration is through the CLI, not yet on the page.
+  - The PDF button arrives with F22.
+- **Viva notes:**
+  - The dashboard computes nothing. It shows the structured result, so every number traces back to the
+    tested stages.
+  - The verdict comes first and the WQI always carries its warning, because the two can disagree (P-14).
+  - Synthetic demo data is impossible to mistake for real data: banner, file label and operator name.
+  - The same result builder will feed Telegram, the AI explanations and the PDF reports, so all outputs
+    say the same thing.
+
 ---
 
 ## 6. Data model
@@ -899,7 +974,12 @@ HT-11..HT-15. Subcommands: `window-stats` (mean/SD of a raw column over a time w
 **IS 10500 limits:** `config/limits_is10500.json`; any change needs a decision and a new `version`,
 then recompute.
 
-**Bot, dashboard:** not built yet.
+**Dashboard (F09):** `streamlit run dashboard/app.py`, then open the address it prints (usually
+http://localhost:8501). Choose "Live database" (needs the ingestion worker running:
+`python -m backend.ingest.worker`) or "Synthetic demo" (create it once with
+`python -m scripts.make_demo_data`).
+
+**Bot:** not built yet.
 
 ---
 
@@ -1040,6 +1120,8 @@ Open:
      are numbered in your edition.
   3. Report "all match" or the list of differences, plus the edition/amendment you used. Claude Code
      then updates the file, bumps `version`, sets `verified_against_standard: true` and logs a decision.
+- **HT-22 Name the pilot location (F09; 1 minute).** Tell Claude Code the real name of the monitored
+  location (e.g. "TIET hostel water tank"), to replace the placeholder in `config/areas.json`.
 - **HT-17 Verify the DO-saturation table (F06; about 10 minutes; no hardware).** In APHA Standard Methods,
   section 4500-O, find the table of oxygen solubility in fresh water at 1 atm (library or mentor).
   Compare these values (mg/L) used in `tests/test_chemistry.py`: 0 C 14.621, 5 C 12.770, 10 C 11.288,
@@ -1086,3 +1168,4 @@ Open:
 | 2026-10-30 | S-11 | Live Firebase: legacy snapshot exported to data/raw/legacy; public rules replaced by the repo rules (verified: anonymous access denied); device account tagged jd-node-01; ingestion worker runs against the live project |
 | 2026-10-31 | S-12 | F01 on hardware: CH340 driver, old firmware backed up (outside repo), firmware flashed and logging to SD; diagnostic log lines; upload_speed 115200; Wi-Fi and pH power pending |
 | 2026-10-31 | S-13 | First real data end to end: board on 2.4 GHz hotspot → Firebase (rules) → ingestion → calibration/QC/chemistry/IS 10500/WQI; F02 IMPLEMENTED; HT-20 done |
+| 2026-10-31 | S-14 | F09: Streamlit dashboard (Live, Trends, Compliance + Calibration, Data & export), structured-result builder, synthetic demo dataset; Must pages verified on real data |

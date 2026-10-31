@@ -1,0 +1,158 @@
+"""Dashboard tests (F09, blueprint §10.1): data functions, the synthetic demo dataset, and the
+pages rendered headless with Streamlit's AppTest. All data here is synthetic and labelled so
+(CLAUDE.md §8).
+"""
+
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from backend import store
+from backend.compliance.limits import load_limits
+from dashboard import data
+from scripts.make_demo_data import DEMO_OPERATOR, make_demo
+
+DEVICE = "jd-node-01"
+END_TS = 1_793_340_000  # fixed "now" so the demo is reproducible
+
+
+@pytest.fixture(scope="module")
+def demo_db(tmp_path_factory) -> Path:
+    path = tmp_path_factory.mktemp("demo") / "demo.sqlite"
+    make_demo(path, days=2, end_ts=END_TS)
+    return path
+
+
+@pytest.fixture
+def conn(demo_db):
+    connection = store.connect(demo_db)
+    yield connection
+    connection.close()
+
+
+# --- synthetic demo dataset ------------------------------------------------------------
+
+
+def test_demo_has_two_days_of_minute_rows(conn):
+    assert conn.execute("SELECT COUNT(*) FROM readings_raw").fetchone()[0] == 2 * 1440
+    assert conn.execute("SELECT COUNT(*) FROM readings_clean").fetchone()[0] == 2 * 1440
+
+
+def test_demo_calibrations_are_labelled_synthetic(conn):
+    operators = {r[0] for r in conn.execute("SELECT operator FROM calibration_history")}
+    assert operators == {DEMO_OPERATOR} and "SYNTHETIC" in DEMO_OPERATOR
+
+
+def test_demo_contains_the_scripted_events(conn):
+    verdicts = {r[0] for r in conn.execute("SELECT DISTINCT overall_verdict FROM compliance")}
+    assert {"ACCEPTABLE", "EXCEEDED"} <= verdicts  # the acid-discharge event exceeds pH limits
+    assert "PERMISSIBLE_ONLY" in verdicts  # the salt step pushes TDS above 500 mg/L
+    spikes = conn.execute(
+        "SELECT COUNT(*) FROM readings_clean WHERE quality_flag & 512"  # PH_SPIKE
+    ).fetchone()[0]
+    assert spikes >= 1
+
+
+# --- data functions ----------------------------------------------------------------------
+
+
+def test_series_has_ist_times_and_flags(conn):
+    df = data.load_series(conn, DEVICE, END_TS - 3600, END_TS)
+    assert len(df) == 60
+    assert str(df["time"].dt.tz) == "UTC+05:30"
+    for column in ("ph", "tds_ppm", "verdict", "wqi", "ph_flagged", "tds_flagged"):
+        assert column in df.columns
+
+
+def test_ist_formatting():
+    # 2026-10-30 06:00 UTC is 11:30 IST
+    assert data.ist_text(1_793_340_000) == "30 Oct 2026, 11:30 IST"
+
+
+def test_limit_lines_follow_is10500():
+    limits = load_limits()
+    assert [v for v, _ in data.limit_lines("ph", limits)] == [6.5, 8.5]
+    assert [v for v, _ in data.limit_lines("tds_ppm", limits)] == [500, 2000]
+    assert [v for v, _ in data.limit_lines("turb_ntu_est", limits)] == [1, 5]
+    assert data.limit_lines("turb_rel", limits) == []  # relative turbidity has no IS 10500 limit
+    assert data.limit_lines("temp_c", limits) == []
+
+
+def test_csv_export(conn):
+    raw_csv = data.export_csv(conn, DEVICE, END_TS - 600, END_TS, "raw")
+    clean_csv = data.export_csv(conn, DEVICE, END_TS - 600, END_TS, "clean")
+    assert raw_csv.splitlines()[0].startswith("device_id,ts,ph,ph_mv")
+    assert len(raw_csv.strip().splitlines()) == 1 + 10
+    assert "verdict" in clean_csv.splitlines()[0]
+    with pytest.raises(ValueError):
+        data.export_csv(conn, DEVICE, 0, 1, "everything")
+
+
+def test_health_for_a_day(conn):
+    rows = data.health_for_day(conn, DEVICE, END_TS, day_utc_offset_s=19_800)
+    assert {r.parameter for r in rows} == {"ph", "tds", "turbidity", "temperature"}
+
+
+# --- the pages, rendered headless -----------------------------------------------------------
+
+
+def _page(db_path: str, source: str, page: str) -> None:
+    from dashboard.app import render
+
+    render(db_path=db_path, source=source, page=page)
+
+
+def run_page(demo_db, page: str, source: str = "synthetic") -> AppTest:
+    at = AppTest.from_function(
+        _page, kwargs={"db_path": str(demo_db), "source": source, "page": page}
+    )
+    at.run(timeout=60)
+    assert not at.exception, at.exception
+    return at
+
+
+def texts(at: AppTest) -> list[str]:
+    return [m.value for m in at.markdown]
+
+
+def test_live_page_shows_verdict_before_wqi_and_wqi_note(demo_db):
+    """P-14: the IS 10500 verdict comes first; the WQI is never shown without its note."""
+    at = run_page(demo_db, "Live")
+    t = texts(at)
+    i_verdict = next(i for i, s in enumerate(t) if "IS 10500 verdict" in s)
+    i_wqi = next(i for i, s in enumerate(t) if "Water Quality Index" in s)
+    assert i_verdict < i_wqi
+    assert any("does not replace the IS 10500 verdict" in s for s in t)
+
+
+def test_synthetic_data_is_always_bannered(demo_db):
+    for page in ("Live", "Trends", "Compliance"):
+        at = run_page(demo_db, page)
+        assert any("SYNTHETIC DEMO DATA" in e.value for e in at.error), page
+
+
+def test_compliance_page_lists_laboratory_parameters(demo_db):
+    at = run_page(demo_db, "Compliance")
+    joined = " ".join(texts(at))
+    assert "requires laboratory testing" in joined.lower()
+    assert "E. coli" in joined
+
+
+def test_trends_page_draws_charts(demo_db):
+    at = run_page(demo_db, "Trends")
+    assert len(at.get("plotly_chart")) >= 4
+
+
+@pytest.mark.parametrize(
+    "page", ["Calibration", "Data & export", "Analytics", "Assistant", "Alerts", "Admin"]
+)
+def test_other_pages_render(demo_db, page):
+    run_page(demo_db, page)
+
+
+def test_empty_database_gives_a_clear_message(tmp_path):
+    empty = tmp_path / "empty.sqlite"
+    store.connect(empty).close()
+    at = run_page(empty, "Live", source="real")
+    assert any("No processed readings" in i.value for i in at.info)

@@ -1,0 +1,10 @@
+{
+  "_comment": "Monitored areas and the devices in them (blueprint §12.1). Used by the dashboard (F09) and the Telegram /subscribe keyboard (F10). Give the pilot location a real name (HUMAN TASK HT-22).",
+  "areas": [
+    {
+      "area_id": "area-01",
+      "name": "Pilot location (name to be set by the team)",
+      "devices": ["jd-node-01"]
+    }
+  ]
+}

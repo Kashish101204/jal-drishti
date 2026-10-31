@@ -1291,3 +1291,98 @@ solutions).
 Status: DONE. F02 is now IMPLEMENTED (its "Done when" is met). F01 stays PROTOTYPE until HT-21.
 
 No new decisions; implemented as specified in §3 and §4 (configuration done by the team).
+
+---
+
+## Step S-14 — Dashboard   (2026-10-31)
+Feature(s): F09 (Dashboard); structured-result builder (serves F03 to all outputs)
+Blueprint sections: §10.1 (pages), §2 (single source of truth), §6.2 (rolling WQI badge), §5.2 (health),
+§2.1 (Streamlit + Plotly), CLAUDE.md §6 (IST display), §8 (synthetic labelling)
+Goal: The Must pages (Live, Trends, Compliance) showing real processed data end to end, plus the Should
+pages that only need features already built.
+What was done:
+- Dependencies (D-067):
+  - Streamlit 1.40.1 was tried first and downgraded protobuf and packaging, which broke the Google
+    libraries. Fixed the same session; never committed.
+  - Streamlit 1.66.1 was too new (10 days). 1.66.0 needed starlette >= 0.46, but FastAPI 0.115.5
+    allows < 0.42.
+  - 1.60.0 declares starlette >= 0.40 but imports a newer starlette symbol.
+  - Final set: Streamlit 1.60.0 + Plotly 5.24.1 + FastAPI 0.130.0 (starlette 0.52.1). `pip check` is
+    clean, and the Firebase libraries import.
+- Tests first: `tests/test_results_builder.py` (10) and `tests/test_dashboard.py` (19, including
+  Streamlit AppTest page rendering).
+- Then implemented `backend/results.py`, `dashboard/{app,views,data}.py`, `scripts/make_demo_data.py` and
+  `config/areas.json`.
+- One test failure fixed: the Compliance heading now uses the blueprint's exact term "Requires
+  laboratory testing".
+- Replaced the deprecated `use_container_width=True` with `width="stretch"`.
+- Generated `data/synthetic/demo.sqlite` (3 days, 4,320 rows, git-ignored) in 3.5 s:
+  - ACCEPTABLE 1,619 / EXCEEDED 181 / PERMISSIBLE_ONLY 2,520;
+  - WQI computable on 4,315 of 4,320 rows.
+- Started the real server (`streamlit run dashboard/app.py`): health "ok", main page HTTP 200; stopped.
+- Rendered Live, Trends and Compliance against the live database (today's 3 real readings): no
+  exceptions, no synthetic banner. Live showed verdict ACCEPTABLE and EC 409.65 uS/cm; Live and Trends
+  had 4 charts each.
+Files created / changed: backend/results.py; dashboard/app.py, views.py, data.py; scripts/make_demo_data.py;
+config/areas.json; tests/test_results_builder.py, test_dashboard.py; requirements.txt; architecture.md;
+decisions.md
+Tests run (Python 3.11.9, `.venv`, Windows):
+- `REQUIRE_EMULATOR=1 pytest -q` → 387 passed, 0 failed, 0 skipped (29 new)
+- `ruff check .` → All checks passed; `black` applied
+- `pytest tests/test_dashboard.py` after the deprecation fix → 19 passed
+- Live checks as listed above.
+HUMAN TASKS raised: HT-22 name the pilot location.
+Status: DONE for F09's "Done when" (Must pages show real processed data end to end). The Analytics,
+Assistant and Alerts pages follow with their features.
+
+### D-067 — Dashboard library versions and the FastAPI pin
+Type: IN-SCOPE (pinning versions of approved libraries, CLAUDE.md §3.3)
+Context: Streamlit and Plotly are approved (§2.1). Newer Streamlit runs on starlette; FastAPI 0.115.5
+(pinned in S-00, still unused) forbids starlette >= 0.42. Versions must be at least 2 weeks old.
+Decision: streamlit==1.60.0 (2026-07-21), plotly==5.24.1, fastapi==0.130.0 (2026-02-22; allows starlette
+< 1.0), which resolves to starlette 0.52.1 (2026-01-18).
+Rationale: The only combination tried that installs cleanly, keeps the Firebase libraries working, and
+respects the 2-week rule. FastAPI is not used yet, so moving its pin changes nothing.
+Consequences / follow-ups: FastAPI work (api/) starts on 0.130.0.
+
+### D-068 — One structured-result builder for every output
+Type: IN-SCOPE
+Context: §2 makes the structured result the single source of truth for the dashboard, Telegram, GenAI and
+PDF. The compliance table has no column for notes, and the wqi table none for the "not computable" reason.
+Decision: `backend/results.py:build_structured_result()` takes the stored reading and raw mV, re-runs
+the F07 engine and the F08 function on it (deterministic: same inputs, same result as stored), attaches
+the stored F06 values with their texts, and adds window statistics and the 24 h WQI average. With no data
+it raises `NoDataError`. The source label is given by the caller ("real" or "synthetic").
+Rationale: Every channel gets exactly the same object; the F03 model re-checks its own consistency.
+Consequences / follow-ups: If the limits change, results built later reflect the current limits version,
+which is printed in the result. F10, F16 and F22 call this function.
+
+### D-069 — Synthetic demo dataset for the dashboard
+Type: IN-SCOPE (CLAUDE.md §8 allows synthetic data for developing and demonstrating a feature, labelled)
+Decision: `scripts/make_demo_data.py` writes `data/synthetic/demo.sqlite` (git-ignored): 3 days of
+scripted minute readings and synthetic calibrations with operator "SYNTHETIC DEMO (not a real
+calibration)", processed by the real pipeline. The dashboard shows a red "SYNTHETIC DEMO DATA" banner on
+every page, and demo CSV downloads start with `SYNTHETIC_`.
+Rationale: The dashboard can be shown and tested before weeks of real data exist, without any risk of
+confusion.
+Consequences / follow-ups: Never used for any claimed accuracy or evaluation result.
+
+### D-070 — Dashboard structure and the verdict-first rule
+Type: IN-SCOPE
+Decision:
+- Sidebar: data source (live / synthetic demo), page, refresh.
+- `render(db_path, source, page)` is separate from `main()` so pages can be rendered headless in
+  tests.
+- Live shows the IS 10500 verdict before the WQI, and the WQI always with `WQI_NOTE` (P-14, tested).
+- QC-flagged points are marked only for fault bits.
+- Pages for features not built yet say so plainly. Admin is read-only until F10.
+Rationale: §10.1 page list, kept testable and honest.
+Consequences / follow-ups: Each later feature fills its page (Analytics F11-F13, Assistant F17,
+Alerts/Admin F10, PDF button F22).
+
+### D-071 — config/areas.json
+Type: IN-SCOPE
+Decision: `{"areas": [{"area_id": "area-01", "name": "Pilot location (name to be set by the team)",
+"devices": ["jd-node-01"]}]}`, loaded by `backend.results.load_areas()`.
+Rationale: §12.1 names the file; F10's /subscribe keyboard will use it too.
+Consequences / follow-ups: HT-22, the team gives the real location name.

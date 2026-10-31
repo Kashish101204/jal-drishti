@@ -1,0 +1,359 @@
+"""Dashboard pages (F09, blueprint §10.1). Every number shown comes from the structured result or
+the processed store; nothing is computed here except chart drawing (CLAUDE.md §2).
+
+Rules every page follows:
+* the IS 10500 verdict is shown before the WQI, and the WQI always carries WQI_NOTE (P-14);
+* turbidity is "relative" unless calibrated to NTU; synthetic data carries a banner (app.py);
+* "requires laboratory testing" parameters are always listed on the Compliance page.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import time
+from dataclasses import dataclass
+
+import plotly.graph_objects as go
+import streamlit as st
+
+from backend.calibration.history import calibration_set_for
+from backend.compliance.engine import VERDICT_TEXT
+from backend.compliance.limits import Is10500Limits
+from backend.qc.thresholds import Thresholds
+from backend.results import NoDataError, build_structured_result
+from backend.structured_result import COMPLIANCE_UNITS, DerivedName
+from backend.wqi.index import WQI_NOTE
+from dashboard import data
+
+DISCLAIMER = (
+    "Automated advisory from a single sensor node (pilot); not a substitute for laboratory testing."
+)
+RANGES = {"Last 24 hours": 86_400, "Last 3 days": 3 * 86_400, "Last 7 days": 7 * 86_400}
+
+
+@dataclass
+class Context:
+    conn: sqlite3.Connection
+    device_id: str
+    area_id: str
+    area_name: str
+    source: str  # "real" or "synthetic"
+    limits: Is10500Limits
+    thresholds: Thresholds
+
+
+def _result(ctx: Context):
+    try:
+        return build_structured_result(
+            ctx.conn, ctx.device_id, source=ctx.source, area_id=ctx.area_id
+        )
+    except NoDataError:
+        st.info(
+            f"No processed readings yet for {ctx.device_id}. Start the ingestion worker "
+            "(`python -m backend.ingest.worker`) or choose the synthetic demo."
+        )
+        return None
+
+
+def _gauge(title: str, value: float | None, suffix: str, rng: tuple[float, float]) -> go.Figure:
+    fig = go.Figure(
+        go.Indicator(
+            mode="gauge+number",
+            value=value if value is not None else 0,
+            number={"suffix": suffix},
+            title={"text": title},
+            gauge={"axis": {"range": list(rng)}},
+        )
+    )
+    fig.update_layout(height=220, margin=dict(l=20, r=20, t=50, b=10))
+    return fig
+
+
+# ---------------------------------------------------------------- Live
+
+
+def live(ctx: Context) -> None:
+    result = _result(ctx)
+    if result is None:
+        return
+    r = result.reading
+    st.header(f"Live: {ctx.area_name}")
+    st.caption(f"Device {ctx.device_id} · last reading {data.ist_text(r.ts)} · single sensor node")
+
+    # 1. The IS 10500 verdict FIRST (P-14).
+    colour, label = data.VERDICT_STYLE[result.verdict]
+    st.markdown(
+        f"### IS 10500 verdict: <span style='color:{colour}'>{label}</span>", unsafe_allow_html=True
+    )
+    st.markdown(VERDICT_TEXT[result.verdict])
+
+    # 2. The four measured values.
+    turb_is_ntu = r.turb_ntu_est is not None
+    cols = st.columns(4)
+    cols[0].plotly_chart(_gauge("pH", r.ph, "", (0, 14)), width="stretch")
+    cols[1].plotly_chart(_gauge("TDS", r.tds_ppm, " ppm", (0, 2500)), width="stretch")
+    cols[2].plotly_chart(
+        _gauge(
+            "Turbidity (estimated NTU)" if turb_is_ntu else "Relative turbidity",
+            r.turb_ntu_est if turb_is_ntu else r.turb_rel,
+            " NTU" if turb_is_ntu else " %",
+            (0, 50) if turb_is_ntu else (0, 100),
+        ),
+        width="stretch",
+    )
+    cols[3].plotly_chart(_gauge("Temperature", r.temp_c, " °C", (0, 50)), width="stretch")
+    flags = r.flag_names()
+    st.caption("Quality flags on this reading: " + (", ".join(flags) if flags else "none"))
+
+    # 3. Derived chemistry, each with its limitation (§5.3).
+    with st.expander("Derived values (calculated, not measured)"):
+        names = {
+            DerivedName.EC: "EC",
+            DerivedName.SALINITY: "Salinity",
+            DerivedName.DO_SATURATION: "DO saturation",
+        }
+        for d in result.derived:
+            st.markdown(f"**{names.get(d.name, d.name)}: {d.value:.2f} {d.unit}**. {d.basis}")
+            st.caption(d.limitation)
+
+    # 4. The WQI, after the verdict and always with its note (P-14).
+    st.markdown("### Water Quality Index (reduced-parameter)")
+    w = result.wqi
+    if w is not None and w.computable:
+        avg = f" · 24 h average {w.rolling_24h_avg:.1f}" if w.rolling_24h_avg is not None else ""
+        st.markdown(f"**{w.value:.1f}: {w.wqi_class.value}**{avg}")
+    else:
+        st.markdown(f"Not computable: {w.reason if w else 'no data'}")
+    st.markdown(f"_{WQI_NOTE}_")
+
+    # 5. Sensor health today (§5.2).
+    health = data.health_for_day(
+        ctx.conn, ctx.device_id, r.ts, ctx.thresholds.health_day_utc_offset_s
+    )
+    st.markdown("### Sensor health today")
+    st.dataframe(
+        [
+            {
+                "sensor": h.parameter,
+                "samples": h.samples,
+                "flagged": f"{100 * h.flagged_fraction:.0f} %",
+            }
+            for h in health
+        ],
+        hide_index=True,
+    )
+    st.caption(DISCLAIMER)
+
+
+# ---------------------------------------------------------------- Trends
+
+
+def _trend_chart(
+    df, field: str, title: str, unit: str, limits: Is10500Limits, flagged: str | None
+) -> go.Figure:
+    fig = go.Figure(go.Scatter(x=df["time"], y=df[field], mode="lines", name=title))
+    if flagged is not None and df[flagged].any():
+        bad = df[df[flagged]]
+        fig.add_trace(
+            go.Scatter(
+                x=bad["time"],
+                y=bad[field],
+                mode="markers",
+                name="flagged by QC",
+                marker={"color": "#b3261e", "size": 7},
+            )
+        )
+    for value, label in data.limit_lines(field, limits):
+        fig.add_hline(y=value, line_dash="dash", annotation_text=f"IS 10500 {label} ({value:g})")
+    fig.update_layout(
+        title=title, yaxis_title=unit, height=320, margin=dict(l=20, r=20, t=50, b=20)
+    )
+    return fig
+
+
+def trends(ctx: Context) -> None:
+    st.header(f"Trends: {ctx.area_name}")
+    span = st.selectbox("Time range", list(RANGES), index=0)
+    end = data.latest_ts(ctx.conn, ctx.device_id)
+    if end is None:
+        st.info(f"No processed readings yet for {ctx.device_id}.")
+        return
+    df = data.load_series(ctx.conn, ctx.device_id, end - RANGES[span], end)
+    st.caption(
+        f"{len(df)} readings up to {data.ist_text(end)}. Red points: flagged by quality control."
+    )
+    turb_field = "turb_ntu_est" if df["turb_ntu_est"].notna().any() else "turb_rel"
+    charts = [
+        ("ph", "pH", "pH", "ph_flagged"),
+        ("tds_ppm", "TDS", "ppm", "tds_flagged"),
+        (
+            turb_field,
+            "Turbidity (estimated NTU)" if turb_field == "turb_ntu_est" else "Relative turbidity",
+            "NTU" if turb_field == "turb_ntu_est" else "%",
+            "turb_flagged",
+        ),
+        ("temp_c", "Temperature", "°C", "temp_flagged"),
+    ]
+    for field, title, unit, flagged in charts:
+        st.plotly_chart(_trend_chart(df, field, title, unit, ctx.limits, flagged), width="stretch")
+    if df["wqi"].notna().any():
+        st.plotly_chart(
+            _trend_chart(df, "wqi", "WQI (reduced-parameter)", "WQI", ctx.limits, None),
+            width="stretch",
+        )
+        st.caption(WQI_NOTE)
+    st.caption(
+        "Detected events (F11) and forecasts (F14) will be overlaid here once those features exist."
+    )
+
+
+# ---------------------------------------------------------------- Compliance
+
+
+def compliance(ctx: Context) -> None:
+    result = _result(ctx)
+    if result is None:
+        return
+    st.header(f"IS 10500 compliance: {ctx.area_name}")
+    st.caption(f"Reading of {data.ist_text(result.reading.ts)} · limits {result.limits_version}")
+    colour, label = data.VERDICT_STYLE[result.verdict]
+    st.markdown(f"### Verdict: <span style='color:{colour}'>{label}</span>", unsafe_allow_html=True)
+    st.markdown(VERDICT_TEXT[result.verdict])
+
+    def limit_text(lim) -> str:
+        if lim is None:
+            return "no relaxation"
+        parts = ([f">= {lim.min:g}"] if lim.min is not None else []) + (
+            [f"<= {lim.max:g}"] if lim.max is not None else []
+        )
+        return " and ".join(parts)
+
+    rows = [
+        {
+            "parameter": row.parameter.value,
+            "value": (
+                ""
+                if row.value is None
+                else f"{row.value:.2f} {COMPLIANCE_UNITS[row.parameter]}".strip()
+            ),
+            "status": row.status.value,
+            "acceptable": limit_text(row.limit_acceptable),
+            "permissible (no alternative source)": limit_text(row.limit_permissible),
+            "note": row.note or "",
+        }
+        for row in result.compliance
+    ]
+    st.dataframe(rows, hide_index=True)
+    if not ctx.limits.verified_against_standard:
+        st.caption("Limits not yet verified against the IS 10500:2012 text by the team (HT-18).")
+
+    st.markdown("### Requires laboratory testing (not measured by this node)")
+    for group, names in ctx.limits.not_assessed.items():
+        st.markdown(f"**{group}:** " + ", ".join(names))
+    st.caption(DISCLAIMER)
+
+
+# ---------------------------------------------------------------- Calibration
+
+
+def calibration(ctx: Context) -> None:
+    st.header("Calibration")
+    cals = calibration_set_for(ctx.conn, ctx.device_id, int(time.time()))
+    ph_state = "fitted to buffers" if cals.ph.fitted else "initial equation (not calibrated)"
+    st.markdown(
+        f"**pH:** {ph_state}, {len(cals.ph.segments)} segment(s), "
+        f"calibration temperature {cals.ph.calibration_temp_c:g} °C"
+    )
+    st.markdown(
+        f"**TDS:** {'corrected' if cals.tds.fitted else 'not corrected (indicative only)'}: "
+        f"k = {cals.tds.k:.4f}, offset = {cals.tds.offset:.2f} ppm"
+    )
+    if cals.turbidity is None:
+        st.markdown("**Turbidity:** no curve, so values stay relative (%)")
+    else:
+        t = cals.turbidity
+        st.markdown(
+            f"**Turbidity:** NTU = {t.a_ntu_per_v:.3f} x V + {t.b_ntu:.3f}, "
+            f"valid {t.valid_min_ntu:g}-{t.valid_max_ntu:g} NTU"
+        )
+    history = data.calibration_history(ctx.conn, ctx.device_id)
+    st.markdown("### History")
+    if history.empty:
+        st.info("No calibration recorded yet (HUMAN TASKS HT-11, HT-12, HT-13).")
+    else:
+        st.dataframe(history[["parameter", "time", "operator", "coefficients"]], hide_index=True)
+    st.caption(
+        "New calibrations: `python -m scripts.calibrate ...`, then recompute with "
+        "`python -m backend.pipeline --device <id> --from 0`."
+    )
+
+
+# ---------------------------------------------------------------- Data & export
+
+
+def data_export(ctx: Context) -> None:
+    st.header("Data and export")
+    span = st.selectbox("Time range", list(RANGES), index=0, key="export_range")
+    end = data.latest_ts(ctx.conn, ctx.device_id)
+    if end is None:
+        st.info(f"No processed readings yet for {ctx.device_id}.")
+        return
+    start = end - RANGES[span]
+    tag = "SYNTHETIC_" if ctx.source == "synthetic" else ""
+    c1, c2 = st.columns(2)
+    c1.download_button(
+        "Download raw readings (CSV)",
+        data.export_csv(ctx.conn, ctx.device_id, start, end, "raw"),
+        file_name=f"{tag}{ctx.device_id}_raw.csv",
+        mime="text/csv",
+    )
+    c2.download_button(
+        "Download cleaned readings (CSV)",
+        data.export_csv(ctx.conn, ctx.device_id, start, end, "clean"),
+        file_name=f"{tag}{ctx.device_id}_clean.csv",
+        mime="text/csv",
+    )
+    st.markdown("### Raw (firmware) vs calibrated (backend)")
+    df = data.raw_vs_clean(ctx.conn, ctx.device_id, start, end)
+    for a, b, title in [
+        ("ph_firmware", "ph_calibrated", "pH"),
+        ("tds_firmware", "tds_calibrated", "TDS (ppm)"),
+    ]:
+        fig = go.Figure(
+            [
+                go.Scatter(x=df["time"], y=df[a], name="firmware"),
+                go.Scatter(x=df["time"], y=df[b], name="calibrated"),
+            ]
+        )
+        fig.update_layout(title=title, height=300, margin=dict(l=20, r=20, t=50, b=20))
+        st.plotly_chart(fig, width="stretch")
+    st.caption("The PDF report button arrives with F22.")
+
+
+# ---------------------------------------------------------------- not built yet / read-only admin
+
+
+def _not_built(name: str, feature: str, what: str):
+    def page(ctx: Context) -> None:
+        st.header(name)
+        st.info(f"{name} is not built yet ({feature}). It will show {what}.")
+
+    return page
+
+
+analytics = _not_built(
+    "Analytics", "F11-F13", "anomaly and change-point events, likely causes and the pollution class"
+)
+assistant = _not_built("Assistant", "F17", "the question-answering assistant")
+alerts = _not_built("Alerts", "F10", "alert history, delivery statistics and subscribers")
+
+
+def admin(ctx: Context) -> None:
+    st.header("Admin (read-only for now)")
+    st.markdown(f"**QC thresholds:** version {ctx.thresholds.version} (`config/thresholds.yaml`)")
+    verified = "yes" if ctx.limits.verified_against_standard else "not yet (HT-18)"
+    st.markdown(
+        f"**IS 10500 limits:** version {ctx.limits.version}, "
+        f"verified against the standard: {verified}"
+    )
+    st.info("Area, subscriber and maintenance-mode management arrive with F10.")
