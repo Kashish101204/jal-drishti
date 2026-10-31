@@ -19,9 +19,10 @@ detect, predict, explain and communicate. The structured result (Pydantic-valida
 single source of truth for every output.
 
 **Current state (after S-10):** what exists so far:
-- **F01 unified firmware:** flashed on the board (S-12) and logging one row per minute to the SD card.
-  Not yet uploading: Wi-Fi "network not found", and the pH module is unpowered without the AC
-  adapter. The §3.4 acceptance tests are HUMAN TASKS.
+- **F01 unified firmware:** runs on the board and logs one row per minute to the SD card.
+  - Since S-13 it uploads to Firebase over a 2.4 GHz phone hotspot.
+  - Real readings flow through the whole pipeline into `readings_clean`, `compliance` and `wqi`.
+  - The §3.4 acceptance tests are HUMAN TASKS.
 - **F00 project setup:** tooling, CI and the setup checker.
 - **F03 structured result schema** (version 1.1.0).
 - **F02 cloud data layer:** Firebase security rules, an ingestion worker that copies device
@@ -134,8 +135,8 @@ jal-drishti/
 | F-ID | Feature | Priority | Status |
 |---|---|---|---|
 | F00 | Project setup | Must | IMPLEMENTED (CI green on GitHub; blueprint PDF still to be placed, HT-05) |
-| F01 | Unified firmware | Must | PROTOTYPE (flashed and running; SD logging confirmed; Wi-Fi + pH power pending; HT-21 open) |
-| F02 | Cloud data layer | Must | PROTOTYPE (rules LIVE and verified; device claim set; awaits first board upload) |
+| F01 | Unified firmware | Must | PROTOTYPE (running on the board; uploads real data; §3.4 acceptance tests HT-21 open) |
+| F02 | Cloud data layer | Must | IMPLEMENTED (real readings flow board → Firebase → SQLite, S-13) |
 | F03 | Structured result schema | Must | IMPLEMENTED (schema 1.0.0) |
 | F04 | Calibration service | Must | PROTOTYPE (maths + tools tested; real calibration = HT-11..HT-15, blocked on F01) |
 | F05 | Quality-control pipeline | Must | IMPLEMENTED (thresholds partly PROVISIONAL: tune on real data) |
@@ -265,9 +266,10 @@ jal-drishti/
     the backend from reading it.
   - The ingestion worker copies new readings into SQLite without duplicates.
   - The worker then tells the processing pipeline which time to recompute from.
-  - Status: PROTOTYPE. Tested on the Firebase emulator. The rules are live on the team's project,
-    and anonymous access is verified as refused (S-11). The first real device upload awaits F01 on the
-    board.
+  - Status: IMPLEMENTED. Emulator tests; rules live with anonymous access refused (S-11).
+  - On 2026-10-31 (S-13) real readings from the board reached Firebase through the rules, including
+    one back-filled pre-NTP row. They were ingested (fetched 3, inserted 3, duplicates 0, rejected 0)
+    and processed into readings_clean (3), compliance (9) and wqi (3).
 - **Inputs:** Firebase `/readings/{device_id}/{ts}` records in the exact §4.1 shape, written by the
   device (F01). During development they are synthetic and written by the tests.
 - **Outputs:** rows in SQLite `readings_raw` (P-3), plus a call `pipeline.process(device_id, from_ts)`
@@ -336,7 +338,7 @@ jal-drishti/
   - Checked once by hand: with public test-mode rules, 20 of 22 rules tests fail, so the tests do
     detect an open database.
 - **Known limitations:**
-  - No real device data has been ingested yet (the board is not flashed).
+  - Only a few minutes of real data so far. Continuous upload needs a 2.4 GHz network that stays on.
   - Firmware (F01) does not exist, so the "firmware → Firebase" hop is simulated by the tests writing
     as a device.
   - A row older than the watermark is picked up only by `--resync`.
@@ -937,7 +939,15 @@ Closed in S-11:
 Open:
 - **HT-02b Serial port.** Plug the ESP32 in by USB and run `pio device list`; report the COM port.
   Needed before flashing (HT-20).
-- **HT-20 progress (S-12):**
+- **HT-20 DONE (S-13):**
+  - The board joins the 2.4 GHz iPhone hotspot (`config.h` updated by the team).
+  - NTP synced; rows are uploaded, including a back-filled pre-NTP row (P-17 confirmed on hardware).
+  - All four sensors read plausibly in tap water with q=0 at the firmware: pH about 7.5 (initial
+    equation), TDS about 207 ppm, 24.8 C, turbidity about 0.5 % (2.48 V).
+  - Rows from earlier boots that never reached NTP stay on SD as untimed (expected).
+- **Wi-Fi requirement:** the hotspot must be 2.4 GHz (OnePlus: no band option was found; iPhone:
+  "Maximize Compatibility" ON). For 24/7 logging, use an always-on 2.4 GHz network.
+- **HT-20 history (S-12):**
   - **Done:** CH340 driver installed (COM5); old firmware backed up OUTSIDE the repo
     (`C:\Users\HP\jal-drishti-legacy\`, 0x000000-0x150000); new firmware flashed (hash-verified).
     The board logs a row every 60 s to SD (`ts=0` until NTP).
@@ -1075,3 +1085,4 @@ Open:
 | 2026-10-30 | S-10 | F01: unified firmware (millis() scheduler, SD store-and-forward with sync pointer, NTP + back-fill (P-17), FirebaseClient (P-16), relative turbidity (P-18)); builds; 21/21 host tests in CI; PROTOTYPE until flashed and HT-21 |
 | 2026-10-30 | S-11 | Live Firebase: legacy snapshot exported to data/raw/legacy; public rules replaced by the repo rules (verified: anonymous access denied); device account tagged jd-node-01; ingestion worker runs against the live project |
 | 2026-10-31 | S-12 | F01 on hardware: CH340 driver, old firmware backed up (outside repo), firmware flashed and logging to SD; diagnostic log lines; upload_speed 115200; Wi-Fi and pH power pending |
+| 2026-10-31 | S-13 | First real data end to end: board on 2.4 GHz hotspot → Firebase (rules) → ingestion → calibration/QC/chemistry/IS 10500/WQI; F02 IMPLEMENTED; HT-20 done |

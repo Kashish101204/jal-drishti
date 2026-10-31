@@ -1247,3 +1247,47 @@ Decision:
 Rationale: Without it, "Wi-Fi not connecting" and "flag 16" could not be diagnosed. It is also needed
 for HT-15, HT-19 and HT-21.
 Consequences / follow-ups: None for the data path; the record format is unchanged.
+
+---
+
+## Step S-13 — First real data end to end   (2026-10-31)
+Feature(s): F01 (on hardware), F02 (completion); HT-20
+Blueprint sections: §3.1, §3.4, §4.1-§4.4, §2 (pipeline)
+Goal: Get the board uploading and confirm one real record flows firmware → Firebase → ingestion →
+SQLite with correct units (F02 "Done when").
+What was done:
+- Power: the team reconnected the AC adapter, so the pH module LED is on; pH read 872-925 mV. With the
+  TDS probe in tap water, TDS read about 205 ppm (523-547 mV). Flag 16 was gone (q=0).
+- Wi-Fi:
+  - `netsh` showed the OnePlus hotspot on 5 GHz (channel 161). No band setting was found on the phone.
+  - The team switched to an iPhone hotspot with "Maximize Compatibility" (2.4 GHz, channel 6).
+  - The board still reported 201 (network not found). The laptop showed the hotspot name was "iPhone",
+    which did not match config.h.
+  - The team set `WIFI_SSID` / `WIFI_PASSWORD` in config.h themselves (Claude Code only checked the
+    file's save time) and the board was re-flashed (BOOT/EN, --before=no_reset; hash verified).
+- On the board after an RTS reset (boot 11):
+  - Wi-Fi connected on attempt 1; NTP synced at about 22 s (epoch 1793428935).
+  - The row taken before NTP was back-filled to 1793428915 (P-17 confirmed on hardware).
+- Firebase: /readings/jd-node-01 had the expected keys with all 8 §4.1 fields, and
+  /devices/jd-node-01/latest held ts 1793428974. So the device's own account wrote through the
+  deployed rules.
+- `python -m backend.ingest.worker --once` against the live project: fetched=3 inserted=3 duplicates=0
+  rejected=0; 3 clean rows written.
+- Results, 12:11:55-12:13:54 IST:
+  - pH 7.50-7.73, TDS 205-208 ppm, 24.7-24.8 C, relative turbidity 0.4-0.7 %;
+  - EC 410-416 uS/cm (k = 0.5), DO saturation 8.29-8.31 mg/L;
+  - IS 10500: pH ACCEPTABLE, TDS ACCEPTABLE, turbidity CANNOT_ASSESS, so the verdict is ACCEPTABLE;
+  - WQI not computable (P-15, TDS uncorrected);
+  - quality_flag 128 (TDS uncorrected) on every row, and 640 (= 128 + PH_SPIKE) on the third row: with
+    only 3 samples, a +0.23 pH step exceeds the provisional 0.1 minimum spike size (to tune in HT-16).
+- These values are indicative: pH uses the initial equation (HT-11) and TDS is uncorrected (HT-12).
+Files created / changed: architecture.md; decisions.md. (No code changed in this step; firmware rebuilt
+with the team's new config.h.)
+Tests run: the live end-to-end check above. The automated suite is unchanged since S-12 (CI runs on
+push).
+HUMAN TASKS raised: none new. HT-20 is closed. Next on hardware: HT-15 (interference), HT-21 (§3.4
+acceptance tests), HT-19 (V_clear, needs distilled water), HT-11/12/14 (calibration, needs buffers and
+solutions).
+Status: DONE. F02 is now IMPLEMENTED (its "Done when" is met). F01 stays PROTOTYPE until HT-21.
+
+No new decisions; implemented as specified in §3 and §4 (configuration done by the team).
