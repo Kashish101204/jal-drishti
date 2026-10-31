@@ -117,3 +117,27 @@ attribution:
   ph_stable: 0.3                    # PROVISIONAL: "pH roughly stable"
   ph_change: 0.5                    # PROVISIONAL: "pH falls" / "pH rises"
   temp_abrupt_c: 2.0                # PROVISIONAL: "temperature rises abruptly"
+
+# LSTM forecasting (F14, blueprint §7.4). Validated by backend/ml/forecast/settings.py.
+forecast:
+  targets: {ph: ph, tds: tds_ppm, turbidity: turb_rel}   # §7.4 "TDS, pH and turbidity" (reading
+                                    #   field; turbidity is relative until calibrated to NTU)
+  step_s: 600                       # §7.4 "resample to a fixed interval (for example 10 minutes)"
+  max_gap_steps: 3                  # PROVISIONAL: §7.4 "fill only short gaps": up to 30 min
+  input_steps: 48                   # §7.4 "48 steps in" (8 h)
+  horizons_h: [1, 3, 6]             # §7.4 "horizons such as 1, 3 and 6 hours" (36 steps out)
+  train_fraction: 0.7               # PROVISIONAL chronological split (§7.4 "never shuffle time
+  validation_fraction: 0.15         #   series"): 70 % train, 15 % validation, 15 % test
+  min_days: 21                      # PROVISIONAL: §7.4 "at least several weeks"; less -> the
+                                    #   results are labelled PRELIMINARY
+  min_train_windows: 100            # PROVISIONAL: fewer -> "not enough data", nothing trained
+  min_test_windows: 10              # PROVISIONAL
+  eval_stride_steps: 6              # PROVISIONAL: test forecasts start every hour
+  moving_average_steps: 6           # PROVISIONAL: the moving-average baseline uses the last hour
+  holt_winters: {season_steps: 144, history_steps: 1008}   # one day; fitted on the last 7 days
+  lstm: {layers: 1, units: 32, dropout: 0.2, learning_rate: 0.001, batch_size: 64,
+         max_epochs: 100, patience: 8, seed: 42}   # §7.4 "1 to 2 LSTM layers with 32 to 64
+                                    #   units, dropout 0.2", Adam, early stopping; rest PROVISIONAL
+  band_z: 1.96                      # PROVISIONAL: band = forecast +- 1.96 x validation RMSE
+  run_every_s: 3600                 # PROVISIONAL: the worker makes new forecasts every hour
+  retrain_every_days: 7             # §7.4 "retrain weekly by scheduled job"

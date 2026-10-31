@@ -2558,3 +2558,155 @@ Decision:
   compared, it says the readings were flagged.
 - Tests check the template passes the same checks for all categories and languages.
 Rationale: One code path for every explanation; the fallback is always available and checked.
+
+---
+
+## Step S-24 — LSTM forecasting: the pipeline   (2026-11-01)
+Feature(s): F14 (LSTM forecasting), part 1 of 2
+Blueprint sections: §7.4 (forecasting), §7.6 (data handling for ML), §4.2 (forecasts table),
+§5.2 (flagged rows excluded from ML training), §2.1 / CLAUDE.md §6 (stack)
+Goal: The §7.4 pipeline with its mandatory baselines and honest scoring, versioned models,
+weekly retraining and hourly forecasts, ready for real data once several weeks exist.
+What was done:
+- Before starting:
+  - F14 depends on F05 (built) and "several weeks of continuous QC-passed data". The real
+    database has 3 readings, so per §7.4 only the pipeline is built, and F14 stays PROTOTYPE.
+  - F14 was split in two steps: S-24 (this step: pipeline) and S-25 (using the forecasts).
+- Libraries:
+  - PyTorch 2.14.1 CPU build (D-113) and statsmodels 0.15.0, plus their dependencies;
+  - every new package checked to be at least two weeks old; wrapt, setuptools and filelock
+    pinned to older releases.
+  - Installed into the project `.venv` with all existing packages held at their versions;
+    `pip check` clean.
+- Tests first: `tests/test_forecast.py` (26) and one worker test.
+- Implemented:
+  - `backend/ml/forecast/{settings,prep,baselines,lstm,train,predict}.py`;
+  - `forecast:` in `config/thresholds.yaml` (with the `forecast` field in `Thresholds`);
+  - `store.save_forecasts`;
+  - worker jobs `forecast_all` (hourly) and `retrain_all` (daily check);
+  - `.gitignore` for model files; `requirements.txt`.
+- Found while checking by hand: the synthetic demo's device is also called `jd-node-01`, so a
+  demo-trained model could have been used to forecast the real node. Forecasts now use only a
+  model trained on the same kind of data (test added), and demo models go to their own folder.
+- Checked by hand (SYNTHETIC, not a result):
+  - The training command on the real database and on the 3-day demo reports "not enough data".
+  - On a 14-day synthetic database built in a temporary folder, the full pipeline ran in 40 s.
+    The LSTM beat persistence for TDS only; the table says so.
+  - The forecast job made 108 points, and none for real data from those models.
+- My mistake while checking: a Python snippet in the bash shell wrote the 14-day synthetic
+  database under `C:\c\Users\...` (an unconverted `/c/` path). The file was moved to the
+  session's temporary folder. The empty `C:\c` folders remain; the tool did not allow me to
+  remove them, so the team can delete `C:\c`. Nothing in the repository or `data/` was
+  affected.
+- No real results exist; nothing was written to `docs/evaluation.md`.
+Files created / changed:
+- Created:
+  - backend/ml/forecast/settings.py, prep.py, baselines.py, lstm.py, train.py, predict.py;
+  - tests/test_forecast.py.
+- Changed:
+  - config/thresholds.yaml; backend/qc/thresholds.py; backend/store.py;
+  - backend/ingest/worker.py; tests/test_ingest_worker.py;
+  - requirements.txt; .gitignore; architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows):
+- `pytest tests/test_forecast.py -x` → 23 passed (one PyTorch warning, then fixed with
+  `loss.item()`).
+- `pytest tests/test_forecast.py tests/test_ingest_worker.py` → 37 passed (after the
+  retraining, command-line and worker tests were added).
+- `pytest tests/test_forecast.py` → 26 passed (after the synthetic/real model separation test).
+- `black .` (5 files reformatted); `ruff check .`: 2 long comment lines, shortened → All checks
+  passed.
+- `REQUIRE_EMULATOR=1 pytest -q` → 801 passed, 0 failed, 0 skipped (774 before; +26 forecast,
+  +1 worker). After the two comment lines were shortened, `pytest tests/test_forecast.py` → 26
+  passed.
+HUMAN TASKS raised: HT-30 (at least 3 weeks of continuous logging, then the evaluation run).
+Status: PARTIAL. The pipeline exists and is tested. §7.4 results on real data need several weeks
+of logging (HT-30). The use of forecasts (dashboard, early WARNING, assistant, report) is S-25.
+
+### D-113 — PyTorch (CPU build) for the LSTM
+Type: IN-SCOPE (CLAUDE.md §6: "TensorFlow/Keras or PyTorch (pick one when you reach F14 and log
+it)")
+Options considered: A) TensorFlow/Keras; B) PyTorch.
+Decision: B, PyTorch 2.14.1, CPU build, from PyTorch's own package index
+(`--extra-index-url https://download.pytorch.org/whl/cpu` in `requirements.txt`).
+Rationale:
+- The model is tiny (one layer, 32 units), so no GPU is needed.
+- The CPU build is a much smaller install. On Linux CI, the PyPI wheel pulls in the full CUDA
+  toolkit (gigabytes).
+- The explicit training loop (epoch, batch, loss, early stopping) is short and easy to explain
+  in the viva.
+Consequences / follow-ups: CI downloads PyTorch once (cached by `cache: pip`).
+
+### D-114 — Data preparation choices
+Type: IN-SCOPE (§7.4 data prep, with its "for example" values made concrete; PROVISIONAL in config)
+Decision:
+- **Steps:** 10 minutes, each the mean of its readings, labelled by the step's END time (a
+  forecast made at a step's end is only about later steps).
+- **Gaps:** filled only up to 3 steps (30 min); no window crosses a longer gap.
+- **Data used:** only readings without a QC fault flag on that sensor (§5.2). The "TDS
+  uncorrected" calibration status is not a fault.
+- **Split:** chronological 70 / 15 / 15 %; standard scaling fitted on the training part only.
+- **Windows:** 48 steps in (value + sin/cos of the IST hour); 36 steps out, so a single model
+  covers 1, 3 and 6 hours. §7.4's "6 steps out" example covers only one hour.
+- **Targets:** pH, TDS, relative turbidity (the forecasts table allows only IS 10500
+  parameters). One model per target.
+Rationale: Follows §7.4 and keeps every window free of invented data.
+
+### D-115 — Baselines, scoring and "enough data"
+Type: IN-SCOPE (§7.4 "Baselines (mandatory) ... Report MAE and RMSE for every model and horizon")
+Decision:
+- **Baselines:**
+  - persistence (last value);
+  - moving average (last hour);
+  - Holt-Winters (statsmodels; damped additive trend; additive daily season when there are at
+    least 2 days of history; smoothing parameters fitted on the training part and reused at
+    each forecast start).
+  - Holt-Winters was chosen over ARIMA; §7.4 allows either.
+- **Scoring:**
+  - one test forecast every hour; MAE and RMSE at 1, 3 and 6 h in the original units;
+  - "LSTM beats persistence" is stated per horizon.
+- **Labels and thresholds:**
+  - under 21 days of data, every result is labelled PRELIMINARY;
+  - fewer than 100 training windows, no validation window, or fewer than 10 test windows
+    means "not enough data": nothing is trained, and the reason is reported.
+- **Where results go:** `--write` appends to `docs/evaluation.md` only for real data
+  (CLAUDE.md §8).
+- **LSTM settings:** 1 layer, 32 units, dropout 0.2, Adam 0.001, batch 64, early stopping
+  (patience 8, at most 100 epochs), seed 42. All are PROVISIONAL and inside the §7.4 ranges.
+Rationale: The blueprint's honesty requirement, made mechanical.
+
+### D-116 — Model files, versions and keeping synthetic models away from real data
+Type: IN-SCOPE (§7.4 "version the model file"; CLAUDE.md §8)
+Decision:
+- **Files:** `lstm-<target>-<device>-<UTC time>.pt` (weights only, loaded with
+  `weights_only=True`) and a `.json` with the metadata:
+  - source, data span, settings, scaler;
+  - validation RMSE per step (the forecast band), test scores, beats-persistence per horizon.
+- **Where:** in `backend/ml/models/` (git-ignored). Demo models go to `data/synthetic/models/`
+  (git-ignored).
+- **Same kind of data only:** a forecast uses only a model whose `source` matches the data being
+  forecast, so the synthetic demo's `jd-node-01` model never forecasts the real `jd-node-01`.
+Rationale: Reproducible and traceable models, and no mixing of synthetic and real data.
+
+### D-117 — When forecasts are made and models retrained
+Type: IN-SCOPE (§7.4 Deployment; the ingestion worker already runs the F11 job, D-090)
+Decision:
+- **Forecasts:** the ingestion worker makes forecasts every hour (`forecast.run_every_s`)
+  from the end of the last complete 10-minute step. The band is ±1.96 × validation RMSE at each
+  step.
+- **No forecast** when the last 8 hours have an unfillable gap, so stale data never produces a
+  forecast.
+- **Retraining:** once a day the worker retrains any model that is missing or older than
+  7 days (§7.4 "retrain weekly").
+- **Failures:** one device's failure never stops the others or ingestion.
+Rationale: No new scheduler or service; the team runs one worker.
+
+### D-118 — F14 in two steps
+Type: IN-SCOPE (CLAUDE.md §5 "Build in small increments")
+Decision:
+- S-24 builds and tests the pipeline.
+- S-25 adds what uses the forecasts:
+  - forecast vs actual on the dashboard (§10.1);
+  - the WARNING-only early alert (§7.4, §9.3);
+  - the assistant's `get_forecast` (§8.3);
+  - the PDF forecast summary (§10.2).
+Rationale: Each part stays testable on its own.

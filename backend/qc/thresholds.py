@@ -69,6 +69,8 @@ class Thresholds(_Strict):
     # F11 / F12 sections, validated by backend/ml/anomaly/settings.py and attribution/rules.py.
     anomaly: dict[str, Any] | None = None
     attribution: dict[str, Any] | None = None
+    # F14 section, validated by backend/ml/forecast/settings.py.
+    forecast: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def _complete(self) -> Thresholds:

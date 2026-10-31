@@ -41,6 +41,10 @@ dist/
 chroma/
 logs/
 data/reports/
+# F14 trained forecast models (made by the worker / backend.ml.forecast.train)
+backend/ml/models/*.pt
+backend/ml/models/*.json
+data/synthetic/models/
 
 # ---------------------------------------------------------------
 # PlatformIO / firmware build output

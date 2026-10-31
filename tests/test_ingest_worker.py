@@ -193,3 +193,27 @@ def test_detection_runs_for_every_device_and_one_failure_does_not_stop_the_other
     found = detect_all(None, ["jd-node-01", "bad", "jd-node-02"], run=fake_run)
     assert calls == ["jd-node-01", "bad", "jd-node-02"]
     assert found == {"jd-node-01": 1, "jd-node-02": 1}
+
+
+def test_forecasting_and_retraining_run_for_every_device_despite_one_failure():
+    from backend.ingest.worker import forecast_all, retrain_all
+
+    def fake_forecast(conn, device_id, now_ts):
+        if device_id == "bad":
+            raise RuntimeError("broken")
+        return ["f"] * 36
+
+    def fake_retrain(conn, device_id, now_ts):
+        if device_id == "bad":
+            raise RuntimeError("broken")
+        return {"tds": "up to date"}
+
+    devices = ["jd-node-01", "bad", "jd-node-02"]
+    assert forecast_all(None, devices, now_ts=1, run=fake_forecast) == {
+        "jd-node-01": 36,
+        "jd-node-02": 36,
+    }
+    assert set(retrain_all(None, devices, now_ts=1, run=fake_retrain)) == {
+        "jd-node-01",
+        "jd-node-02",
+    }

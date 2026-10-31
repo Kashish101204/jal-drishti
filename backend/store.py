@@ -20,6 +20,7 @@ from backend.structured_result import (
     ComplianceRow,
     Event,
     EventType,
+    Forecast,
     Parameter,
     ParameterStatus,
     Verdict,
@@ -429,6 +430,27 @@ def replace_events(
                 e.explanation,
             )
             for e in events
+        ],
+    )
+
+
+def save_forecasts(conn: sqlite3.Connection, device_id: str, forecasts: Iterable[Forecast]) -> None:
+    """Store forecasts (F14). A rerun for the same made_at replaces its rows. Caller commits."""
+    conn.executemany(
+        "INSERT OR REPLACE INTO forecasts (device_id, made_at, target_ts, parameter, yhat, "
+        "yhat_lower, yhat_upper, model_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            (
+                device_id,
+                f.made_at,
+                f.target_ts,
+                f.parameter.value,
+                f.yhat,
+                f.yhat_lower,
+                f.yhat_upper,
+                f.model_version,
+            )
+            for f in forecasts
         ],
     )
 

@@ -161,12 +161,49 @@ def detect_all(conn: sqlite3.Connection, devices: list[str], run=None) -> dict[s
     return found
 
 
+def forecast_all(
+    conn: sqlite3.Connection, devices: list[str], now_ts: int | None = None, run=None
+) -> dict[str, int]:
+    """F14: new forecasts for each device that has trained models (forecast points per device).
+    A failure for one device is logged and does not stop the others."""
+    if run is None:
+        from backend.ml.forecast.predict import forecast_device as run
+    now_ts = now_ts if now_ts is not None else int(time.time())
+    made = {}
+    for device_id in devices:
+        try:
+            made[device_id] = len(run(conn, device_id, now_ts))
+        except Exception:  # analytics must never stop ingestion
+            log.exception("forecasting failed for %s", device_id)
+    return made
+
+
+def retrain_all(
+    conn: sqlite3.Connection, devices: list[str], now_ts: int | None = None, run=None
+) -> dict[str, dict[str, str]]:
+    """F14 (§7.4 "retrain weekly"): train the models that are missing or older than
+    `forecast.retrain_every_days`. Checked daily; logs why a model was not trained."""
+    if run is None:
+        from backend.ml.forecast.train import retrain_if_due as run
+    now_ts = now_ts if now_ts is not None else int(time.time())
+    summary = {}
+    for device_id in devices:
+        try:
+            summary[device_id] = run(conn, device_id, now_ts)
+            for target, what in summary[device_id].items():
+                log.info("forecast model %s/%s: %s", device_id, target, what)
+        except Exception:
+            log.exception("forecast training failed for %s", device_id)
+    return summary
+
+
 def main(argv: list[str] | None = None) -> None:
     from apscheduler.schedulers.blocking import BlockingScheduler
     from dotenv import load_dotenv
 
     from backend.ingest.source import FirebaseSource, create_app_from_env
     from backend.ml.anomaly.settings import load_anomaly_settings
+    from backend.ml.forecast.settings import load_forecast_settings
     from backend.pipeline import ProcessingPipeline
     from backend.qc.thresholds import load_thresholds
     from backend.results import load_areas
@@ -187,6 +224,8 @@ def main(argv: list[str] | None = None) -> None:
     devices = [d for area in load_areas() for d in area.devices]
     ingest_once(source, conn, pipeline, full_resync=args.resync)
     detect_all(conn, devices)
+    retrain_all(conn, devices)
+    forecast_all(conn, devices)
     if args.once:
         return
     scheduler = BlockingScheduler()
@@ -199,6 +238,13 @@ def main(argv: list[str] | None = None) -> None:
         "interval",
         seconds=load_anomaly_settings().run_every_s,
     )
+    # F14: forecasts every `forecast.run_every_s`; a daily check retrains what is due (weekly).
+    scheduler.add_job(
+        lambda: forecast_all(conn, devices),
+        "interval",
+        seconds=load_forecast_settings().run_every_s,
+    )
+    scheduler.add_job(lambda: retrain_all(conn, devices), "interval", hours=24)
     log.info("polling every %d s; Ctrl+C to stop", POLL_INTERVAL_S)
     scheduler.start()
 

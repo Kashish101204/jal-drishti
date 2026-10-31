@@ -51,6 +51,11 @@ IS 10500 → WQI.
   - Answers may only use numbers the tools returned.
   - Tested with simulated LLM turns; the real tool-call measurement needs the key and approval
     (HT-28).
+- **F14 forecasting, pipeline (S-24):** pH, TDS and relative turbidity 1, 3 and 6 hours ahead
+  with an LSTM (PyTorch) and the three mandatory baselines, scored by MAE and RMSE per model
+  and horizon. The worker retrains weekly and stores forecasts hourly. There are no real
+  results yet: the real database has 3 readings, and §7.4 asks for several weeks (HT-30). Using
+  the forecasts (dashboard, early WARNING, assistant, report) is the next step.
 - **F18 anomaly explainer (G3):** each anomaly or drift alert says, in one or two sentences
   in the reader's language, what the readings did and the rule-chosen likely cause, with its
   uncertainty. The LLM only words it; checks reject a changed cause, a missing "likely",
@@ -77,7 +82,8 @@ IS 10500 → WQI.
   MODE: everything goes only to the team's test group until the team switches it off. Not yet
   run against Telegram (needs the bot token and test group, HT-25 / HT-26).
 
-Not built yet: forecasting (F14), the ML classifier (F13 ML part) and the GenAI features F19
+Not built yet: the forecast outputs (F14 part 2), the ML classifier (F13 ML part) and the
+GenAI features F19
 and F21 (document search, voice). The SMS channel is a disabled stub
 (§9.1).
 
@@ -92,7 +98,7 @@ flowchart LR
   FW["ESP32 unified firmware (F01, built; not yet run on the board)"] --> SD["SD card CSV buffer"]
   FW --> FB["Firebase RTDB /readings + security rules (F02, built)"]
   FB --> ING["ingest worker -> SQLite readings_raw (F02, built)"] --> CAL["calibrate (F04, built)"] --> QC["QC -> readings_clean (F05, built)"] --> CHEM["chemistry: EC, salinity, DO saturation (F06, built)"]
-  CHEM --> COMP["IS 10500 compliance -> compliance table (F07, built)"] --> WQI["WQI -> wqi table (F08, built)"] --> AN["analytics / ML (F11-F15)"]
+  CHEM --> COMP["IS 10500 compliance -> compliance table (F07, built)"] --> WQI["WQI -> wqi table (F08, built)"] --> AN["analytics / ML: F11-F13 built, F14 pipeline built, F15 not built"]
   AN --> SR[["STRUCTURED RESULT (F03, built: schema 1.0.0)"]]
   SR --> GEN["GenAI: G1 reports (F16), assistant (F17), anomaly explainer (F18), sensor-health checklist (F20) built; F19, F21 not built"]
   SR --> TG["Telegram bot + alerts (F10, built; test mode)"]
@@ -151,7 +157,13 @@ jal-drishti/
     ml/anomaly/inject.py          synthetic event injection and scoring for real logs (F11)
     ml/anomaly/settings.py        `anomaly:` settings from config/thresholds.yaml (F11)
     ml/attribution/rules.py       §7.3 signature table: likely cause and confidence (F12)
-    ml/forecast/ ml/models/       empty
+    ml/forecast/settings.py       `forecast:` settings from config/thresholds.yaml (F14)
+    ml/forecast/prep.py           10-min steps, short-gap filling, split, scaler, windows (F14)
+    ml/forecast/baselines.py      persistence, moving average, Holt-Winters (F14)
+    ml/forecast/lstm.py           the PyTorch LSTM and its training with early stopping (F14)
+    ml/forecast/train.py          train + score + versioned model files; command line (F14)
+    ml/forecast/predict.py        hourly forecasts into the forecasts table (F14)
+    ml/models/                    trained forecast models (git-ignored; made by the worker)
     genai/client.py               LLMClient protocol, ClaudeClient, GeminiClient, config loader (F16)
     genai/prompts.py              G1 system prompt (§8.2), display JSON input, output format (F16)
     genai/validator.py            mandatory post-generation validator (F16)
@@ -215,7 +227,7 @@ jal-drishti/
   tests/test_classify.py  tests/test_anomaly_detectors.py  tests/test_anomaly_events.py
   tests/test_attribution.py  tests/test_injection.py  tests/test_reports_pdf.py
   tests/test_assistant_tools.py  tests/test_assistant.py  tests/test_assistant_eval.py
-  tests/test_sensor_health.py  tests/test_anomaly_explainer.py
+  tests/test_sensor_health.py  tests/test_anomaly_explainer.py  tests/test_forecast.py
 ```
 
 ---
@@ -238,7 +250,7 @@ jal-drishti/
 | F11 | Anomaly and change-point detection | Should | PROTOTYPE (built and tested on crafted series; real-log evaluation HT-27 pending) |
 | F12 | Source attribution (rule-based) | Should | IMPLEMENTED (§7.3 table, P-23; every rule tested) |
 | F13 | Pollution classification | Should / If time | IMPLEMENTED (rule-based, P-22); ML part PLANNED (needs labelled real data) |
-| F14 | LSTM forecasting | If time | PLANNED |
+| F14 | LSTM forecasting | If time | PROTOTYPE (pipeline built and tested on synthetic data; no real results: 3 real readings, several weeks needed, HT-30; dashboard, alerts and assistant use come next) |
 | F15 | COD proxy | If time (conditional) | FUTURE WORK (no lab COD data) |
 | F16 | LLM client and G1 reports | Must | PROTOTYPE (built and tested with simulated LLM answers; first real API run HT-24 and native-speaker review HT-23 pending) |
 | F17 | Conversational assistant (G2) | Should | PROTOTYPE (built and tested with simulated LLM turns; tool-call correctness run HT-28 pending) |
@@ -1578,6 +1590,93 @@ jal-drishti/
   - Explanations are made when an event is shown to someone, so each run of the detector does
     not cost an AI call.
 
+### 5.18 LSTM forecasting (F14), the pipeline
+
+- **Purpose and status:** forecasts pH, TDS and relative turbidity 1, 3 and 6 hours ahead, and
+  reports honestly whether the LSTM beats simple baselines (§7.4). PROTOTYPE:
+  - the pipeline is built and tested on synthetic data;
+  - there are no real results: the real database has 3 readings, and §7.4 needs "at least
+    several weeks of continuous, timestamped, QC-passed data" (HT-30);
+  - the dashboard view, the early WARNING, the assistant tool and the report use come in the
+    next step.
+- **Inputs:** `readings_clean` (values without a fault flag on that sensor); `forecast:` in
+  `config/thresholds.yaml`.
+- **Outputs:** versioned model files with metadata (`backend/ml/models/`, git-ignored); the
+  MAE / RMSE table (`docs/evaluation.md` with `--write`, real data only); `forecasts` rows.
+- **Key files:** `backend/ml/forecast/{settings,prep,baselines,lstm,train,predict}.py`;
+  `backend/ingest/worker.py` (`forecast_all`, `retrain_all`); `backend/store.py`
+  (`save_forecasts`).
+- **Library:** PyTorch 2.14.1, CPU build (CLAUDE.md §6 leaves the choice to F14; D-113), and
+  statsmodels 0.15.0 for Holt-Winters.
+- **Data preparation (`prep.py`, §7.4):**
+  - each 10-minute step is the mean of its QC-passed readings, labelled by the step's END time;
+  - gaps of up to 3 steps (30 min) are filled by straight lines; longer gaps stay empty and no
+    window crosses them;
+  - chronological split 70 / 15 / 15 % (never shuffled); standard scaling fitted on the
+    training part only;
+  - inputs: 48 steps (8 h) of value + sin/cos of the IST hour of day; outputs: the next 36
+    steps (6 h).
+- **Models:**
+  - persistence (last value), moving average (last hour), Holt-Winters (damped additive trend,
+    plus an additive daily season with at least 2 days of history; parameters fitted on the
+    training part);
+  - LSTM: 1 layer of 32 units (allowed: 1-2 layers, 32-64 units), dropout 0.2, dense output of
+    36 steps, Adam on mean squared error, early stopping (patience 8, at most 100 epochs), seed
+    42.
+- **Evaluation:** one forecast every hour across the test part; MAE and RMSE at 1, 3 and 6
+  hours in the original units, for every model. "LSTM beats persistence" (lower RMSE) is stated
+  per horizon. Less than 21 days of data → every result is labelled PRELIMINARY. Fewer than
+  100 training or 10 test windows → nothing is trained, and the reason is reported.
+- **Model files (`train.py`):**
+  - `lstm-<target>-<device>-<UTC time>.pt` (weights) and `.json`;
+  - the metadata holds: source (real or synthetic), data span, settings, scaler, validation
+    RMSE per step, test scores, beats-persistence per horizon.
+  - A forecast only uses a model trained on the same kind of data, so a model trained on the
+    synthetic demo can never forecast the real node (both are called jd-node-01). Demo models go
+    to `data/synthetic/models/`.
+- **Running (`predict.py`, ingestion worker):**
+  - every hour: for each target with a model, the last 48 steps up to the end of the last
+    complete step give 36 forecast steps, each with a band of 1.96 × the validation RMSE at that
+    step; stored in `forecasts`. No forecast when the last 8 h have a gap that cannot be filled
+    (stale data).
+  - daily check: any model missing or older than 7 days is retrained (§7.4 "retrain weekly");
+    "not enough data" is logged.
+- **Tests (`test_forecast.py`, 26; plus 1 worker test):**
+  - settings follow §7.4; resampling (mean, end-labelled, empty steps); only short gaps are
+    filled; fault-flagged values are not used; IST hour features; the chronological split; the
+    scaler is fitted on the training part only; windows skip gaps and stay inside their part;
+  - persistence and moving average exactly; Holt-Winters follows a daily cycle and falls back to
+    the last value with too little history; MAE and RMSE by hand;
+  - LSTM output shape; training is repeatable with the seed and lowers the validation loss;
+  - on 8 SYNTHETIC days: every model scored at every horizon, PRELIMINARY; the model saved with
+    its version and metadata; the table labels synthetic and preliminary results; 3 readings
+    give "not enough data" and no model; test windows only from the test part;
+  - forecasts stored with bands and version, a rerun replaces them; none from old data or
+    without a model; a synthetic model never forecasts real data; retraining only when due; the
+    command line never writes synthetic results to `docs/evaluation.md`.
+- **Checked by hand (2026-11-01, SYNTHETIC, not a result):**
+  - On a 14-day synthetic database (built in a temporary folder) the whole pipeline ran in
+    40 s for the three targets.
+  - The demo's smooth scripted cycle suits Holt-Winters almost perfectly. The LSTM beat
+    persistence for TDS at all horizons, but not for pH (1 h, 3 h) or turbidity (any horizon),
+    and the table says so.
+  - The forecast job then made 108 forecast points (3 × 36), and none for real data.
+  - On the real database (3 readings) and the 3-day demo, the command reported "not enough data".
+- **Known limitations:**
+  - No real data yet.
+  - One model per target, using only that target's history and the hour of day.
+  - Relative turbidity has no IS 10500 limit, so its forecasts cannot raise an alert.
+  - The band comes from validation errors, not a probability model.
+  - Training runs in the ingestion worker (tens of seconds weekly).
+- **Viva notes:**
+  - The data is split by time, never shuffled, and the scaler sees only the training part, so
+    the test is a fair look into the future.
+  - Every model is compared with "the value stays the same" (persistence); an LSTM that does
+    not beat it is reported as such.
+  - Forecasts are predictions, kept apart from measurements; they can never change the
+    IS 10500 verdict.
+  - A model trained on synthetic data can never be used for the real node.
+
 ---
 
 ## 6. Data model
@@ -1643,7 +1742,10 @@ gains new tables without losing data. Notes:
   the team did: `note`, `done_by`, `done_ts`.
 - `llm_log` (F16): one row per LLM call. `task` is e.g. `G1:hi`, `G2:en`, `G3:pa` or `G5`; prompt and output are stored only
   as SHA-256 hashes. `validation_passed` is 1 or 0, or NULL when the call failed (no answer).
-- `forecasts` adds `yhat_lower` and `yhat_upper` (§8.3 "error bar").
+- `forecasts` adds `yhat_lower` and `yhat_upper` (§8.3 "error bar"). Filled by F14 every hour:
+  `made_at` is the end of the last complete 10-minute step; `target_ts` is the end of the
+  forecast step (`made_at` + 10 min ... + 6 h); the band is 1.96 x the model's validation RMSE
+  at that step; `model_version` is e.g. `lstm-tds-jd-node-01-20261101T0400` (UTC).
 - The allowed values for compliance status, verdict, parameter and event type come from the
   structured-result enums.
 
@@ -1687,6 +1789,9 @@ Backend (`.env`, template `.env.example`):
 `FIREBASE_PROJECT_ID`, `FIREBASE_DATABASE_URL`, `GOOGLE_APPLICATION_CREDENTIALS`, `DATABASE_URL`,
 `TELEGRAM_TOKEN`, `TELEGRAM_ADMIN_CHAT_IDS`, `TELEGRAM_TEST_GROUP_ID`, `LLM_PROVIDER`,
 `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`.
+
+Forecasting settings: `forecast:` in `config/thresholds.yaml`. The PyTorch CPU build is
+installed from PyTorch's own package index (`--extra-index-url` in `requirements.txt`).
 
 Non-secret LLM settings (model, effort, max tokens, timeout, G1 retry, assistant limits, G3
 sentences and retry, G5 reason length and retry): `config/llm.yaml`. The G5 knowledge base: `config/maintenance_kb.yaml`.
@@ -1795,6 +1900,12 @@ log. The dashboard's Data & export page also makes the PDF report.
 **PDF reports (F22):** `python -m backend.reports.pdf --device jd-node-01 --period daily --lang all`
 (`--period weekly`; `--template-only` for no LLM call; `--db data/synthetic/demo.sqlite` for the
 demo). Files go to `data/reports/` (git-ignored).
+
+**Forecasting (F14):** the ingestion worker retrains the models that are due (daily check;
+weekly) and makes forecasts every hour. By hand: `python -m backend.ml.forecast.train
+--device jd-node-01` (prints MAE / RMSE per model and horizon; add `--write` for
+`docs/evaluation.md`, real data only). The synthetic demo: `--db data/synthetic/demo.sqlite`
+(models go to `data/synthetic/models/`).
 
 **Anomaly detection (F11):** the ingestion worker runs it every 15 min. By hand:
 `python -m backend.ml.anomaly.events --device jd-node-01`. Detector evaluation on real logs
@@ -2003,6 +2114,14 @@ Open:
   3. Tell Claude Code when 3 days are done. Claude Code then runs
      `python -m scripts.evaluate_detectors --write`, compares the events it finds with your
      notes, and reports the numbers.
+- **HT-30 Several weeks of continuous logging for forecasting (F14; mostly waiting).**
+  1. As HT-27, but for at least 3 weeks (`forecast.min_days` is 21): node on, ingestion
+     worker running, notes of anything done to the water or the probes.
+  2. The worker trains the models by itself once there is enough data (it logs "not enough
+     data" until then).
+  3. Tell Claude Code when 3 weeks are done. Claude Code then runs
+     `python -m backend.ml.forecast.train --write` and reports MAE / RMSE against the
+     baselines, including whether the LSTM beats persistence at each horizon.
 - **HT-25 Telegram setup (F10 team prerequisites; about 15 minutes).**
   1. In Telegram, open @BotFather, send /newbot and follow the steps. Put the token in `.env` as
      `TELEGRAM_TOKEN=` (never in chat).
@@ -2091,3 +2210,4 @@ Open:
 | 2026-10-31 | S-21 | F17 assistant: tool calling in LLMClient (turns), seven validated §8.3 tools, verdict first, medical refusal, answer checks, limits; Telegram /ask and dashboard chat; 21-question tool-call set and paid-run harness; PROTOTYPE until HT-24/HT-28 |
 | 2026-10-31 | S-22 | F20 sensor-health assistant: deterministic diagnosis, draft knowledge base (HT-29), LLM ordering of knowledge-base checks only (validated, KB-order fallback), maintenance_log table (P-25, schema 2), checklists with admin MAINTENANCE alerts, dashboard Admin maintenance section; F09 PDF button (F22); PROTOTYPE |
 | 2026-11-01 | S-23 | F18 anomaly explainer (G3): event + nearby readings + flags + rule cause -> checked 1-2 sentence explanation in EN/HI/PA (cause kept, uncertainty said, numbers from input), template fallback; in anomaly and drift alerts, dashboard Analytics and a command line; PROTOTYPE |
+| 2026-11-01 | S-24 | F14 forecasting pipeline: PyTorch CPU LSTM + persistence, moving average, Holt-Winters; MAE/RMSE per model and horizon; versioned models; hourly forecasts and weekly retraining in the worker; synthetic models kept from real data; no real results yet (HT-30); PROTOTYPE |
