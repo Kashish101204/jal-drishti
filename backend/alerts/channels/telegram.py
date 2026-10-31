@@ -41,11 +41,24 @@ class TelegramChannel:
         self._sleep = sleep
 
     async def send(self, recipient_id: str, text: str, *, lang: str) -> DeliveryResult:
+        return await self._deliver(lambda: self._bot.send_message(chat_id=recipient_id, text=text))
+
+    async def send_document(
+        self, recipient_id: str, data: bytes, *, filename: str, caption: str, lang: str
+    ) -> DeliveryResult:
+        """A PDF report as a Telegram document (§10.2), with the same 429 / 403 handling."""
+        return await self._deliver(
+            lambda: self._bot.send_document(
+                chat_id=recipient_id, document=data, filename=filename, caption=caption
+            )
+        )
+
+    async def _deliver(self, call: Callable[[], Awaitable[Any]]) -> DeliveryResult:
         attempts = 0
         while True:
             attempts += 1
             try:
-                await self._bot.send_message(chat_id=recipient_id, text=text)
+                await call()
                 return DeliveryResult(DeliveryStatus.SENT, attempts)
             except RetryAfter as exc:
                 if attempts > self._max_retries:

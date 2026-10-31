@@ -47,3 +47,8 @@ joblib==1.6.0
 threadpoolctl==3.7.0
 narwhals==2.27.1
 cloudpickle==3.1.2
+# F22 PDF reports (blueprint §2.1 ReportLab); the "shaping" extra adds uharfbuzz (HarfBuzz) so
+# Hindi and Punjabi are shaped correctly (P-24 approved, decisions.md D-095)
+reportlab[shaping]==5.0.1
+uharfbuzz==0.56.3
+charset-normalizer==3.5.2

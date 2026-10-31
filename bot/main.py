@@ -30,7 +30,12 @@ from telegram.ext import (
 
 from backend import store
 from backend.alerts.channels.telegram import TelegramChannel
-from backend.alerts.engine import broadcast, process_device, send_daily_summary
+from backend.alerts.engine import (
+    broadcast,
+    process_device,
+    send_daily_summary,
+    send_weekly_report,
+)
 from backend.alerts.settings import load_alert_settings
 from backend.compliance.limits import Is10500Limits, load_limits
 from backend.genai.client import client_from_env
@@ -74,6 +79,7 @@ HANDLERS = {
 TAKES_TEXT = {"ask", "broadcast", "mute"}  # the text after the command is passed on
 ALERT_CHECK_EVERY_S = 60  # one reading a minute (F01)
 TELEGRAM_CAPTION_MAX = 1024
+MONDAY = 1  # python-telegram-bot run_daily: 0 = Sunday
 
 log = logging.getLogger("jal_drishti.bot")
 
@@ -94,6 +100,9 @@ async def _send(update: Update, reply: cmd.Reply) -> None:
             [[InlineKeyboardButton(label, callback_data=data)] for label, data in reply.buttons]
         )
     await chat.send_message(reply.text, reply_markup=markup)
+    if reply.document is not None:  # F22 PDF report
+        filename, data = reply.document
+        await chat.send_document(document=data, filename=filename)
 
 
 def _command(name: str, ctx: cmd.BotContext, test_group: str | None):
@@ -199,10 +208,26 @@ def schedule_jobs(
                     source=ctx.source,
                 )
 
+    async def weekly_report(context: ContextTypes.DEFAULT_TYPE) -> None:
+        channel = TelegramChannel(context.bot, max_retries_429=ctx.settings.max_retries_429)
+        with closing(ctx.connect()) as conn:
+            for area in ctx.areas:
+                await send_weekly_report(
+                    conn,
+                    area,
+                    ctx.clock(),
+                    channel=channel,
+                    settings=ctx.settings,
+                    test_group=test_group,
+                    llm_client=ctx.llm_client,
+                    source=ctx.source,
+                )
+
     app.job_queue.run_repeating(check_alerts, interval=ALERT_CHECK_EVERY_S, first=10)
-    app.job_queue.run_daily(
-        daily_summary, time=clock_time(hour=ctx.settings.daily_summary_hour_ist, tzinfo=IST)
-    )
+    summary_time = clock_time(hour=ctx.settings.daily_summary_hour_ist, tzinfo=IST)
+    app.job_queue.run_daily(daily_summary, time=summary_time)
+    # F22 weekly PDF on Mondays (python-telegram-bot counts days from 0 = Sunday).
+    app.job_queue.run_daily(weekly_report, time=summary_time, days=(MONDAY,))
 
 
 def main() -> None:

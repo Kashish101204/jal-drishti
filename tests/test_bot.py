@@ -136,6 +136,14 @@ def test_report_is_the_validated_g1_report_and_is_rate_limited(ctx):
     assert "wait" in cmd.report(ctx, USER).text  # §8.8 per-user rate limit on paid calls
 
 
+def test_report_comes_with_the_pdf_in_the_subscriber_language(ctx):
+    subscribe(ctx, lang="pa")
+    reply = cmd.report(ctx, USER)
+    filename, data = reply.document
+    assert filename.endswith("_daily_31-Oct-2026_pa.pdf") and data.startswith(b"%PDF-")
+    assert GURMUKHI.search(reply.text)
+
+
 def test_trend_sends_a_png_chart(ctx):
     reply = cmd.trend(ctx, USER)
     assert reply.photo is not None and reply.photo[:8] == b"\x89PNG\r\n\x1a\n"

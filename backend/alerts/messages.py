@@ -20,7 +20,15 @@ from typing import Any
 from backend.alerts.rules import AlertDecision, Severity
 from backend.genai.prompts import DISCLAIMER, ist_text, prompt_payload
 from backend.genai.templates import TEXT, VERDICT_MEANING, format_limit
-from backend.ml.attribution.rules import ACIDIC, ALKALINE, RUNOFF, SALT, THERMAL
+from backend.ml.attribution.rules import (
+    ACIDIC,
+    ALKALINE,
+    DRIFT,
+    RUNOFF,
+    SALT,
+    SENSOR_FAULT,
+    THERMAL,
+)
 from backend.structured_result import StructuredResult
 from backend.wqi.index import WQI_NOTE
 
@@ -174,6 +182,8 @@ CAUSE_TEXT: dict[str, dict[str, str]] = {
         ACIDIC: "अम्लीय बहाव या जैविक सड़न",
         ALKALINE: "क्षारीय या डिटर्जेंट जैसा बहाव",
         THERMAL: "गर्म पानी का बहाव या सेंसर की जगह का असर",
+        SENSOR_FAULT: "सेंसर की खराबी, प्रदूषण नहीं",
+        DRIFT: "संभावित सेंसर ड्रिफ्ट (कैलिब्रेशन जाँचें)",
     },
     "pa": {
         SALT: "ਘੁਲੇ ਹੋਏ ਲੂਣ ਦਾ ਦਾਖ਼ਲਾ (ਖਾਰਾ ਜਾਂ ਉਦਯੋਗਿਕ ਵਹਾਅ, ਧਰਤੀ ਹੇਠਲੇ ਪਾਣੀ ਦਾ ਰਲਣਾ)",
@@ -181,6 +191,8 @@ CAUSE_TEXT: dict[str, dict[str, str]] = {
         ACIDIC: "ਤੇਜ਼ਾਬੀ ਵਹਾਅ ਜਾਂ ਜੈਵਿਕ ਸੜਨ",
         ALKALINE: "ਖਾਰੀ ਜਾਂ ਡਿਟਰਜੈਂਟ ਵਰਗਾ ਵਹਾਅ",
         THERMAL: "ਗਰਮ ਪਾਣੀ ਦਾ ਵਹਾਅ ਜਾਂ ਸੈਂਸਰ ਦੀ ਥਾਂ ਦਾ ਅਸਰ",
+        SENSOR_FAULT: "ਸੈਂਸਰ ਦੀ ਖ਼ਰਾਬੀ, ਪ੍ਰਦੂਸ਼ਣ ਨਹੀਂ",
+        DRIFT: "ਸੰਭਾਵਿਤ ਸੈਂਸਰ ਡ੍ਰਿਫ਼ਟ (ਕੈਲੀਬ੍ਰੇਸ਼ਨ ਜਾਂਚੋ)",
     },
 }
 CONFIDENCE_TEXT: dict[str, dict[str, str]] = {

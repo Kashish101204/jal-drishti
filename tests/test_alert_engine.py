@@ -15,7 +15,7 @@ from telegram.warnings import PTBDeprecationWarning
 
 from backend import store
 from backend.alerts import subscribers as subs
-from backend.alerts.channels.base import DeliveryStatus
+from backend.alerts.channels.base import DeliveryResult, DeliveryStatus
 from backend.alerts.channels.sms_stub import SmsChannel
 from backend.alerts.channels.telegram import TelegramChannel
 from backend.alerts.engine import (
@@ -24,6 +24,7 @@ from backend.alerts.engine import (
     process_device,
     recipients_for,
     send_daily_summary,
+    send_weekly_report,
 )
 from backend.alerts.log import quiet_mode_on, set_quiet_mode
 from backend.alerts.messages import compose_alert, status_text
@@ -503,3 +504,89 @@ def test_anomaly_warning_names_a_likely_cause_not_a_diagnosis(conn):
     assert DEVANAGARI.search(compose_alert(d, result, "hi", "Test tank"))
     drift = decision(Severity.MAINTENANCE, rule="drift", parameter=None)
     assert "calibration" in compose_alert(drift, result, "en", "Test tank")
+
+
+# --- PDF reports to Telegram (F22, §10.2) ----------------------------------------------------
+
+
+class DocChannel(FakeChannel):
+    """A fake channel that also takes documents."""
+
+    def __init__(self, outcome=None):
+        super().__init__(outcome)
+        self.documents: list[tuple[str, str, bytes, str]] = []
+
+    async def send_document(self, recipient_id, data, *, filename, caption, lang):
+        self.documents.append((recipient_id, filename, data, caption))
+        return DeliveryResult(self.outcome.get(recipient_id, DeliveryStatus.SENT), 1)
+
+
+def test_daily_summary_comes_with_its_pdf(conn):
+    run(conn, 5)
+    channel = DocChannel()
+    asyncio.run(
+        send_daily_summary(
+            conn,
+            PILOT,
+            T0 + 3600,
+            channel=channel,
+            settings=LIVE,
+            test_group=None,
+            llm_client=None,
+            source="synthetic",
+            sleep=no_sleep,
+        )
+    )
+    ((chat, filename, data, caption),) = channel.documents
+    assert chat == "3" and filename.endswith("_daily_31-Oct-2026_pa.pdf")
+    assert data.startswith(b"%PDF-") and "Test tank" in caption
+    assert [r["rule_id"] for r in log_rows(conn)] == ["daily_summary", "report:daily"]
+
+
+def test_weekly_report_goes_to_the_test_group_in_every_language(conn):
+    run(conn, 5)
+    channel = DocChannel()
+    asyncio.run(
+        send_weekly_report(
+            conn,
+            PILOT,
+            T0 + 3600,
+            channel=channel,
+            settings=TEST_SETTINGS,
+            test_group=TEST_GROUP,
+            llm_client=None,
+            source="synthetic",
+            sleep=no_sleep,
+        )
+    )
+    assert {c for c, _, _, _ in channel.documents} == {TEST_GROUP}
+    assert sorted(f.rsplit("_", 1)[1] for _, f, _, _ in channel.documents) == [
+        "en.pdf",
+        "hi.pdf",
+        "pa.pdf",
+    ]
+    assert all(c.startswith("TEST MODE") and "weekly" in f for _, f, _, c in channel.documents)
+
+
+class DocBot(FakeBot):
+    async def send_document(self, chat_id, document, filename, caption):
+        self.calls += 1
+        if self.errors:
+            raise self.errors.pop(0)
+
+
+def test_telegram_documents_get_the_same_429_and_403_handling():
+    bot = DocBot([flood(1)])
+    result = asyncio.run(
+        TelegramChannel(bot, sleep=no_sleep).send_document(
+            "1", b"%PDF-", filename="r.pdf", caption="c", lang="en"
+        )
+    )
+    assert result.status == DeliveryStatus.SENT and result.attempts == 2
+    blocked = DocBot([Forbidden("Forbidden: bot was blocked by the user")])
+    result = asyncio.run(
+        TelegramChannel(blocked).send_document(
+            "1", b"%PDF-", filename="r.pdf", caption="c", lang="en"
+        )
+    )
+    assert result.status == DeliveryStatus.BLOCKED

@@ -2018,3 +2018,135 @@ Decision:
   no numbers yet.
 Rationale: The project's claimed numbers can only come from real data.
 Consequences / follow-ups: HT-27, then F11 can move to IMPLEMENTED.
+
+---
+
+## Step S-20 — PDF reports in English, Hindi and Punjabi   (2026-10-31)
+Feature(s): F22 (PDF reports EN / HI / PA); F10 delivery additions (/report PDF, daily-summary
+PDF, weekly report)
+Blueprint sections: §10.2 (seven sections, ReportLab with Noto Sans Devanagari and Gurmukhi,
+numbers from the structured result, only the summary from G1, reports to Telegram as documents),
+§2 (single source of truth), §8.8 (disclaimer), CLAUDE.md §8 (synthetic labelling)
+Goal: Reports that a native reader can read and in which every number matches the structured
+result, delivered through the existing channels.
+What was done:
+- Found that ReportLab alone does not shape Indic text: vowel signs would print after their
+  consonant, and joined letters would show a visible halant. Raised P-24; the team approved A,
+  ReportLab's `shaping` extra (uharfbuzz) (D-095).
+- Fonts: Noto Sans, Noto Sans Devanagari and Noto Sans Gurmukhi (the blueprint's family).
+  - raw.githubusercontent.com reset the connection, so they were downloaded from the official
+    notofonts repository through its jsDelivr mirror.
+  - Checked: valid TrueType, versions, OFL licence. The Indic fonts have no Latin letters, so
+    mixed text needs font runs.
+  - Bundled with `OFL.txt` and a README (D-094).
+- Tests first: `tests/test_reports_pdf.py` (19 at first), plus 3 engine tests and 1 bot test. Then
+  implemented `backend/reports/pdf.py` and `texts.py`, `send_document` on TelegramChannel,
+  `deliver_documents` / `send_weekly_report` in the engine, the PDF on /report, and the weekly job.
+- One test failure, which in fact confirmed shaping: HarfBuzz placed the vowel sign first as a
+  width-adjusted variant (`iMatra-deva.04`), so the test now accepts that variant.
+- Visual check:
+  - Headless Edge showed only a blank PDF viewer. The pages were rendered to PNG with Windows'
+    built-in PDF engine (Windows.Data.Pdf, a scratch PowerShell script, not part of the project).
+  - The real-data Hindi report rendered correctly except for two defects: "(°C)" showed as boxes
+    and "PH_SPIKE।" lost its danda.
+  - A test page proved the cause: ReportLab shapes a whole word with one font. While trying
+    separators, it also turned out that a glyph missing from a font crashes ReportLab's shaping.
+  - Fixed in `markup()`, each with a test (D-097). The Punjabi report then showed the danda
+    splitting Punjabi words, fixed and tested the same way.
+- Added Hindi and Punjabi names for the "sensor fault" and "drift" causes, and readable parameter
+  names in the event table.
+- Removed the per-language footer text again (dead code: the page footer is drawn without
+  shaping, so it stays Latin-only).
+Files created / changed:
+- Created: backend/reports/pdf.py, texts.py; backend/reports/fonts/ (three .ttf, OFL.txt,
+  README.md); tests/test_reports_pdf.py.
+- Changed:
+  - backend/alerts/{engine,messages}.py, backend/alerts/channels/telegram.py;
+  - bot/{commands,main}.py;
+  - tests/test_alert_engine.py, test_bot.py;
+  - requirements.txt; .gitignore (data/reports/); architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows):
+- `pytest tests/test_reports_pdf.py`: 18 passed, 1 failed (the variant glyph, above) → 19 passed.
+  With the word, danda and missing-glyph tests → 21, then 23 passed.
+- `pytest tests/test_alert_engine.py` → 34 passed; `pytest tests/test_bot.py` → 20 passed.
+- `REQUIRE_EMULATOR=1 pytest -q` → 666 passed, 0 failed, 0 skipped (run again after the last
+  danda assertion: 666 passed).
+- `ruff check .` → All checks passed (after removing 1 unused import and the dead footer texts);
+  `black --check` → clean; `pip check` → no broken requirements.
+HUMAN TASKS raised: HT-23 extended (step 5: open the Hindi and Punjabi PDFs and check every word);
+the PDF delivery is part of HT-26.
+Status: PARTIAL.
+- "Every number matches the structured result" is met: tested for all four verdicts.
+- "All three languages render correctly": checked by Claude Code on rendered pages, but it needs
+  the native-speaker check (HT-23).
+- Telegram delivery: tested with fakes; live delivery is part of HT-26.
+
+### D-094 — ReportLab, HarfBuzz and the bundled fonts
+Type: IN-SCOPE (ReportLab and the Noto fonts are named in §2.1 / §10.2; the version pins)
+Decision:
+- reportlab[shaping]==5.0.1 (2026-08-20), uharfbuzz==0.56.3 (2026-10-06) and
+  charset-normalizer==3.5.2.
+- Bundled fonts in `backend/reports/fonts/`, under the SIL OFL 1.1 (which allows bundling):
+  Noto Sans 2.015, Noto Sans Devanagari 2.007 and Noto Sans Gurmukhi 2.004, all Regular.
+  - Source: notofonts/notofonts.github.io, through the jsDelivr mirror.
+  - The source and licence are recorded in the folder's README.
+Rationale: Reproducible PDFs with no download at run time.
+
+### D-095 — Text shaping for Hindi and Punjabi PDFs
+Type: APPROVED (P-24, approved by the team in the session, 2026-10-31: "A: reportlab[shaping]")
+Context: ReportLab draws characters in stored order. Devanagari and Gurmukhi need reordering
+(e.g. the vowel sign "ि" is drawn before its consonant) and joined forms. Without shaping, a
+native reader sees broken words.
+Options considered:
+- A) ReportLab's official `shaping` extra (uharfbuzz, HarfBuzz);
+- B) Indic lines as images (not selectable, bigger files, still needs a shaper);
+- C) English-only PDFs.
+Decision: A. Every paragraph style has `shaping=1`.
+Rationale: Real, selectable text, shaped by the engine browsers use; a test proves the
+reordering.
+
+### D-096 — Report content and the numbers rule
+Type: IN-SCOPE (implements §10.2)
+Decision:
+- **Two steps:** `report_content()` (pure) builds every section; `render_pdf()` only draws.
+- **Display precision:** numbers come from the same display JSON as G1 (D-075), and the derived
+  basis texts from the structured result.
+- **The numbers test:** every number in the content must appear in the structured result (display
+  JSON, derived texts, generation time), plus the section numbers and 10500 / 2012. The fixed
+  texts contain no other digits.
+- **Lab list:** section 6 uses the flat not-assessed list of the result. The group names in the
+  limits file contain table numbers that are not part of the result.
+- **Section 7:** the G1 report and its source line. /report and the daily summary reuse their G1
+  outcome for the PDF, so no second LLM call is made.
+- **Language:** technical notes (bases, limitations, QC flag names, engine notes, WQI reason) and
+  the lab parameter names stay in English in all languages; labels and sentences are translated.
+- **Synthetic data:** a red banner, and "SYNTHETIC" in the data line.
+Rationale: §10.2 "numbers and tables come from the structured result", made testable.
+
+### D-097 — Script runs in the PDF text
+Type: IN-SCOPE
+Decision: `markup()` gives each script its own font: Noto Sans for Latin and symbols, and the
+Devanagari or Gurmukhi font for Indic letters.
+- **Brackets and digits** take the script of their word (all fonts have them).
+- **Words stay in one script:** where a word changes script, a space is inserted, because ReportLab
+  shapes a whole word with one font. This was seen broken: "(°C)" showed as boxes and "PH_SPIKE।"
+  lost its danda.
+- **Danda** (U+0964/5): it joins Hindi and Punjabi words, and after a Latin word it goes to the
+  text's last Indic script.
+- **Missing glyphs:** any character the chosen font lacks becomes "?", because a missing glyph
+  stops ReportLab's shaping. All whitespace becomes a plain space.
+Rationale: Correct rendering, found and checked on rendered pages, and kept by tests.
+
+### D-098 — Reports to Telegram as documents
+Type: IN-SCOPE (§10.2 "Daily and weekly reports can be sent to Telegram as documents")
+Decision:
+- `TelegramChannel.send_document` has the same 429 / 403 handling as `send`.
+- **/report** replies with the G1 text and the daily PDF in the user's language.
+- **Daily summary (08:00 IST):** the PDF is attached when the channel can send documents.
+- **Weekly:** `send_weekly_report` runs on Mondays at 08:00 IST (python-telegram-bot counts 0 as
+  Sunday, so Monday is 1).
+- **Recipients:** subscribers who chose "all", or only the test group in test mode (one PDF per
+  language, with a TEST MODE caption).
+- **Logging:** `report:daily` / `report:weekly` rows, with the hash of the English PDF.
+Rationale: The same reports reach the people who asked for summaries, with the existing safety
+rules.

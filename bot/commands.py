@@ -22,6 +22,7 @@ from backend.compliance.limits import load_limits
 from backend.genai.client import LLMClient
 from backend.genai.g1_report import generate_g1_report, render_text
 from backend.genai.prompts import DISCLAIMER, LANGUAGES, ist_text
+from backend.reports.pdf import render_pdf, report_content, report_filename
 from backend.results import Area, NoDataError, build_structured_result
 from bot import texts
 from bot.trend_chart import render_trend_png
@@ -36,6 +37,7 @@ class Reply:
     buttons: tuple[tuple[str, str], ...] = ()  # (label, callback data), one button per row
     photo: bytes | None = None
     outgoing: tuple[str, ...] = ()  # an admin broadcast for the engine to deliver
+    document: tuple[str, bytes] | None = None  # (filename, PDF) sent after the text (F22)
 
 
 @dataclass
@@ -206,7 +208,12 @@ def report(ctx: BotContext, chat_id: str) -> Reply:
         outcome = generate_g1_report(
             result, lang, client=ctx.llm_client, conn=conn, area_name=area.name, now_ts=now
         )
-    return Reply(_banner(ctx) + render_text(outcome.report, lang))
+    # F22: the daily PDF report built from the same G1 outcome (no second LLM call).
+    content = report_content(
+        result, lang=lang, period="daily", area_name=area.name, summary=outcome
+    )
+    pdf = (report_filename(result.device_id, "daily", result.reading.ts, lang), render_pdf(content))
+    return Reply(_banner(ctx) + render_text(outcome.report, lang), document=pdf)
 
 
 def trend(ctx: BotContext, chat_id: str) -> Reply:

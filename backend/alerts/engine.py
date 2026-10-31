@@ -17,9 +17,10 @@ import hashlib
 import sqlite3
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from backend.alerts import subscribers as subs
-from backend.alerts.channels.base import AlertChannel, DeliveryStatus
+from backend.alerts.channels.base import AlertChannel, DeliveryResult, DeliveryStatus
 from backend.alerts.log import log_alert, quiet_mode_on
 from backend.alerts.messages import compose_alert
 from backend.alerts.rules import AlertDecision, Severity, evaluate
@@ -29,6 +30,7 @@ from backend.genai.client import LLMClient
 from backend.genai.g1_report import generate_g1_report, render_text
 from backend.genai.prompts import LANGUAGES, ist_text
 from backend.qc.thresholds import Thresholds
+from backend.reports.pdf import PERIODS, render_pdf, report_content, report_filename
 from backend.results import Area, NoDataError, build_structured_result
 
 Sleep = Callable[[float], Awaitable[None]]
@@ -70,19 +72,19 @@ def _hash(text: str) -> str:
 
 
 async def _send_all(
-    targets: list[tuple[str, str, str]],
+    targets: list[tuple[str, str, Any]],
     conn: sqlite3.Connection,
     *,
-    channel: AlertChannel,
+    send: Callable[[str, Any, str], Awaitable[DeliveryResult]],
     settings: AlertSettings,
     sleep: Sleep,
 ) -> tuple[int, int]:
-    """Send (chat_id, lang, text) one by one, throttled (§9.3); returns (delivered, failed)."""
+    """Send (chat_id, lang, item) one by one, throttled (§9.3); returns (delivered, failed)."""
     delivered = failed = 0
-    for i, (chat_id, lang, text) in enumerate(targets):
+    for i, (chat_id, lang, item) in enumerate(targets):
         if i:
             await sleep(1 / settings.broadcast_per_s)
-        result = await channel.send(chat_id, text, lang=lang)
+        result = await send(chat_id, item, lang)
         if result.status == DeliveryStatus.SENT:
             delivered += 1
         else:
@@ -116,7 +118,7 @@ async def deliver(
     else:
         targets = [(r.chat_id, r.language, texts[r.language]) for r in recipients]
     delivered, failed = await _send_all(
-        targets, conn, channel=channel, settings=settings, sleep=sleep
+        targets, conn, send=_text_sender(channel), settings=settings, sleep=sleep
     )
     log_alert(
         conn,
@@ -129,6 +131,84 @@ async def deliver(
         delivered=delivered,
         failed=failed,
     )
+
+
+def _text_sender(channel: AlertChannel):
+    async def send(chat_id: str, text: str, lang: str) -> DeliveryResult:
+        return await channel.send(chat_id, text, lang=lang)
+
+    return send
+
+
+async def deliver_documents(
+    conn: sqlite3.Connection,
+    decision: AlertDecision,
+    files: dict[str, tuple[str, bytes, str]],
+    recipients: list[Recipient],
+    *,
+    channel: Any,
+    settings: AlertSettings,
+    test_group: str | None,
+    now_ts: int,
+    sleep: Sleep = asyncio.sleep,
+) -> None:
+    """Send PDF reports (§10.2 "sent to Telegram as documents"), each recipient in their own
+    language; `files` maps language -> (filename, PDF bytes, caption). Test mode as in deliver()."""
+    if settings.test_mode:
+        banner = f"TEST MODE (live: {len(recipients)} recipient(s)) "
+        targets = (
+            [
+                (test_group, lang, (name, data, banner + caption))
+                for lang, (name, data, caption) in sorted(files.items())
+            ]
+            if test_group
+            else []
+        )
+    else:
+        targets = [(r.chat_id, r.language, files[r.language]) for r in recipients]
+
+    async def send(chat_id: str, item: tuple[str, bytes, str], lang: str) -> DeliveryResult:
+        name, data, caption = item
+        return await channel.send_document(chat_id, data, filename=name, caption=caption, lang=lang)
+
+    delivered, failed = await _send_all(targets, conn, send=send, settings=settings, sleep=sleep)
+    first = files.get(ADMIN_LANGUAGE) or next(iter(files.values()))
+    log_alert(
+        conn,
+        device_id=decision.device_id,
+        ts=now_ts,
+        severity=decision.severity,
+        rule_id=decision.rule_id,
+        message_hash=hashlib.sha256(first[1]).hexdigest(),
+        recipients=len(targets),
+        delivered=delivered,
+        failed=failed,
+    )
+
+
+def _pdf_files(
+    result, area: Area, period: str, outcomes: dict
+) -> dict[str, tuple[str, bytes, str]]:
+    """The PDF report per language, from the G1 outcomes already made (no second LLM call)."""
+    files = {}
+    for lang, outcome in outcomes.items():
+        content = report_content(
+            result, lang=lang, period=period, area_name=area.name, summary=outcome
+        )
+        name = report_filename(result.device_id, period, result.reading.ts, lang)
+        files[lang] = (name, render_pdf(content), f"{content.title} - {area.name}")
+    return files
+
+
+def _opted_in(conn: sqlite3.Connection, area: Area) -> list[Recipient]:
+    """Subscribers who chose "all, including the daily summary" (§9.3 INFO); none in quiet mode."""
+    if quiet_mode_on(conn):
+        return []
+    return [
+        Recipient(s.chat_id, s.language)
+        for s in subs.subscribers_for(conn, area.area_id, Severity.INFO)
+        if s.severity_min == "INFO"
+    ]
 
 
 def _languages(recipients: list[Recipient], settings: AlertSettings) -> set[str]:
@@ -199,16 +279,14 @@ async def send_daily_summary(
         result = build_structured_result(conn, device_id, source=source, area_id=area.area_id)
     except NoDataError:
         return
-    quiet = quiet_mode_on(conn)
-    opted_in = [] if quiet else subs.subscribers_for(conn, area.area_id, Severity.INFO)
-    recipients = [Recipient(s.chat_id, s.language) for s in opted_in if s.severity_min == "INFO"]
-    texts = {}
+    recipients = _opted_in(conn, area)
+    texts, outcomes = {}, {}
     for lang in _languages(recipients, settings):
-        report = generate_g1_report(
+        outcomes[lang] = generate_g1_report(
             result, lang, client=llm_client, conn=conn, area_name=area.name, now_ts=now_ts
         )
         header = f"[INFO] {SUMMARY_TITLE[lang]} - {area.name}   {ist_text(result.reading.ts)}"
-        texts[lang] = f"{header}\n\n{render_text(report.report, lang)}"
+        texts[lang] = f"{header}\n\n{render_text(outcomes[lang].report, lang)}"
     decision = AlertDecision(
         device_id,
         "daily_summary",
@@ -222,6 +300,74 @@ async def send_daily_summary(
         conn,
         decision,
         texts,
+        recipients,
+        channel=channel,
+        settings=settings,
+        test_group=test_group,
+        now_ts=now_ts,
+        sleep=sleep,
+    )
+    if hasattr(channel, "send_document"):  # the same report as a PDF (F22, §10.2)
+        await deliver_documents(
+            conn,
+            AlertDecision(
+                device_id,
+                "report:daily",
+                Severity.INFO,
+                Severity.INFO,
+                "summary",
+                None,
+                result.reading.ts,
+            ),
+            _pdf_files(result, area, "daily", outcomes),
+            recipients,
+            channel=channel,
+            settings=settings,
+            test_group=test_group,
+            now_ts=now_ts,
+            sleep=sleep,
+        )
+
+
+async def send_weekly_report(
+    conn: sqlite3.Connection,
+    area: Area,
+    now_ts: int,
+    *,
+    channel: Any,
+    settings: AlertSettings,
+    test_group: str | None,
+    llm_client: LLMClient | None,
+    source: str,
+    sleep: Sleep = asyncio.sleep,
+) -> None:
+    """Weekly PDF report (§10.2) to the subscribers who opted in to INFO messages."""
+    device_id = area.devices[0]
+    try:
+        result = build_structured_result(
+            conn, device_id, source=source, area_id=area.area_id, window_s=PERIODS["weekly"]
+        )
+    except NoDataError:
+        return
+    recipients = _opted_in(conn, area)
+    outcomes = {
+        lang: generate_g1_report(
+            result, lang, client=llm_client, conn=conn, area_name=area.name, now_ts=now_ts
+        )
+        for lang in _languages(recipients, settings)
+    }
+    await deliver_documents(
+        conn,
+        AlertDecision(
+            device_id,
+            "report:weekly",
+            Severity.INFO,
+            Severity.INFO,
+            "summary",
+            None,
+            result.reading.ts,
+        ),
+        _pdf_files(result, area, "weekly", outcomes),
         recipients,
         channel=channel,
         settings=settings,
@@ -250,7 +396,7 @@ async def broadcast(
     else:
         targets = [(s.chat_id, s.language, text) for s in subs.all_active(conn)]
     delivered, failed = await _send_all(
-        targets, conn, channel=channel, settings=settings, sleep=sleep
+        targets, conn, send=_text_sender(channel), settings=settings, sleep=sleep
     )
     log_alert(
         conn,

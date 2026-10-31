@@ -45,6 +45,10 @@ IS 10500 → WQI.
   Hindi and Punjabi, a mandatory validator, one retry and fixed templates. Tested with simulated
   LLM answers only; the first real API run waits for the team's API key (HT-24).
 
+- **F22 PDF reports:** daily and weekly reports in English, Hindi and Punjabi with the seven §10.2
+  sections. Numbers come from the structured result; only the summary comes from G1. Hindi and
+  Punjabi are shaped correctly (P-24). The PDFs go out by /report, the daily summary and a
+  weekly job.
 - **F11 anomaly detection + F12 likely causes:** EWMA, CUSUM, PELT, Isolation Forest and a
   drift check against the device's own baseline. Each event gets a likely cause from the §7.3
   signature table. Events are stored, shown on the dashboard, given to G1, and can raise a
@@ -57,8 +61,8 @@ IS 10500 → WQI.
   MODE: everything goes only to the team's test group until the team switches it off. Not yet
   run against Telegram (needs the bot token and test group, HT-25 / HT-26).
 
-Not built yet: forecasting (F14), the ML classifier (F13 ML part), PDF reports and the other GenAI
-features (F17-F21). The SMS channel is a disabled stub (§9.1).
+Not built yet: forecasting (F14), the ML classifier (F13 ML part) and the other GenAI features
+(F17-F21). The SMS channel is a disabled stub (§9.1).
 
 ---
 
@@ -76,7 +80,7 @@ flowchart LR
   SR --> GEN["GenAI: G1 reports (F16, built); F17-F21 not built"]
   SR --> TG["Telegram bot + alerts (F10, built; test mode)"]
   SR --> DB["Dashboard (F09, built)"]
-  SR --> PDF["PDF reports (F22)"]
+  SR --> PDF["PDF reports EN/HI/PA (F22, built)"]
 ```
 
 ---
@@ -146,7 +150,10 @@ jal-drishti/
     alerts/channels/base.py       AlertChannel interface, DeliveryResult (F10)
     alerts/channels/telegram.py   TelegramChannel: 429 back-off, 403 -> blocked (F10)
     alerts/channels/sms_stub.py   SmsChannel, disabled stub (F10)
-    genai/rag/  reports/{templates,fonts}/  api/    empty
+    reports/pdf.py                PDF reports: content (§10.2 sections), font runs, ReportLab (F22)
+    reports/texts.py              report labels and sentences in EN/HI/PA (F22)
+    reports/fonts/                Noto Sans, Noto Sans Devanagari, Noto Sans Gurmukhi + OFL (F22)
+    genai/rag/  reports/templates/  api/    empty
   bot/main.py                     python-telegram-bot handlers and the alert jobs (F10)
   bot/commands.py                 what each command does, as testable functions (F10)
   bot/texts.py                    bot interface texts in EN/HI/PA (F10)
@@ -182,7 +189,7 @@ jal-drishti/
   tests/genai_helpers.py  tests/test_genai_{validator,client,report}.py
   tests/alert_helpers.py  tests/test_alert_rules.py  tests/test_alert_engine.py  tests/test_bot.py
   tests/test_classify.py  tests/test_anomaly_detectors.py  tests/test_anomaly_events.py
-  tests/test_attribution.py  tests/test_injection.py
+  tests/test_attribution.py  tests/test_injection.py  tests/test_reports_pdf.py
 ```
 
 ---
@@ -213,7 +220,7 @@ jal-drishti/
 | F19 | RAG guidance (G4) | Should | PLANNED |
 | F20 | Sensor-health assistant (G5) | Should | PLANNED |
 | F21 | Voice notes (G6) | If time | PLANNED |
-| F22 | PDF reports (EN / HI / PA) | Should | PLANNED |
+| F22 | PDF reports (EN / HI / PA) | Should | PROTOTYPE (built; numbers tested; rendering checked by Claude Code; native-speaker check HT-23 and Telegram delivery HT-26 pending) |
 | F23 | Testing and evaluation | Must (ongoing) | PLANNED |
 | F24 | Hardening and handover | Must | PLANNED |
 
@@ -1223,6 +1230,79 @@ jal-drishti/
   - The detectors will be judged by injecting known events into real logs and counting what they
     find, how fast, and how often they cry wolf.
 
+### 5.14 PDF reports in English, Hindi and Punjabi (F22)
+
+- **Purpose and status:** daily and weekly reports a resident or official can keep or print
+  (§10.2). PROTOTYPE:
+  - built, and every number tested against the structured result;
+  - Claude Code checked the rendering of real and demo reports with the Windows PDF renderer;
+  - a native-speaker check of the Hindi and Punjabi pages (HT-23) and delivery through Telegram
+    (HT-26) are pending.
+- **Inputs:** the structured result for the period (24 h or 7 days), the G1 outcome (LLM or
+  template), the fonts in `backend/reports/fonts/`.
+- **Outputs:** PDF bytes. Files are written to `data/reports/` (git-ignored) by the command line,
+  and sent as Telegram documents by /report, the daily summary and the weekly job.
+- **Key files:** `backend/reports/pdf.py`, `backend/reports/texts.py`, `backend/reports/fonts/`;
+  the delivery is in `backend/alerts/engine.py` and `bot/`.
+- **The seven sections (§10.2):**
+  1. Measured inputs: latest value, and min / mean / max / count over the period; quality flags.
+  2. Derived chemistry, each value with its basis and limitation (§5.3).
+  3. Compliance: the verdict sentence first, then the table of value, status, acceptable and
+     permissible limits and note, and the limits version.
+  4. WQI with its note (P-14), or why it cannot be computed.
+  5. Events with their likely cause and confidence (F11/F12); forecasts "not available yet" (F14).
+  6. Requires laboratory testing or additional sensors: the not-assessed list.
+  7. The G1 plain-language summary with its disclaimer, and where it came from (model or
+     template).
+- **How it is built:**
+  - `report_content()` is pure: it builds every line from the structured result in the same
+    display precision as the G1 JSON (D-075).
+  - `render_pdf()` draws it with ReportLab: A4, tables with header rows, a red banner for
+    SYNTHETIC data, and a Latin-only page footer.
+- **Hindi and Punjabi (P-24):**
+  - ReportLab's `shaping` extra (HarfBuzz) places vowel signs and joins letters.
+  - The Indic fonts have no Latin letters, so `markup()` gives each script its own font run.
+  - ReportLab shapes a whole word with one font. So digits and brackets join their word's
+    script, and where a word changes script (e.g. "PH_SPIKE।") a space is inserted.
+  - The danda joins Hindi and Punjabi words alike.
+  - A character missing from a font becomes "?", because a missing glyph would stop the shaping.
+- **Delivery (§10.2 "sent to Telegram as documents"):**
+  - /report sends the G1 text and the daily PDF in the user's language, built from the same G1
+    outcome (no second LLM call).
+  - The 08:00 IST daily summary attaches the daily PDF.
+  - A weekly PDF goes out on Mondays at 08:00 IST.
+  - Both go to subscribers who chose "all", or only to the test group in test mode, and are
+    logged as `report:daily` / `report:weekly`.
+- **Tests (27):**
+  - `test_reports_pdf.py` (23):
+    - the section order; every number in the content comes from the structured result (four
+      verdicts);
+    - verdict first; the WQI note or reason; events and forecasts; the lab list; the summary with
+      its source;
+    - the synthetic banner; Hindi and Punjabi headings;
+    - font runs, word rule, danda and missing-glyph handling; fonts and licence present;
+    - HarfBuzz really reorders "कि"; the PDFs embed the right fonts;
+    - a weekly report from the store; the command line writes three PDFs.
+  - `test_alert_engine.py` (+3): the daily summary with its PDF; the weekly report in test mode;
+    the 429 / 403 handling for documents.
+  - `test_bot.py` (+1): /report with the PDF in the subscriber's language.
+- **Checked by hand:**
+  - Real-data Hindi report (2 pages) and demo Punjabi weekly report, rendered to images with
+    Windows' built-in PDF engine: correct shaping and correct numbers.
+  - Two defects found this way and fixed with tests: script changes inside a word (boxes for
+    "°C" and "।"), and the danda splitting Punjabi words.
+- **Known limitations:**
+  - Technical notes (derived-value bases and limitations, QC flag names, engine notes, WQI
+    reason) and the lab parameter names stay in English in all three reports.
+  - A space appears before a danda that follows a Latin word ("ACCEPTABLE ।").
+  - No charts in the PDF (the /trend image covers charts).
+- **Viva notes:**
+  - The PDF repeats the structured result: tables and numbers are built by code, and only the
+    summary paragraph comes from the (validated) G1 text, exactly as §10.2 asks.
+  - Indian scripts need shaping, which plain PDF text drawing does not do. HarfBuzz (the engine
+    browsers use) shapes them inside ReportLab, so the text stays real, searchable text.
+  - A test proves that every number in the report also appears in the structured result.
+
 ---
 
 ## 6. Data model
@@ -1276,7 +1356,8 @@ implausible. The backend range check also sets 1/2/4. Which bits belong to which
   CRITICAL; `blocked` is set after a Telegram 403. /stop deletes the row.
 - `alerts_log` (F10): one row per alert decision. `rule_id` is e.g. `exceeded:ph`,
   `permissible:tds`, `recovered:ph`, `data_gap`, `sensor_health:ph:2026-10-31`, `daily_summary`,
-  `broadcast`, or `quiet_mode:on` / `quiet_mode:off` (quiet mode). `failed` includes blocked
+  `report:daily` / `report:weekly` (PDFs, F22), `anomaly`, `drift`, `broadcast`, or
+  `quiet_mode:on` / `quiet_mode:off` (quiet mode). `failed` includes blocked
   recipients (the table has no separate column). `message_hash` is SHA-256 of the English text.
 - `llm_log` (F16): one row per LLM call. `task` is e.g. `G1:hi`; prompt and output are stored only
   as SHA-256 hashes. `validation_passed` is 1 or 0, or NULL when the call failed (no answer).
@@ -1407,6 +1488,10 @@ http://localhost:8501). Choose "Live database" (needs the ingestion worker runni
 **G1 plain-language reports (F16):** `python -m backend.genai.g1_report --device jd-node-01 --lang all`.
 Each language makes one or two paid API calls when `LLM_PROVIDER` is set. Add `--template-only`
 for the fixed templates (no API call), or `--db data/synthetic/demo.sqlite` for the demo data.
+
+**PDF reports (F22):** `python -m backend.reports.pdf --device jd-node-01 --period daily --lang all`
+(`--period weekly`; `--template-only` for no LLM call; `--db data/synthetic/demo.sqlite` for the
+demo). Files go to `data/reports/` (git-ignored).
 
 **Anomaly detection (F11):** the ingestion worker runs it every 15 min. By hand:
 `python -m backend.ml.anomaly.events --device jd-node-01`. Detector evaluation on real logs
@@ -1573,7 +1658,11 @@ Open:
      of saying "safe" or "drinkable" missing?
   4. Also reads the bot texts in `bot/texts.py` and the alert texts in
      `backend/alerts/messages.py` (F10).
-  5. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
+  5. PDFs (F22): runs `python -m backend.reports.pdf --lang all --template-only` (and with
+     `--db data/synthetic/demo.sqlite --period weekly`). In `data/reports/`, it opens the
+     Hindi and Punjabi PDFs and checks that every word looks right (vowel signs, joined
+     letters), and reads the labels in `backend/reports/texts.py`.
+  6. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
 - **HT-27 Continuous logging for the detector evaluation (F11; mostly waiting).**
   1. Keep the node powered on 2.4 GHz Wi-Fi and the ingestion worker running for at least
      3 days (more is better), in ordinary water.
@@ -1666,3 +1755,4 @@ Open:
 | 2026-10-31 | S-17 | F10: alert engine (§9.3 rules, cooldown, hysteresis, recovery, quiet mode), AlertChannel with Telegram and SMS stub, bot commands (§9.2), EN/HI/PA messages, /trend chart (P-21 matplotlib); test mode on; 72 tests; PROTOTYPE until HT-25/26 |
 | 2026-10-31 | S-18 | F13 rule-based class (P-22: verdict + WQI), label generator; dashboard Analytics (class after verdict) and Alerts (F10 history) pages; F13 rule-based IMPLEMENTED |
 | 2026-10-31 | S-19 | F11 detectors (EWMA, CUSUM, PELT, Isolation Forest, drift) and F12 §7.3 attribution (P-23), events table, anomaly/drift alerts, dashboard overlay and table, injection harness, docs/evaluation.md; F11 PROTOTYPE, F12 IMPLEMENTED |
+| 2026-10-31 | S-20 | F22 PDF reports EN/HI/PA (§10.2 sections; ReportLab + HarfBuzz shaping, P-24; Noto fonts), numbers tested against the structured result; /report PDF, daily-summary PDF, weekly PDF job; PROTOTYPE until HT-23/HT-26 |
