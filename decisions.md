@@ -1572,3 +1572,34 @@ Rationale: The verdict shown is always the engine's verdict (100 % verdict fidel
 log supports the §8.9 metrics without storing personal data or text.
 Consequences / follow-ups: Callers decide when to generate. Per §8.8 that is on events or on a
 schedule, never per reading: F10 alerts, F22 daily/weekly PDFs, F17.
+
+---
+
+## Step S-16 — P-20 decision: no temperature for Claude   (2026-10-31)
+Feature(s): F16 (LLM client)
+Blueprint sections: §8.1 (temperature 0 to 0.3 from config)
+Goal: Record the team's decision on P-20 and remove "pending" from the docs.
+What was done: The team replied "do whatever u feel works the best" to P-20, which hands the choice to
+Claude Code's recommendation (option A). Updated the comment in `config/llm.yaml` (the value was
+already `null`), the F16 status and HT-24 in `architecture.md`, and added a report-wording item.
+Files created / changed: config/llm.yaml; architecture.md; decisions.md
+Tests run: `pytest tests/test_genai_client.py -q` → 24 passed (config unchanged in value). Full suite
+run with the next step.
+HUMAN TASKS raised: report wording for P-20 (architecture.md §11).
+Status: DONE
+
+### D-078 — No temperature sent to Claude 5 models
+Type: APPROVED (P-20; the team replied "do whatever u feel works the best", delegating the choice to
+the recommendation, 2026-10-31)
+Context: §8.1 and CLAUDE.md §6 set temperature 0 to 0.3. Current Claude models (Opus, Sonnet and
+Haiku 5.5) reject requests that include a temperature (HTTP 400), and anthropic 1.15.0 has no
+temperature argument. With the rule kept literally, every Claude call would fail and only templates
+would be shown.
+Options considered: A) no temperature for Claude (config null); Gemini keeps 0.2. B) an older Claude
+model that still accepts temperature 0.2. C) keep the blueprint as is (not workable).
+Decision: A. `providers.claude.temperature: null`; the 0 to 0.3 range is still enforced for any value
+that is set, and `ClaudeClient` sends one only if it is set (so B stays a config change).
+Rationale: The aim of a low temperature (consistent, factual wording) is enforced more strongly by the
+fixed §8.2 prompt plus the validator, which rejects any answer that changes a number or the verdict.
+Consequences / follow-ups: Report wording item added (architecture.md §11). Supersedes nothing; D-074
+already set the value to null pending this decision.

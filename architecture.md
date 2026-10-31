@@ -43,7 +43,7 @@ IS 10500 → WQI.
 - **F09 dashboard:** Streamlit pages over the processed store, plus a labelled synthetic demo dataset.
 - **F16 GenAI G1 reports:** an `LLMClient` (Claude, Gemini), plain-language reports in English,
   Hindi and Punjabi, a mandatory validator, one retry and fixed templates. Tested with simulated
-  LLM answers only; the first real API run waits for the team's API key (HT-24) and P-20.
+  LLM answers only; the first real API run waits for the team's API key (HT-24).
 
 Not built yet: analytics/ML, Telegram/SMS alerts, PDF reports and the other GenAI features
 (F17-F21).
@@ -172,7 +172,7 @@ jal-drishti/
 | F13 | Pollution classification | Should / If time | PLANNED |
 | F14 | LSTM forecasting | If time | PLANNED |
 | F15 | COD proxy | If time (conditional) | FUTURE WORK (no lab COD data) |
-| F16 | LLM client and G1 reports | Must | PROTOTYPE (built and tested with simulated LLM answers; first real API run HT-24, P-20 and native-speaker review HT-23 pending) |
+| F16 | LLM client and G1 reports | Must | PROTOTYPE (built and tested with simulated LLM answers; first real API run HT-24 and native-speaker review HT-23 pending) |
 | F17 | Conversational assistant (G2) | Should | PLANNED |
 | F18 | Anomaly explainer (G3) | Should | PLANNED |
 | F19 | RAG guidance (G4) | Should | PLANNED |
@@ -836,7 +836,7 @@ jal-drishti/
 - **Purpose and status:** turns the structured result into a short report a resident can read, in
   English, Hindi or Punjabi (§8.2). The LLM only words what deterministic code decided; a validator
   rejects any answer that changes a number or the verdict. PROTOTYPE: all code and tests are done with
-  simulated LLM answers; no real API call has been made yet (needs the team's key, HT-24, and P-20).
+  simulated LLM answers; no real API call has been made yet (needs the team's key, HT-24).
 - **Inputs:** a `StructuredResult` (from `backend/results.py`), the language (`en`, `hi`, `pa`),
   `config/llm.yaml`, and `LLM_PROVIDER` plus the API key from `.env`.
 - **Outputs:** a `G1Report` with the five §8.2 fields (headline, verdict_sentence, key_points[],
@@ -873,7 +873,8 @@ jal-drishti/
   - Every failure becomes `LLMError` with a short kind (timeout, connection, rate_limit, http_NNN,
     refusal, truncated, empty).
   - `tools` raises NotImplementedError until F17. The optional Ollama client is not built.
-- **Constants and their sources:** temperature 0-0.3 (§8.1, enforced when loading the config); one
+- **Constants and their sources:** temperature 0-0.3 (§8.1, enforced when loading the config;
+  not sent to Claude, P-20 / D-078); one
   retry (§8.2); disclaimer text (§8.8 Transparency); display precision (D-075).
 - **Tests (97):**
   - `test_genai_validator.py` (48):
@@ -1229,7 +1230,7 @@ Open:
      are numbered in your edition.
   3. Report "all match" or the list of differences, plus the edition/amendment you used. Claude Code
      then updates the file, bumps `version`, sets `verified_against_standard: true` and logs a decision.
-- **HT-24 First real G1 run (F16; about 15 minutes; costs a few cents).** First answer P-20.
+- **HT-24 First real G1 run (F16; about 15 minutes; costs a few cents).**
   1. In the Anthropic Console, create an API key for this project and set a monthly spending
      limit (for example USD 5).
   2. In `.env` (never in chat), set `LLM_PROVIDER=claude` and `ANTHROPIC_API_KEY=<the key>`.
@@ -1256,6 +1257,9 @@ Open:
 - **Report wording (P-14, P-15):** describe the WQI as reduced-parameter, show the |Vi - Videal|
   fix and Si = acceptable limit, and explain with the example (pH 6.40 + TDS 920 → WQI 42.4 "Good"
   while the verdict is EXCEEDED) why the verdict always comes first.
+- **Report wording (P-20):** where the report says "temperature 0-0.3", add: current Claude
+  models do not accept a temperature setting, so none is sent; consistent, faithful wording is
+  enforced by the fixed prompt and the validator (Gemini still uses 0.2).
 - **Report wording (P-11):** wherever the project report says EC = TDS / 0.65, change it to the single
   factor 0.5 and add the one-line reason (it matches the TDS formula and the NaCl standard).
 - **HT-16 Tune QC thresholds (F05, after F01 has logged at least a few days).** Nothing to do now.
@@ -1295,3 +1299,4 @@ Open:
 | 2026-10-31 | S-13 | First real data end to end: board on 2.4 GHz hotspot → Firebase (rules) → ingestion → calibration/QC/chemistry/IS 10500/WQI; F02 IMPLEMENTED; HT-20 done |
 | 2026-10-31 | S-14 | F09: Streamlit dashboard (Live, Trends, Compliance + Calibration, Data & export), structured-result builder, synthetic demo dataset; Must pages verified on real data |
 | 2026-10-31 | S-15 | F16: LLMClient (Claude, Gemini; official libraries P-19), G1 reports in EN/HI/PA with the §8.2 prompt, mandatory validator, one retry, fixed templates, llm_log; 97 tests with simulated LLM answers; PROTOTYPE until the first real run (HT-24, P-20) |
+| 2026-10-31 | S-16 | P-20 approved: no temperature sent to Claude 5 models (config null); Gemini keeps 0.2 |
