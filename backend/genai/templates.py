@@ -184,7 +184,7 @@ TEXT: dict[str, dict[str, Any]] = {
 }
 
 
-def _limit(limit: dict[str, Any] | str, t: dict[str, Any]) -> str:
+def format_limit(limit: dict[str, Any] | str, t: dict[str, Any]) -> str:
     if "min" in limit and "max" in limit:
         return t["range"].format(min=limit["min"], max=limit["max"])
     if "max" in limit:
@@ -214,7 +214,7 @@ def template_report(result: StructuredResult, payload: dict[str, Any], language:
                     value=row["value"],
                     unit=unit,
                     status=row["status"],
-                    limit=_limit(row["acceptable_limit"], t),
+                    limit=format_limit(row["acceptable_limit"], t),
                 )
             )
     if payload["temperature_c"] is not None:

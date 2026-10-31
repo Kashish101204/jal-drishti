@@ -7,7 +7,7 @@
 #
 # Parameter keys are reading fields: ph, tds_ppm, turb_rel (relative turbidity, %), temp_c.
 
-version: "qc-2026-10-30"
+version: "qc-2026-10-31"  # 2026-10-31: alerts section added (F10)
 
 # Physical range check. Outside the range: flag bit set, value KEPT (§5.2).
 physical_range:
@@ -55,3 +55,26 @@ temperature_plausible: {min: 5, max: 40}   # PROVISIONAL
 
 # Days for the sensor-health score start at midnight IST (CLAUDE.md §6: displayed in IST).
 health_day_utc_offset_s: 19800      # +05:30
+
+# Alert rules (F10, blueprint §9.3). Loaded and validated by backend/alerts/settings.py.
+# Times are in seconds. Parameter keys are the IS 10500 parameters: ph, tds, turbidity.
+alerts:
+  # CLAUDE.md §7: while true, EVERY alert, summary and broadcast goes only to the team's test
+  # group (TELEGRAM_TEST_GROUP_ID), never to residents. Switch off only when the team decides to.
+  test_mode: true
+  confirm_readings: 2               # §9.3: "two consecutive confirming readings ... before CRITICAL"
+  permissible_for_s: 1800           # PROVISIONAL: "Permissible-only status for N minutes" -> WARNING
+  cooldown_s: 21600                 # §9.3: "for example 6 hours"
+  clear_after_s: 1800               # PROVISIONAL hysteresis: back inside the limit this long to clear
+  clear_margin:                     # PROVISIONAL hysteresis margin inside the acceptable limit
+    ph: 0.1                         # clears only within 6.6-8.4
+    tds: 25                         # clears only at or below 475 mg/L
+    turbidity: 0.1                  # clears only at or below 0.9 NTU (calibrated turbidity only)
+  data_gap_s: 900                   # PROVISIONAL: no reading for 15 min -> MAINTENANCE (admins)
+  not_assessable_s: 900             # PROVISIONAL: verdict NOT_ASSESSABLE for 15 min -> MAINTENANCE
+  health_warning_fraction: 0.2      # PROVISIONAL: a sensor fault-flagged in >= 20 % of today's
+  health_min_readings: 60           #   readings (at least this many) -> WARNING ("health degraded")
+  daily_summary_hour_ist: 8         # PROVISIONAL: INFO daily summary at 08:00 IST
+  broadcast_per_s: 25               # §9.3: the Bot API allows "roughly 30 messages per second"
+  max_retries_429: 3                # §9.3: "retry with back-off on 429"
+  report_cooldown_s: 600            # PROVISIONAL per-user limit on /report (a paid LLM call, §8.8)

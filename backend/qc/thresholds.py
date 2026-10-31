@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import yaml
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
@@ -63,6 +64,8 @@ class Thresholds(_Strict):
     gaps: Gaps
     temperature_plausible: Range
     health_day_utc_offset_s: int
+    # The alert-rule section (F10) is validated by backend/alerts/settings.py, not here.
+    alerts: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def _complete(self) -> Thresholds:

@@ -1603,3 +1603,176 @@ Rationale: The aim of a low temperature (consistent, factual wording) is enforce
 fixed §8.2 prompt plus the validator, which rejects any answer that changes a number or the verdict.
 Consequences / follow-ups: Report wording item added (architecture.md §11). Supersedes nothing; D-074
 already set the value to null pending this decision.
+
+---
+
+## Step S-17 — Telegram bot and alert engine   (2026-10-31)
+Feature(s): F10 (Telegram bot and alert engine)
+Blueprint sections: §9.1 (AlertChannel, Telegram, SMS stub), §9.2 (commands), §9.3 (severity table,
+hysteresis, cooldown, confirmation, recovery, quiet mode, Telegram limits), §9.4 (message design,
+alerts_log), §9.5 (outline), §9.6 (long polling), §9.7 (SMS as the deployment path), §4.2
+(subscribers, alerts_log), §4.3 (chat_id only, consent, deletion), §5.2 (flagged rows cannot alert on
+their own), §8.8 (privacy, cost, rate limits)
+Goal: The bot and the alert engine, testable without Telegram, safe by default (test group only),
+with the §9.3 anti-spam behaviour proven by tests.
+What was done:
+- P-21 raised and approved (matplotlib for the /trend image, D-079).
+- Library versions (D-080):
+  - python-telegram-bot[job-queue] 22.8, matplotlib 3.11.2, and their dependencies.
+  - contourpy 1.4.0 needs Python 3.12, so 1.3.3 is used.
+  - `python-dateutil` 3.0.0, installed earlier by pandas and 10 days old, was replaced by 2.9.0 and
+    pinned.
+  - `pip check` is clean.
+- Added the `alerts:` section to `config/thresholds.yaml` (version qc-2026-10-31). `test_mode: true`
+  comes first. The QC loader accepts the section; `backend/alerts/settings.py` validates it.
+- Tests first:
+  - `tests/test_alert_rules.py` (23), `tests/test_alert_engine.py` (30), `tests/test_bot.py` (18);
+  - `tests/alert_helpers.py`: SYNTHETIC readings judged by the real F07 engine, a fake channel.
+- Then implemented:
+  - `backend/alerts/{settings,log,subscribers,rules,messages,engine}.py`;
+  - `backend/alerts/channels/{base,telegram,sms_stub}.py`;
+  - `bot/{texts,commands,trend_chart,main}.py`.
+  - All 71 tests passed on the first run.
+- Two clean-ups:
+  - python-telegram-bot's own deprecation notice on `RetryAfter.retry_after` is silenced at the one
+    place it is read (both int and timedelta are handled);
+  - the tests build RetryAfter through a helper.
+- Added `scripts/telegram_chat_ids.py` (a team helper for HT-25) with one test (`test_bot.py` now 19).
+- Checked by hand, without Telegram:
+  - `/status` for today's real reading in English and Hindi;
+  - no alert decision on the real data (pH 7.73, TDS 205: nothing to report);
+  - the SYNTHETIC demo replayed up to its acid discharge. CRITICAL `exceeded:ph` fires at the third
+    minute: the first acid reading carries PH_RATE, which §5.2 excludes, and the next two confirm.
+    The English and Punjabi messages follow the §9.4 layout;
+  - the /trend PNG of 24 h of demo data looks right.
+Files created / changed:
+- Created:
+  - backend/alerts/settings.py, log.py, subscribers.py, rules.py, messages.py, engine.py;
+  - backend/alerts/channels/base.py, telegram.py, sms_stub.py;
+  - bot/texts.py, commands.py, trend_chart.py, main.py; scripts/telegram_chat_ids.py;
+  - tests/alert_helpers.py, test_alert_rules.py, test_alert_engine.py, test_bot.py.
+- Changed:
+  - config/thresholds.yaml; backend/qc/thresholds.py (accepts the alerts section);
+  - backend/genai/templates.py (`format_limit` made public for the alert messages);
+  - requirements.txt; architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows):
+- New tests before the code: modules missing.
+- After the code: `pytest tests/test_alert_rules.py tests/test_alert_engine.py tests/test_bot.py` →
+  71 passed.
+- `REQUIRE_EMULATOR=1 pytest -q` → 555 passed, 0 failed, 0 skipped.
+- With the chat-ID helper test: 556 in total; `test_bot.py` → 19 passed.
+- `ruff check .` → All checks passed; `black --check` → clean; `pip check` → no broken requirements.
+HUMAN TASKS raised: HT-25 Telegram setup (bot token, test group, chat IDs); HT-26 live checks in the
+test group with a real sample (pH 4.01 buffer → CRITICAL, back → recovery); HT-23 extended to the
+bot and alert texts.
+Status: PARTIAL. All code and offline tests are done. F10's "Done when" needs a real sample producing
+the correct alert in the test group, with cooldown, recovery and logging observed (HT-25, HT-26).
+
+### D-079 — matplotlib for the /trend chart image
+Type: APPROVED (P-21, approved by the team in the session, 2026-10-31: "A: matplotlib")
+Context: §9.2 asks for "Chart of the last 24 hours as an image". No approved library writes a PNG:
+Plotly needs kaleido (and recent kaleido needs Google Chrome).
+Options considered: A) matplotlib; B) Plotly + kaleido; C) text-only /trend.
+Decision: A. matplotlib is used only in `bot/trend_chart.py`, drawing off-screen (no display).
+Rationale: A pure pip install with no browser, and widely known, so it is easy to explain.
+Consequences / follow-ups: The dashboard keeps Plotly; the two charts show the same data and limits.
+
+### D-080 — F10 library versions
+Type: IN-SCOPE (pinning versions of approved libraries, CLAUDE.md §3.3)
+Decision:
+- python-telegram-bot[job-queue]==22.8 (2026-06-12). Its job-queue extra needs APScheduler >= 3.10.4
+  and < 3.12, which matches the existing 3.10.4 pin. Its rate-limiter extra is not used; throttling
+  is done by the engine.
+- matplotlib==3.11.2 (2026-09-11). Dependencies: contourpy==1.3.3 (1.4.0 needs Python 3.12),
+  fonttools==4.67.0 (4.68.0 is too new), kiwisolver==1.5.1, cycler==0.12.1, and pillow==11.3.0 (the
+  version already installed with Streamlit).
+- python-dateutil==2.9.0. 3.0.0 had come in unpinned with pandas and was only 10 days old, a major
+  version.
+Rationale: The 2-week rule and a reproducible install. The full suite passes on these versions.
+
+### D-081 — AlertChannel.send is async
+Type: IN-SCOPE
+Context: §9.1 shows `def send(self, recipient_id, text, *, lang) -> DeliveryResult`.
+python-telegram-bot 22 is asyncio-based.
+Decision: Same arguments and result, declared `async def`. DeliveryResult has status (sent / failed
+/ blocked), attempts and error. A 429 waits as long as Telegram asks, up to `max_retries_429` (3)
+retries; a 403 is "blocked"; other Telegram errors are "failed". The §4.2 `alerts_log` has
+delivered and failed columns but no blocked one, so blocked recipients count as failed and the
+subscriber row gets `blocked = 1`.
+Rationale: An async channel fits the library without threads; the interface meaning is unchanged.
+
+### D-082 — Alert messages are fixed templates; G1 for /report and the daily summary
+Type: IN-SCOPE (§9.4: "produced through G1 ... or from fixed templates")
+Decision:
+- Alert messages follow the §9.4 layout as fixed EN/HI/PA templates (`backend/alerts/messages.py`):
+  - the verdict sentence and advice are those of the G1 templates (`backend/genai/templates.py`);
+  - the numbers come from the G1 display JSON (D-075);
+  - every message carries the data time (IST) and the "single sensor node" note.
+- "What to do" uses the fixed advice per verdict; §9.4's RAG-grounded advice needs F19.
+- /report and the INFO daily summary use G1 (validated LLM text, or its template).
+- Admin-only MAINTENANCE messages are in English.
+Rationale: Alerts must be immediate, free and always correct. An LLM call per alert would add
+latency, cost and a failure point to the most important message.
+Consequences / follow-ups: HT-23 covers the new texts.
+
+### D-083 — Alert rules and where their state lives
+Type: IN-SCOPE (implements §9.3; settings in config/thresholds.yaml, PROVISIONAL where not from §9.3)
+Decision:
+- **CRITICAL `exceeded:<p>`:** EXCEEDED on `confirm_readings` (2) consecutive readings (gap <=
+  1.5 x the sample interval) with no fault flag for that sensor, or on one such reading while
+  another parameter, also without a fault flag, is above its acceptable limit.
+  - Fault flags block; the calibration status "TDS uncorrected" does not (§5.2, F05 D-036).
+- **WARNING:**
+  - `permissible:<p>` after 30 min above the acceptable limit, not sent while `exceeded:<p>` is
+    active;
+  - `sensor_health:<sensor>:<IST day>` when at least 20 % of at least 60 readings today are
+    fault-flagged; once per sensor per day.
+- **MAINTENANCE (admins only):**
+  - `data_gap` after 15 min without a reading. Water rules are then skipped, so stale data never
+    raises a fresh alert.
+  - `not_assessable` after 15 min with verdict NOT_ASSESSABLE.
+  - Both send an INFO recovery to admins when they clear.
+- **Cooldown:** 6 h for the same rule and level while it is still active. A new episode after a
+  recovery is sent at once: residents must learn of it, and the hysteresis already prevents
+  flapping.
+- **Hysteresis:** an alert clears after 30 min of readings inside the acceptable limit by a margin
+  (pH 0.1, TDS 25 mg/L, turbidity 0.1 NTU) without fault flags. Then one recovery `recovered:<p>`
+  goes to the audience of the highest level that was active.
+- **State:** derived from `alerts_log`. A rule is active if its last row is newer than the last
+  `recovered:<key>` row. Quiet mode is stored as `quiet_mode:on/off` rows. No new table.
+- **Not yet:** the WARNINGs for "forecast crosses limit" and "moderate anomaly" arrive with F14 and
+  F11.
+Rationale: Small, tested functions over data that already exists; restarts neither repeat nor
+forget alerts.
+Consequences / follow-ups: HT-16 extends to tuning the PROVISIONAL alert values once real alerts
+are observed.
+
+### D-084 — Safety and privacy defaults for the bot
+Type: IN-SCOPE (CLAUDE.md §7, blueprint §4.3, §8.8)
+Decision:
+- **Test mode** (`alerts.test_mode: true`): every alert, summary and broadcast goes only to
+  `TELEGRAM_TEST_GROUP_ID`, once per language, headed "TEST MODE (live: N recipients)". With no
+  test group set, nothing is sent but the decision is logged. Only the team switches it off.
+- **Consent:** nothing is stored until the person presses "I agree", and the consent time is
+  recorded. /stop deletes the row.
+- **Logs:** chat IDs are SHA-256-hashed in the bot's logs. The `httpx` logger is raised to WARNING,
+  because its INFO lines contain the request URL with the bot token.
+- **Rate limits:** /report (a possibly paid LLM call) is limited to 1 per user per 10 min. Admin
+  commands work only for `TELEGRAM_ADMIN_CHAT_IDS`.
+Rationale: No resident can receive a message during development, and no secret or chat ID reaches
+a log.
+
+### D-085 — Bot structure
+Type: IN-SCOPE (§9.5 outline, §12.1 `bot/`)
+Decision:
+- **Command logic:** `bot/commands.py` holds plain functions returning a `Reply` (text, buttons,
+  photo, outgoing broadcast), tested without Telegram.
+- **Wiring:** `bot/main.py` connects them to python-telegram-bot. Commands run in worker threads,
+  each with its own SQLite connection.
+- **Jobs:** a JobQueue job checks every area's devices every 60 s, and the daily summary runs at
+  08:00 IST. Long polling (§9.6).
+- **Areas:** /status, /report and /trend use the subscriber's area, or the only area when there is
+  just one, and its first device.
+- **Assistant:** /ask and free text answer "not available yet" until F17.
+Consequences / follow-ups: F17 plugs into `cmd.ask`, F22 into /report (PDF), and F09's Alerts page
+can now read `alerts_log`.

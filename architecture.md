@@ -45,8 +45,13 @@ IS 10500 → WQI.
   Hindi and Punjabi, a mandatory validator, one retry and fixed templates. Tested with simulated
   LLM answers only; the first real API run waits for the team's API key (HT-24).
 
-Not built yet: analytics/ML, Telegram/SMS alerts, PDF reports and the other GenAI features
-(F17-F21).
+- **F10 Telegram bot and alert engine:** the §9.2 commands, the §9.3 alert rules (confirmation,
+  hysteresis, cooldown, escalation, recovery, quiet mode) and EN/HI/PA messages. It is in TEST
+  MODE: everything goes only to the team's test group until the team switches it off. Not yet
+  run against Telegram (needs the bot token and test group, HT-25 / HT-26).
+
+Not built yet: analytics/ML, PDF reports and the other GenAI features (F17-F21). The SMS
+channel is a disabled stub (§9.1).
 
 ---
 
@@ -62,7 +67,7 @@ flowchart LR
   CHEM --> COMP["IS 10500 compliance -> compliance table (F07, built)"] --> WQI["WQI -> wqi table (F08, built)"] --> AN["analytics / ML (F11-F15)"]
   AN --> SR[["STRUCTURED RESULT (F03, built: schema 1.0.0)"]]
   SR --> GEN["GenAI: G1 reports (F16, built); F17-F21 not built"]
-  SR --> TG["Telegram alerts (F10)"]
+  SR --> TG["Telegram bot + alerts (F10, built; test mode)"]
   SR --> DB["Dashboard (F09, built)"]
   SR --> PDF["PDF reports (F22)"]
 ```
@@ -119,8 +124,20 @@ jal-drishti/
     genai/templates.py            fixed EN/HI/PA template reports (fallback) (F16)
     genai/g1_report.py            G1 flow: LLM -> validator -> retry -> template; command line (F16)
     genai/llm_log.py              writes every LLM call to llm_log (hashes only) (F16)
-    genai/rag/  alerts/ alerts/channels/  reports/{templates,fonts}/  api/    empty
-  bot/                            empty package
+    alerts/settings.py            alert settings from config/thresholds.yaml `alerts:` (F10)
+    alerts/rules.py               §9.3 rules: severity, confirmation, cooldown, hysteresis (F10)
+    alerts/engine.py              recipients, test/quiet mode, throttled delivery, daily summary (F10)
+    alerts/messages.py            §9.4 alert and /status messages in EN/HI/PA (F10)
+    alerts/subscribers.py         subscriber records: consent, language, level, delete (F10)
+    alerts/log.py                 alerts_log rows, quiet mode, delivery statistics (F10)
+    alerts/channels/base.py       AlertChannel interface, DeliveryResult (F10)
+    alerts/channels/telegram.py   TelegramChannel: 429 back-off, 403 -> blocked (F10)
+    alerts/channels/sms_stub.py   SmsChannel, disabled stub (F10)
+    genai/rag/  reports/{templates,fonts}/  api/    empty
+  bot/main.py                     python-telegram-bot handlers and the alert jobs (F10)
+  bot/commands.py                 what each command does, as testable functions (F10)
+  bot/texts.py                    bot interface texts in EN/HI/PA (F10)
+  bot/trend_chart.py              /trend PNG chart with matplotlib (F10, P-21)
   dashboard/app.py                Streamlit entry point: data source, page, render (F09)
   dashboard/views.py              the pages: Live, Trends, Compliance, Calibration, Data & export, ... (F09)
   dashboard/data.py               tested data functions behind the pages (F09)
@@ -129,9 +146,10 @@ jal-drishti/
   scripts/set_device_claim.py     one-time: tag a device's Firebase account with its device_id (F02)
   scripts/calibrate.py            team calibration command: fit, save, window-stats, validate (F04)
   scripts/make_demo_data.py       builds the SYNTHETIC demo database data/synthetic/demo.sqlite (F09)
+  scripts/telegram_chat_ids.py    team helper: lists chat IDs that messaged the bot, for .env (F10)
   config/README.md                config files added by later features
   config/database.rules.json      Firebase Realtime Database security rules (F02)
-  config/thresholds.yaml          QC thresholds, each with its source (F05)
+  config/thresholds.yaml          QC thresholds (F05) and alert-rule settings (F10), each with its source
   config/chemistry.yaml           the single EC<->TDS factor k = 0.5 (F06, P-11)
   config/limits_is10500.json      IS 10500:2012 limits + not-assessed list, versioned (F07)
   config/areas.json               areas and their devices; the pilot area name is a placeholder (F09)
@@ -148,6 +166,7 @@ jal-drishti/
   tests/test_compliance.py  tests/test_wqi.py  tests/test_firmware_constants.py
   tests/test_results_builder.py  tests/test_dashboard.py
   tests/genai_helpers.py  tests/test_genai_{validator,client,report}.py
+  tests/alert_helpers.py  tests/test_alert_rules.py  tests/test_alert_engine.py  tests/test_bot.py
 ```
 
 ---
@@ -166,7 +185,7 @@ jal-drishti/
 | F07 | IS 10500 compliance engine | Must | PROTOTYPE (built + tested incl. §6.1 example; limits/list to verify, HT-18) |
 | F08 | Water Quality Index | Must | IMPLEMENTED (P-14 fixes; not computable until TDS is calibrated, P-15) |
 | F09 | Dashboard | Must / Should | IMPLEMENTED (Must pages on real data; Analytics/Assistant/Alerts await F10-F17) |
-| F10 | Telegram bot and alert engine | Must | PLANNED |
+| F10 | Telegram bot and alert engine | Must | PROTOTYPE (built and tested offline; test mode on; live Telegram checks HT-25 / HT-26 pending) |
 | F11 | Anomaly and change-point detection | Should | PLANNED |
 | F12 | Source attribution (rule-based) | Should | PLANNED |
 | F13 | Pollution classification | Should / If time | PLANNED |
@@ -915,6 +934,117 @@ jal-drishti/
   - Every call is logged with hashes, the validation result, the latency and the model, so the §8.9
     pass rate can be measured later without storing any text.
 
+### 5.11 Telegram bot and alert engine (F10)
+
+- **Purpose and status:** tells residents of the pilot area, in their language, when the water does
+  not meet IS 10500, and answers simple commands (§9). PROTOTYPE: everything is built and tested
+  without Telegram. The real bot has not run yet (needs the token and the test group, HT-25), and
+  `test_mode` is on, so every message goes only to the team's test group (CLAUDE.md §7).
+- **Inputs:**
+  - the processed store: `compliance` statuses, `readings_clean` values and flags, `subscribers`,
+    `alerts_log`;
+  - `config/thresholds.yaml` (`alerts:`) and `config/areas.json`;
+  - `.env`: `TELEGRAM_TOKEN`, `TELEGRAM_ADMIN_CHAT_IDS`, `TELEGRAM_TEST_GROUP_ID`, `DATABASE_URL`.
+- **Outputs:** Telegram messages, the /trend PNG, `subscribers` rows, and one `alerts_log` row per
+  alert decision (recipients, delivered, failed).
+- **Key files:** `backend/alerts/{rules,engine,messages,subscribers,log,settings}.py`,
+  `backend/alerts/channels/{base,telegram,sms_stub}.py`, `bot/{main,commands,texts,trend_chart}.py`.
+- **Alert rules (`rules.py`, §9.3; tests written first):**
+  - CRITICAL `exceeded:<p>`: IS 10500 EXCEEDED on 2 consecutive readings without a fault flag for
+    that sensor, or on one such reading while another parameter is above its acceptable limit
+    (the corroborating parameter).
+    - "TDS uncorrected" is a calibration status, not a fault, so it does not block an alert.
+    - A spike or jump flag does block, so CRITICAL comes about 2 minutes after a sudden change.
+  - WARNING `permissible:<p>`: above the acceptable limit (but not confirmed EXCEEDED) for 30
+    minutes. WARNING `sensor_health:<sensor>:<day>`: a sensor fault-flagged in at least 20 % of at
+    least 60 readings today (once per sensor per day).
+  - MAINTENANCE (admins only): `data_gap`, no reading for 15 minutes (older readings then raise no
+    water alerts); `not_assessable`, nothing assessable for 15 minutes.
+  - Anti-spam:
+    - cooldown: a rule that is still active is repeated at the same level only after 6 h;
+    - escalation from WARNING to CRITICAL is always sent;
+    - no WARNING for a parameter while its CRITICAL is active;
+    - hysteresis: an alert clears only after 30 minutes inside the acceptable limit with a margin
+      (pH 6.6-8.4, TDS <= 475 mg/L), then one INFO recovery message (`recovered:<p>`) goes to
+      everyone who got the alert;
+    - after a recovery, a new episode is always sent (D-083).
+  - The state comes from `alerts_log`, so it survives a restart and needs no extra table.
+  - Not yet: forecast-crossing and anomaly WARNINGs (they arrive with F14 / F11).
+- **Delivery (`engine.py`):**
+  - Recipients follow the §9.3 table: CRITICAL to every subscriber in the area; WARNING to
+    "WARNING and above" subscribers; admins get both; MAINTENANCE goes to admins only.
+  - Quiet mode (/mute) removes residents, not admins.
+  - Messages are throttled to 25 per second (§9.3). A 429 waits as Telegram asks (up to 3 tries);
+    a 403 marks the subscriber blocked.
+  - Test mode sends each alert to the test group only, once per language, headed "TEST MODE (live:
+    N recipients)".
+  - Daily summary at 08:00 IST: the G1 report (LLM if configured, else the template) to
+    subscribers who chose "all".
+- **Messages (`messages.py`, §9.4):** fixed templates in English, Hindi and Punjabi.
+  - Header: severity, area, data time (IST); then what happened; then the verdict sentence from
+    the engine; then the readings, advice, the "single sensor node" note and the /status line.
+  - The numbers are the same rounded values as the G1 display JSON.
+  - Admin (MAINTENANCE) messages are English only.
+- **Bot (§9.2):**
+  - `/start` explains the alerts and exactly what is stored.
+  - `/subscribe` is area, then language, then "I agree"; nothing is stored before that, and the
+    consent time is recorded (§4.3).
+  - `/status`; `/report` (G1, limited to 1 per user per 10 min); `/trend` (PNG of the last 24 h);
+    `/language`; `/severity` (CRITICAL only / WARNING and above / all incl. daily summary).
+  - `/stop` deletes the record; `/help`. `/ask` and free text say "not available yet" until F17.
+  - Admin: `/stats`, `/mute on|off`, `/broadcast <text>`.
+  - Chat IDs are hashed in the bot's logs (§8.8), and the HTTP library's request log (which would
+    show the bot token) is turned off.
+- **Config:** `alerts:` in `config/thresholds.yaml`.
+  - From the blueprint: 2 confirming readings, the 6 h cooldown, 25 messages per second (under
+    Telegram's ~30).
+  - PROVISIONAL, to be tuned (HT-16): 30 min permissible, 30 min and the margins to clear,
+    15 min gap / not assessable, health 20 % of 60 readings, summary 08:00 IST, /report 10 min.
+- **Tests (72):**
+  - `test_alert_rules.py` (23):
+    - no alert for normal water or a single EXCEEDED reading; 2 in a row or a corroborating
+      parameter gives CRITICAL;
+    - a fault flag or a 10-minute gap breaks confirmation, while "TDS uncorrected" does not;
+    - WARNING after 30 but not 20 minutes;
+    - cooldown then a reminder after 6 h; escalation; no WARNING under an active CRITICAL;
+    - the hysteresis margin, the full clear time, a single recovery, a new episode after recovery;
+    - data gap (and stale data skipped), data returning, not-assessable, sensor health once a day.
+  - `test_alert_engine.py` (30):
+    - recipients for every level, quiet mode, an admin who is also a subscriber;
+    - live delivery logged with 403 -> blocked; test mode (all languages, English-only
+      maintenance, no test group), throttling;
+    - the whole loop with cooldown, the daily summary, broadcast;
+    - the §9.4 message layout in three languages; recovery and maintenance messages;
+    - `/status` verdict-first; Telegram 429 retry and give-up, 403, other errors; the SMS stub;
+      the subscriber store.
+  - `test_bot.py` (19): start text in three languages; the consent flow (nothing stored before
+    "I agree"); refusal of unknown choices; /stop deletes; language and level changes; /status;
+    the /report rate limit; the /trend PNG and its no-data case; /ask; /help; admin-only commands;
+    /mute; /stats; /broadcast; every command registered in the Application; the chat-ID helper.
+  - Checked once by hand:
+    - `/status` text for today's real reading in English and Hindi;
+    - a CRITICAL alert replayed from the SYNTHETIC demo's acid discharge, in English and Punjabi
+      (fires at the third minute: the first reading carries PH_RATE);
+    - the /trend PNG for 24 h of demo data.
+- **Known limitations:**
+  - Not yet run against Telegram (HT-25, HT-26).
+  - One device per area is used for /status, /report and /trend (the pilot has one).
+  - Alerts are checked once a minute.
+  - The daily-summary LLM call blocks the bot for its duration once a day.
+  - Hindi and Punjabi texts need native-speaker review (HT-23).
+  - Thresholds are PROVISIONAL.
+- **Viva notes:**
+  - The bot never judges the water. It reads the statuses the IS 10500 engine stored and applies
+    the §9.3 rules: confirmation, cooldown, hysteresis.
+  - Every rule is a small, tested function. The alert state lives in `alerts_log`, so a restart
+    neither repeats nor forgets alerts.
+  - Privacy:
+    - only chat ID, area, language, level and consent time are stored;
+    - nothing is stored before "I agree", and /stop deletes the record;
+    - chat IDs are hashed in the logs.
+  - Test mode guarantees that no resident gets a message before the team has checked everything
+    in its own group.
+
 ---
 
 ## 6. Data model
@@ -962,6 +1092,12 @@ implausible. The backend range check also sets 1/2/4. Which bits belong to which
 `readings_raw` (P-3), `readings_clean`, `compliance`, `wqi`, `events`, `forecasts`, `subscribers`,
 `alerts_log`, `calibration_history`, `llm_log`. Full DDL with comments in `backend/store.py`. Notes:
 - `events` adds `magnitude`, `parameters`, `cause_category` and `cause_confidence` (named in §7.1).
+- `subscribers` (F10): `severity_min` is INFO (all, incl. the daily summary), WARNING (default) or
+  CRITICAL; `blocked` is set after a Telegram 403. /stop deletes the row.
+- `alerts_log` (F10): one row per alert decision. `rule_id` is e.g. `exceeded:ph`,
+  `permissible:tds`, `recovered:ph`, `data_gap`, `sensor_health:ph:2026-10-31`, `daily_summary`,
+  `broadcast`, or `quiet_mode:on` / `quiet_mode:off` (quiet mode). `failed` includes blocked
+  recipients (the table has no separate column). `message_hash` is SHA-256 of the English text.
 - `llm_log` (F16): one row per LLM call. `task` is e.g. `G1:hi`; prompt and output are stored only
   as SHA-256 hashes. `validation_passed` is 1 or 0, or NULL when the call failed (no answer).
 - `forecasts` adds `yhat_lower` and `yhat_upper` (§8.3 "error bar").
@@ -991,7 +1127,10 @@ implausible. The backend range check also sets 1/2/4. Which bits belong to which
 - Implemented by `ClaudeClient` and `GeminiClient`, and by a scripted fake in the tests.
 - `client_from_env()` picks the client from `LLM_PROVIDER`; empty means no LLM (templates only).
 
-Not built yet: `AlertChannel` (§9.1, F10).
+**AlertChannel (§9.1, F10):** `backend/alerts/channels/base.py`.
+- `async send(recipient_id, text, *, lang) -> DeliveryResult` (status sent / failed / blocked,
+  attempts, error). It is async because python-telegram-bot is (D-081).
+- Implemented by `TelegramChannel` and `SmsChannel` (a disabled stub), and by a fake in the tests.
 
 ---
 
@@ -1089,7 +1228,10 @@ http://localhost:8501). Choose "Live database" (needs the ingestion worker runni
 Each language makes one or two paid API calls when `LLM_PROVIDER` is set. Add `--template-only`
 for the fixed templates (no API call), or `--db data/synthetic/demo.sqlite` for the demo data.
 
-**Bot:** not built yet.
+**Bot (F10):** after HT-25, run the ingestion worker and, in a second terminal,
+`python -m bot.main`. While `alerts.test_mode` is true in `config/thresholds.yaml`, alerts,
+summaries and broadcasts go only to `TELEGRAM_TEST_GROUP_ID`. Chat IDs for `.env`:
+`python -m scripts.telegram_chat_ids` (stop the bot first).
 
 ---
 
@@ -1245,7 +1387,30 @@ Open:
      and the disclaimer in `backend/genai/prompts.py`.
   3. Checks the "safe" word list in `backend/genai/validator.py` (`_SAFE_CLAIMS`): are common ways
      of saying "safe" or "drinkable" missing?
-  4. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
+  4. Also reads the bot texts in `bot/texts.py` and the alert texts in
+     `backend/alerts/messages.py` (F10).
+  5. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
+- **HT-25 Telegram setup (F10 team prerequisites; about 15 minutes).**
+  1. In Telegram, open @BotFather, send /newbot and follow the steps. Put the token in `.env` as
+     `TELEGRAM_TOKEN=` (never in chat).
+  2. Create a private group (e.g. "JAL-DRISHTI test"), add the bot and all team members.
+  3. Each member sends any message to the bot, and one member writes in the group. Then run
+     `python -m scripts.telegram_chat_ids` and copy the IDs into `.env`: the group's
+     (negative) ID as `TELEGRAM_TEST_GROUP_ID`, the members' IDs, comma-separated, as
+     `TELEGRAM_ADMIN_CHAT_IDS`.
+  4. Tell Claude Code "HT-25 done" (no IDs or token needed in chat).
+- **HT-26 F10 live checks in the test group (after HT-25; about 1 hour, mostly waiting).**
+  Start the ingestion worker and `python -m bot.main` (test mode stays on).
+  1. In a private chat with the bot, try /start, /subscribe (each language once), /status,
+     /report, /trend, /language, /severity, /help, /stop. Admins: /stats, /mute on and off,
+     /broadcast hello.
+  2. Real-sample alert: put the pH probe in the pH 4.01 buffer for 5 minutes. Within about 3
+     minutes a "[CRITICAL]" message should reach the test group, once in each language.
+  3. Rinse and put the probe back in normal water. About 30 minutes later a "[INFO] Back to
+     normal" message should arrive, once per language, and nothing in between (cooldown).
+  4. Report: did each step happen, how do the messages look on a phone, and any wording issues.
+     Then the team decides when to switch `test_mode` off (Claude Code changes it only on
+     your instruction).
 - **HT-22 Name the pilot location (F09; 1 minute).** Tell Claude Code the real name of the monitored
   location (e.g. "TIET hostel water tank"), to replace the placeholder in `config/areas.json`.
 - **HT-17 Verify the DO-saturation table (F06; about 10 minutes; no hardware).** In APHA Standard Methods,
@@ -1300,3 +1465,4 @@ Open:
 | 2026-10-31 | S-14 | F09: Streamlit dashboard (Live, Trends, Compliance + Calibration, Data & export), structured-result builder, synthetic demo dataset; Must pages verified on real data |
 | 2026-10-31 | S-15 | F16: LLMClient (Claude, Gemini; official libraries P-19), G1 reports in EN/HI/PA with the §8.2 prompt, mandatory validator, one retry, fixed templates, llm_log; 97 tests with simulated LLM answers; PROTOTYPE until the first real run (HT-24, P-20) |
 | 2026-10-31 | S-16 | P-20 approved: no temperature sent to Claude 5 models (config null); Gemini keeps 0.2 |
+| 2026-10-31 | S-17 | F10: alert engine (§9.3 rules, cooldown, hysteresis, recovery, quiet mode), AlertChannel with Telegram and SMS stub, bot commands (§9.2), EN/HI/PA messages, /trend chart (P-21 matplotlib); test mode on; 72 tests; PROTOTYPE until HT-25/26 |
