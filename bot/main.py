@@ -192,6 +192,7 @@ def schedule_jobs(
                             admins=sorted(ctx.admins),
                             test_group=test_group,
                             source=ctx.source,
+                            llm_client=ctx.llm_client,  # G5 checklists (F20)
                         )
                     except Exception:  # one device's problem must not stop the others
                         log.exception("alert check failed for %s", device_id)

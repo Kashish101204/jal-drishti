@@ -232,3 +232,52 @@ def test_assistant_page_answers_drinking_questions_with_the_verdict_first(demo_d
     assert not at.exception
     answers = [m.value for m in at.markdown]
     assert any(a.startswith("IS 10500 verdict:") for a in answers)
+
+
+# --- F20 maintenance (Admin page) ------------------------------------------------------------
+
+
+@pytest.fixture
+def faulty_db(tmp_path) -> Path:
+    """SYNTHETIC: a TDS probe stuck at zero (QC flatline flag), no calibration."""
+    from backend.structured_result import QualityFlag
+    from tests.alert_helpers import STEP, run
+
+    path = tmp_path / "faulty.sqlite"
+    connection = store.connect(path)
+    last = run(connection, 30)
+    run(connection, 20, start=last + STEP, tds=0.0, flag=int(QualityFlag.TDS_FLATLINE))
+    connection.close()
+    return path
+
+
+def test_admin_page_saves_a_checklist_and_closes_it(faulty_db):
+    at = run_page(faulty_db, "Admin")
+    shown = " ".join(t.value for t in at.text)
+    assert "Sensor check: TDS" in shown and "TDS probe out of the water or dry" in shown
+    assert any("DRAFT" in w.value for w in at.warning)  # HT-29
+    at.button(key="save-tds").click().run(timeout=60)
+    assert any("entry #1" in s.value for s in at.success)
+
+    at.text_input[0].input("Asha")
+    at.text_area[0].input("The probe was out of the water.")
+    next(b for b in at.button if b.label == "Mark done").click().run(timeout=60)
+    assert not at.exception
+    connection = store.connect(faulty_db)
+    row = connection.execute("SELECT status, done_by FROM maintenance_log").fetchone()
+    connection.close()
+    assert tuple(row) == ("done", "Asha")
+
+
+# --- F22 PDF button (Data & export) ----------------------------------------------------------
+
+
+def test_export_page_makes_a_pdf_report(demo_db):
+    at = run_page(demo_db, "Data & export")
+    at.selectbox(key="pdf_lang").set_value("hi")
+    next(b for b in at.button if b.label == "Make PDF report").click().run(timeout=60)
+    assert not at.exception
+    name, pdf = at.session_state["pdf"]
+    assert name.startswith("SYNTHETIC_jd-node-01_daily_") and name.endswith("_hi.pdf")
+    assert pdf.startswith(b"%PDF")
+    assert len(at.get("download_button")) == 3  # raw CSV, cleaned CSV, the PDF

@@ -1,0 +1,180 @@
+# Sensor-health knowledge base (F20, blueprint §8.6): failure causes and what to try.
+# Loaded and validated by backend/genai/sensor_health.py.
+#
+# DRAFT written by Claude Code from the blueprint's example ("TDS flatlined at zero: probe dry, loose
+# signal wire, or module power issue") and the problems met while bringing up this node (pH module
+# unplugged, hotspot on 5 GHz). The blueprint asks for a knowledge base WRITTEN BY THE TEAM: review,
+# correct and extend every entry (HUMAN TASK HT-29), then set `draft: false`.
+#
+# Hardware is frozen: these are checks and maintenance only, never wiring or component changes.
+#
+# Each entry: id, sensor (ph | tds | turbidity | temperature | node), the symptoms it explains,
+# priority (1 = try first: quick, cheap, most likely), a title and the steps. Every symptom the
+# diagnosis can report for a sensor must be covered by at least one entry (tests check this).
+# Symptoms come from the QC flags (F05), today's health score, calibration age and the data flow:
+#   flatline, spike, rate_jump, out_of_range, adc_saturated, reads_zero, low_health,
+#   calibration_old, uncorrected, sensor_error, implausible, drift, no_data, not_assessable
+
+version: "kb-2026-10-31"
+draft: true
+
+diagnosis:
+  recent_s: 3600 # PROVISIONAL: QC flags in the last hour of readings make a symptom
+  min_readings: 30 # PROVISIONAL: today's health score counts only with this many readings
+  low_health_score: 80 # PROVISIONAL: below this (0-100) the sensor gets "low_health"
+  no_data_s: 900 # PROVISIONAL: as alerts.data_gap_s
+  drift_lookback_s: 259200 # PROVISIONAL: a drift event (F11) in the last 3 days
+  calibration_max_age_days: # PROVISIONAL: older (or never) gives "calibration_old"
+    ph: 30
+    tds: 90
+  reads_zero_max: # PROVISIONAL: a latest value at or below this "reads zero"
+    ph: 0.5
+    tds_ppm: 1.0
+
+entries:
+  # --- TDS (the blueprint's example) -------------------------------------------------------------
+  - id: tds_probe_dry
+    sensor: tds
+    symptoms: [flatline, reads_zero]
+    priority: 1
+    title: TDS probe out of the water or dry
+    steps:
+      - Check that the TDS probe tip is fully under the water surface.
+      - If it was dry, put it back and watch /status; the value should rise above zero.
+  - id: tds_signal_wire
+    sensor: tds
+    symptoms: [flatline, reads_zero, spike, rate_jump, out_of_range]
+    priority: 2
+    title: Loose TDS signal wire or probe connector
+    steps:
+      - With the node switched off, reseat the TDS module's signal wire (GPIO35) and the probe connector.
+      - Switch on and check that the TDS value changes on /status.
+  - id: tds_module_power
+    sensor: tds
+    symptoms: [flatline, reads_zero, adc_saturated, out_of_range]
+    priority: 3
+    title: TDS module without power
+    steps:
+      - Check the TDS module's power and ground wires to the ESP32.
+      - If the module has an indicator LED, check that it is on.
+  - id: tds_ph_interference
+    sensor: tds
+    symptoms: [spike, low_health]
+    priority: 4
+    title: Interference between the pH and TDS probes
+    steps:
+      - Log a few minutes with the TDS probe in the water and then out of it, and compare the pH
+        readings (the interference test in architecture.md section 11).
+  - id: tds_calibration
+    sensor: tds
+    symptoms: [uncorrected, calibration_old, low_health, drift]
+    priority: 5
+    title: TDS not calibrated against reference solutions
+    steps:
+      - Do the TDS calibration with the NaCl standard and its dilutions (calibration tasks in
+        architecture.md section 11), then run scripts/calibrate.py.
+
+  # --- pH ----------------------------------------------------------------------------------------
+  - id: ph_module_power
+    sensor: ph
+    symptoms: [adc_saturated, out_of_range, flatline, reads_zero]
+    priority: 1
+    title: pH module without power
+    steps:
+      - Check that the pH module's power adapter is plugged in and its LED is on (this is what
+        stopped the pH readings on 31 Oct 2026).
+  - id: ph_probe_dry
+    sensor: ph
+    symptoms: [flatline, out_of_range, drift]
+    priority: 2
+    title: pH probe tip dry, dirty or damaged
+    steps:
+      - Keep the glass bulb wet; keep it in storage solution whenever it is out of the water.
+      - Rinse the bulb with distilled water and look for cracks or deposits.
+  - id: ph_connector
+    sensor: ph
+    symptoms: [spike, rate_jump, flatline]
+    priority: 3
+    title: Loose pH connector or signal wire
+    steps:
+      - With the node switched off, reseat the BNC connector and the signal wire (GPIO33).
+  - id: ph_calibration
+    sensor: ph
+    symptoms: [calibration_old, drift, low_health]
+    priority: 4
+    title: pH calibration due
+    steps:
+      - Recalibrate with the 4.01, 6.86 and 9.18 buffers using scripts/calibrate.py.
+
+  # --- turbidity ---------------------------------------------------------------------------------
+  - id: turb_window_dirty
+    sensor: turbidity
+    symptoms: [drift, low_health, spike]
+    priority: 1
+    title: Turbidity sensor window dirty or covered
+    steps:
+      - Wipe the sensor's optical window with a soft cloth and clean water.
+      - Check for bubbles or debris in the sensing gap.
+  - id: turb_ambient_light
+    sensor: turbidity
+    symptoms: [spike, rate_jump]
+    priority: 2
+    title: Direct light on the turbidity sensor
+    steps:
+      - Shade the sensor from direct sunlight or room light.
+  - id: turb_wire
+    sensor: turbidity
+    symptoms: [flatline, out_of_range, adc_saturated]
+    priority: 3
+    title: Turbidity signal or power wire
+    steps:
+      - With the node switched off, reseat the turbidity module's signal wire (GPIO32), power and
+        ground.
+
+  # --- temperature -------------------------------------------------------------------------------
+  - id: temp_cable
+    sensor: temperature
+    symptoms: [sensor_error, implausible, out_of_range, low_health]
+    priority: 1
+    title: DS18B20 cable or connector
+    steps:
+      - With the node switched off, check the DS18B20 cable and its connection (GPIO13).
+      - A reading of -127 or 85 degrees means the sensor is not being read correctly.
+  - id: temp_out_of_water
+    sensor: temperature
+    symptoms: [implausible, spike, rate_jump, drift]
+    priority: 2
+    title: Temperature probe out of the water
+    steps:
+      - Make sure the probe is under water, not in air or direct sunlight.
+
+  # --- the node as a whole -----------------------------------------------------------------------
+  - id: node_power
+    sensor: node
+    symptoms: [no_data]
+    priority: 1
+    title: Node without power
+    steps:
+      - Check the node's power supply and that its power LED is on.
+  - id: node_wifi
+    sensor: node
+    symptoms: [no_data]
+    priority: 2
+    title: Node not on Wi-Fi
+    steps:
+      - Check that the hotspot is on, in range and on 2.4 GHz (the ESP32 cannot use 5 GHz).
+  - id: worker_stopped
+    sensor: node
+    symptoms: [no_data]
+    priority: 3
+    title: Ingestion worker not running
+    steps:
+      - Check that python -m backend.ingest.worker is running on the laptop and can reach Firebase.
+  - id: analog_power
+    sensor: node
+    symptoms: [not_assessable, adc_saturated]
+    priority: 1
+    title: Shared power of the analog sensors
+    steps:
+      - All analog channels failed together. Check the common power and ground of the sensor
+        modules and the ESP32's supply.

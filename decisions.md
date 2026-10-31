@@ -2286,3 +2286,160 @@ Decision:
   to `docs/evaluation.md`.
 Rationale: A repeatable measurement at a known, small cost, run only with the team's approval.
 Consequences / follow-ups: HT-28.
+
+---
+
+## Step S-22 — Sensor-health assistant (G5) and maintenance log   (2026-10-31)
+Feature(s): F20 (sensor-health assistant, G5); F10 MAINTENANCE messages; F09 Admin page and PDF
+button (F22)
+Blueprint sections: §8.6 (G5), §9.3 (MAINTENANCE: "Sensor-health checklist (G5)", admins only),
+§5.2 (QC flags, daily health score), §8.1 / §8.8 (LLMClient, llm_log, fallback), §10.1 (Admin,
+Data export "PDF button"), §4.2 (processed store)
+Goal: An ordered troubleshooting checklist built only from a team-written knowledge base, from
+the QC flags, health scores and calibration age, with the LLM limited to ordering and explaining
+it, and a maintenance log.
+What was done:
+- P-25 approved (A: a new SQLite `maintenance_log` table); logged as D-104.
+- Tests first: `tests/test_sensor_health.py` (20) and two dashboard tests; `tests/test_store.py`
+  updated for the new table and schema version 2.
+- Implemented:
+  - `config/maintenance_kb.yaml`: 18 entries, a DRAFT for the team to review (HT-29);
+  - `backend/genai/sensor_health.py`: diagnosis, candidates, LLM ordering with validation and
+    fallback, rendering, maintenance log, command line;
+  - `config/llm.yaml` `sensor_health:` and `SensorHealthSettings` in `backend/genai/client.py`;
+  - `backend/alerts/engine.py`: checklists with MAINTENANCE alerts; `bot/main.py` passes the LLM
+    client to the alert job;
+  - `dashboard/views.py`: the Admin maintenance section, and the PDF button on Data & export.
+- Knowledge-base coverage: a new test checks that every symptom the diagnosis can report for a
+  sensor has at least one entry. It found five gaps in the first draft (TDS out-of-range and
+  drift, temperature low-health and drift). The draft entries were extended (the file was created
+  in this step).
+- F09 had a stale caption "The PDF report button arrives with F22" although F22 was built in
+  S-20. The button was added (D-109).
+- One test fix: the sensor-health WARNING that residents already get is titled "Sensor check"
+  (F10), so the test looked for the wrong words. It now looks for the checklist's own marker
+  ("Try in this order"). The check is as strict as before.
+- One build fix: a patch script turned "\n\n" into real line breaks in `engine.py` (syntax
+  error at collection). Corrected by hand before any test ran.
+- Checked by hand: on the real database, `python -m backend.genai.sensor_health --template-only`
+  printed the node checklist (no reading since 12:13 IST; the node is switched off). On the
+  synthetic demo it found no problem. The command only prints; nothing was written.
+- No real LLM call was made (no key, HT-24).
+Files created / changed:
+- Created: backend/genai/sensor_health.py; config/maintenance_kb.yaml; tests/test_sensor_health.py.
+- Changed:
+  - backend/store.py (maintenance_log, schema 2); backend/genai/client.py; config/llm.yaml;
+  - backend/alerts/engine.py; bot/main.py; dashboard/views.py;
+  - tests/test_store.py, test_dashboard.py; architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows):
+- `pytest tests/test_store.py` → 13 passed.
+- `pytest tests/test_sensor_health.py`: first a collection error (the engine syntax error above),
+  then 19 passed, 1 failed (the test marker above) → 20 passed.
+- `pytest tests/test_sensor_health.py tests/test_alert_engine.py tests/test_alert_rules.py
+  tests/test_genai_client.py` → 108 passed.
+- `pytest tests/test_dashboard.py` → 28 passed.
+- `REQUIRE_EMULATOR=1 pytest -q` → 732 passed, 0 failed, 0 skipped (710 before; +20
+  sensor-health, +2 dashboard).
+- `ruff check .` → All checks passed (after one long line); `black --check .` → clean (after
+  formatting 3 files).
+HUMAN TASKS raised: HT-29 review the sensor-health knowledge base.
+Status: PARTIAL. F20's "Done when" is met by the tests: crafted sensor-fault cases (TDS
+flatlined at zero and others) and scripted LLM output give checklists drawn only from the
+knowledge base, and entries are written to the maintenance log. The knowledge base must still be
+reviewed by the team (HT-29), and the real model has not been run (HT-24).
+
+### D-104 — Maintenance log as a new SQLite table
+Type: APPROVED (P-25, approved by the team in the session, 2026-10-31: "A: New SQLite table")
+Context: §8.6 says G5 "produces a maintenance log for the report", but §4.2 has no table for it.
+Options considered: A) a new `maintenance_log` table in the processed store; B) a CSV or JSON file;
+C) rows in `alerts_log`.
+Decision:
+- `maintenance_log`: id, ts, device_id, sensor, symptoms (JSON), checklist (JSON list of
+  knowledge-base ids in order), source (llm or template), status (open or done), note, done_by,
+  done_ts. CHECK constraints on sensor, source and status.
+- `DB_SCHEMA_VERSION` 1 → 2. `CREATE TABLE IF NOT EXISTS` runs on every connect, so existing
+  databases gain the table and keep their data.
+Rationale: The log lives with the rest of the processed data, the dashboard and the report can
+query it, and the SQL stays simple.
+Consequences / follow-ups: The F22 report could list the month's entries later.
+
+### D-105 — The knowledge base file
+Type: IN-SCOPE (§8.6 "a small knowledge base of failure causes written by the team")
+Decision:
+- `config/maintenance_kb.yaml`, validated by Pydantic:
+  - each entry has an id, a sensor (ph, tds, turbidity, temperature or node), the symptoms it
+    explains (a fixed list of 14), a priority (1 = quick, cheap, most likely), a title and steps;
+  - unknown sensors or symptoms and repeated ids are refused.
+- Claude Code wrote the first version as a DRAFT (`draft: true`) from the blueprint's own
+  example (TDS flatlined at zero: probe dry, loose signal wire, module power) and the problems
+  met while bringing up this node (pH module unplugged, hotspot on 5 GHz). It contains checks and
+  maintenance only, because the hardware is frozen.
+- The diagnosis limits are in the same file (`diagnosis:`), all PROVISIONAL: last hour of
+  flags; health score below 80 after 30 readings; pH calibration older than 30 days, TDS older
+  than 90; reads zero at pH <= 0.5 or TDS <= 1 ppm; no data after 15 minutes (as the data-gap
+  alert); drift events from the last 3 days.
+- A test checks that every symptom the diagnosis can report for a sensor has at least one entry.
+- Dashboard and messages show "DRAFT" until the team sets `draft: false`.
+Rationale: The blueprint asks for the team's own knowledge. A labelled draft lets the feature be
+built and tested now without pretending it is the team's.
+Consequences / follow-ups: HT-29.
+
+### D-106 — Deterministic diagnosis
+Type: IN-SCOPE (§8.6 inputs "QC flags, health scores and calibration age"; golden rule)
+Decision:
+- Code, not the model, decides the symptoms:
+  - QC bits (F05) per sensor in the last hour: flatline, spike, rate_jump, out_of_range,
+    adc_saturated, uncorrected, sensor_error, implausible;
+  - reads_zero from the latest value; low_health from today's health score (F05);
+    calibration_old from `calibration_history`; drift from F11 drift events;
+  - the node: no_data and not_assessable (+ adc_saturated when all analog channels fail).
+- While no data arrives, only the node is checked.
+- Candidates: the entries for the sensor that explain at least one symptom, most matching
+  symptoms first, then priority. This order is the template (fallback).
+Rationale: Symptoms are facts that must be testable and repeatable.
+
+### D-107 — What the LLM may do in G5
+Type: IN-SCOPE (§8.6 "the model suggests an ordered checklist"; §8.1 / §8.8 validation and
+fallback; F20 "drawn only from the knowledge base")
+Decision:
+- The model receives the case (symptoms with meanings, facts) and the candidate entries as JSON.
+  It returns `{"checklist": [{"id", "reason"}]}`: it may reorder and leave out candidates, and
+  give one short reason each.
+- Rejected:
+  - an id that is not a candidate, including real entries for other sensors or symptoms;
+  - a repeated id;
+  - a reason over 200 characters;
+  - a number that is not in the input;
+  - an answer that is not this JSON.
+- One retry with the problems listed, then the knowledge-base order. API errors go straight to
+  the knowledge-base order. Every call is logged in `llm_log` as `G5`.
+- With fewer than two candidates there is nothing to order, so no call is made.
+- The text the team reads always uses the knowledge base's titles and steps; the model's reason
+  is shown as "Why:".
+- Settings `sensor_health:` in `config/llm.yaml` (`max_reason_chars` 200,
+  `retries_after_validation_failure` 1, PROVISIONAL).
+Rationale: The model adds judgement about order, but cannot invent a cause or a step.
+
+### D-108 — Where the checklists go
+Type: IN-SCOPE (§9.3 MAINTENANCE row: "Sensor fault or data gap", "Admins only",
+"Sensor-health checklist (G5)")
+Decision:
+- `data_gap` and `not_assessable` → the node checklist. `drift` → the drifting sensors'
+  checklists. They are added to the same admin-only MAINTENANCE message (one message).
+- A `sensor_health:<sensor>` WARNING also reaches residents, so its checklist goes to admins as
+  a separate message. It is logged in `alerts_log` as `checklist:<sensor>`.
+- Water-quality alerts carry no checklist.
+- One diagnosis per alert run, one `maintenance_log` entry per sensor. The alerts' own cooldown
+  (§9.3) keeps checklists from repeating.
+- Dashboard Admin page: the current cases in the knowledge-base order (no paid call per page
+  view), "Save to the maintenance log", the log, and "Mark done" (who, what was found).
+Rationale: Follows the §9.3 table; residents never get maintenance instructions.
+
+### D-109 — PDF button on the dashboard
+Type: IN-SCOPE (CLAUDE.md F09 "Data export (CSV, PDF button, raw vs cleaned)"; §10.1; F22 built
+in S-20)
+Decision: The Data & export page has a language and period choice and "Make PDF report". It
+uses the F22 `build_report` with the template summary (no LLM, so no cost per click), and offers
+the file for download (named `SYNTHETIC_...` for demo data).
+Rationale: F09 listed the button as waiting for F22, which is now built; the stale caption was
+removed.

@@ -51,6 +51,11 @@ IS 10500 → WQI.
   - Answers may only use numbers the tools returned.
   - Tested with simulated LLM turns; the real tool-call measurement needs the key and approval
     (HT-28).
+- **F20 sensor-health assistant (G5):** code finds each sensor's symptoms (QC flags, today's
+  health score, calibration age, drift, missing data). The checks come only from the team's
+  knowledge base (`config/maintenance_kb.yaml`, a DRAFT until HT-29); the LLM may only reorder
+  them and give reasons, which are validated. The checklist goes to admins with the
+  MAINTENANCE alert and into a maintenance log (P-25), shown on the dashboard's Admin page.
 - **F22 PDF reports:** daily and weekly reports in English, Hindi and Punjabi with the seven §10.2
   sections. Numbers come from the structured result; only the summary comes from G1. Hindi and
   Punjabi are shaped correctly (P-24). The PDFs go out by /report, the daily summary and a
@@ -67,9 +72,9 @@ IS 10500 → WQI.
   MODE: everything goes only to the team's test group until the team switches it off. Not yet
   run against Telegram (needs the bot token and test group, HT-25 / HT-26).
 
-Not built yet: forecasting (F14), the ML classifier (F13 ML part) and the GenAI features F18-F21
-(anomaly explainer, document search, sensor-health assistant, voice). The SMS channel is a
-disabled stub (§9.1).
+Not built yet: forecasting (F14), the ML classifier (F13 ML part) and the GenAI features F18,
+F19 and F21 (anomaly explainer, document search, voice). The SMS channel is a disabled stub
+(§9.1).
 
 ---
 
@@ -84,7 +89,7 @@ flowchart LR
   FB --> ING["ingest worker -> SQLite readings_raw (F02, built)"] --> CAL["calibrate (F04, built)"] --> QC["QC -> readings_clean (F05, built)"] --> CHEM["chemistry: EC, salinity, DO saturation (F06, built)"]
   CHEM --> COMP["IS 10500 compliance -> compliance table (F07, built)"] --> WQI["WQI -> wqi table (F08, built)"] --> AN["analytics / ML (F11-F15)"]
   AN --> SR[["STRUCTURED RESULT (F03, built: schema 1.0.0)"]]
-  SR --> GEN["GenAI: G1 reports (F16) and assistant (F17) built; F18-F21 not built"]
+  SR --> GEN["GenAI: G1 reports (F16), assistant (F17), sensor-health checklist (F20) built; F18, F19, F21 not built"]
   SR --> TG["Telegram bot + alerts (F10, built; test mode)"]
   SR --> DB["Dashboard (F09, built)"]
   SR --> PDF["PDF reports EN/HI/PA (F22, built)"]
@@ -150,6 +155,7 @@ jal-drishti/
     genai/llm_log.py              writes every LLM call to llm_log (hashes only) (F16)
     genai/tools.py                the seven whitelisted assistant tools, validated (F17)
     genai/assistant.py            G2 loop: verdict first, refusals, answer checks, limits (F17)
+    genai/sensor_health.py        G5: diagnosis, knowledge-base checklist, LLM order, maintenance log (F20)
     alerts/settings.py            alert settings from config/thresholds.yaml `alerts:` (F10)
     alerts/rules.py               §9.3 rules: severity, confirmation, cooldown, hysteresis (F10)
     alerts/engine.py              recipients, test/quiet mode, throttled delivery, daily summary (F10)
@@ -184,7 +190,8 @@ jal-drishti/
   config/chemistry.yaml           the single EC<->TDS factor k = 0.5 (F06, P-11)
   config/limits_is10500.json      IS 10500:2012 limits + not-assessed list, versioned (F07)
   config/areas.json               areas and their devices; the pilot area name is a placeholder (F09)
-  config/llm.yaml                 LLM model, effort, max tokens, timeout; G1 settings (F16)
+  config/llm.yaml                 LLM model, effort, max tokens, timeout; G1, assistant, G5 settings
+  config/maintenance_kb.yaml      sensor-failure knowledge base for G5 (F20; DRAFT, team review HT-29)
   data/raw/legacy/  data/cleaned/  data/labelled/  data/public/  data/synthetic/
   data/labelled/assistant_questions.json   21 questions with the expected tool (F17)
   docs/blueprint/README.md        blueprint PDF must be placed here
@@ -202,6 +209,7 @@ jal-drishti/
   tests/test_classify.py  tests/test_anomaly_detectors.py  tests/test_anomaly_events.py
   tests/test_attribution.py  tests/test_injection.py  tests/test_reports_pdf.py
   tests/test_assistant_tools.py  tests/test_assistant.py  tests/test_assistant_eval.py
+  tests/test_sensor_health.py
 ```
 
 ---
@@ -230,7 +238,7 @@ jal-drishti/
 | F17 | Conversational assistant (G2) | Should | PROTOTYPE (built and tested with simulated LLM turns; tool-call correctness run HT-28 pending) |
 | F18 | Anomaly explainer (G3) | Should | PLANNED |
 | F19 | RAG guidance (G4) | Should | PLANNED |
-| F20 | Sensor-health assistant (G5) | Should | PLANNED |
+| F20 | Sensor-health assistant (G5) | Should | PROTOTYPE (built and tested with crafted faults and simulated LLM answers; knowledge base is a draft until the team reviews it, HT-29; no real LLM run yet, HT-24) |
 | F21 | Voice notes (G6) | If time | PLANNED |
 | F22 | PDF reports (EN / HI / PA) | Should | PROTOTYPE (built; numbers tested; rendering checked by Claude Code; native-speaker check HT-23 and Telegram delivery HT-26 pending) |
 | F23 | Testing and evaluation | Must (ongoing) | PLANNED |
@@ -389,7 +397,8 @@ jal-drishti/
   - `meta` and `calib` are admin-only.
   - The backend uses the Admin SDK, which bypasses the rules and reads everything.
 - **Constants:** `POLL_INTERVAL_S = 30` (§4.4); `PAGE_SIZE = 500` (a day's backlog at 1/min is 1440
-  rows); `TS_KEY_DIGITS = 10` (so that string order equals time order); `DB_SCHEMA_VERSION = 1`.
+  rows); `TS_KEY_DIGITS = 10` (so that string order equals time order); `DB_SCHEMA_VERSION = 2` (since
+  S-22: `maintenance_log` added, P-25).
 - **Config:** `DATABASE_URL`, `FIREBASE_DATABASE_URL`, `FIREBASE_PROJECT_ID`,
   `GOOGLE_APPLICATION_CREDENTIALS` (names only); optional `FIREBASE_DATABASE_EMULATOR_HOST` for local runs.
 - **Tests:** 69 new tests (plus 2 layout checks for `firebase.json` and the rules file).
@@ -824,11 +833,12 @@ jal-drishti/
 
 - **Purpose and status:** a web dashboard (Streamlit + Plotly, §2.1 / §10.1) over the processed store.
   IMPLEMENTED for the Must pages (Live, Trends, Compliance), shown on real data on 2026-10-31.
-  Calibration and Data & export also work. Analytics shows the F13 class (S-18) and Alerts the F10
-  alert history; Assistant is an honest "not built yet" page until F17. Admin is read-only.
+  Calibration and Data & export also work. Analytics shows the F13 class (S-18) and the F11/F12
+  events, Alerts the F10 alert history, Assistant the F17 chat, and Admin the versions plus the
+  F20 maintenance checklist and log. Data & export also makes the F22 PDF (S-22).
 - **Inputs:** the SQLite store (live: `DATABASE_URL`; demo: `data/synthetic/demo.sqlite`), plus
   `config/areas.json`, `config/limits_is10500.json` and `config/thresholds.yaml`.
-- **Outputs:** pages in the browser; CSV downloads.
+- **Outputs:** pages in the browser; CSV and PDF downloads; maintenance-log entries (Admin).
 - **Key files:** `backend/results.py`, `dashboard/app.py`, `dashboard/views.py`, `dashboard/data.py`,
   `scripts/make_demo_data.py`, `config/areas.json`.
 - **The structured-result builder** (`backend/results.py`, D-068) is the one function every output
@@ -850,8 +860,12 @@ jal-drishti/
     verification state, and the full "Requires laboratory testing" list grouped by IS 10500 table.
   - **Calibration:** the coefficients in force and the history (with operator).
   - **Data & export:** raw and clean CSV downloads (file names start with `SYNTHETIC_` for demo data);
-    firmware vs calibrated charts.
-  - **Admin:** versions of thresholds and limits (read-only).
+    the PDF report (F22) in a chosen language and period, with the template summary so a click
+    costs nothing; firmware vs calibrated charts.
+  - **Admin:** versions of thresholds, limits and alert settings; the F20 maintenance section:
+    today's sensor cases with their knowledge-base checklist, "Save to the maintenance log",
+    the log table, and a form to mark an entry done (who, what was found). No LLM call per page
+    view.
 - **Honesty (CLAUDE.md §8):** demo data always shows a red "SYNTHETIC DEMO DATA" banner. Times are
   shown in IST. Turbidity is labelled "relative" unless calibrated. The badge names the verdict and
   never says "safe".
@@ -873,10 +887,8 @@ jal-drishti/
     the live real-data database without errors and without the synthetic banner.
 - **Known limitations:**
   - The live view does not refresh itself (Refresh button), and the ingestion worker must run separately.
-  - The Assistant page is a placeholder; Analytics has no events (F11) or causes (F12) yet.
   - The pilot area name is a placeholder (HT-22).
   - Guided calibration is through the CLI, not yet on the page.
-  - The PDF button arrives with F22.
 - **Viva notes:**
   - The dashboard computes nothing. It shows the structured result, so every number traces back to the
     tested stages.
@@ -995,6 +1007,11 @@ jal-drishti/
     least 60 readings today (once per sensor per day).
   - MAINTENANCE (admins only): `data_gap`, no reading for 15 minutes (older readings then raise no
     water alerts); `not_assessable`, nothing assessable for 15 minutes.
+  - G5 checklist (F20, §9.3 "Sensor-health checklist (G5)"): `data_gap`, `not_assessable` and
+    `drift` messages carry the checklist for the node or the drifting sensors in the same
+    admin-only message. A `sensor_health` WARNING also reaches residents, so its checklist goes
+    to admins as a separate message (`checklist:<sensor>`). Each checklist is a
+    `maintenance_log` entry.
   - Anti-spam:
     - cooldown: a rule that is still active is repeated at the same level only after 6 h;
     - escalation from WARNING to CRITICAL is always sent;
@@ -1389,6 +1406,88 @@ jal-drishti/
   - Medical questions never reach the AI; residents are sent to a doctor or the water authority.
   - Tool choice is measured on a fixed question set, as the blueprint's §8.9 asks.
 
+### 5.16 Sensor-health assistant (F20, G5)
+
+- **Purpose and status:** tells the team what to check when a sensor or the node misbehaves, as
+  an ordered checklist, and keeps a maintenance log for the report (§8.6). PROTOTYPE:
+  - built and tested with crafted sensor faults and scripted LLM answers;
+  - the knowledge base is a DRAFT written from the blueprint's example and the problems met
+    while bringing up this node; the team must review it (HT-29);
+  - no real LLM run yet (API key, HT-24).
+- **Inputs:** `readings_clean` (QC flags, latest values), today's health score (F05),
+  `calibration_history` (F04), drift events (F11), the latest verdict (F07),
+  `config/maintenance_kb.yaml`, `config/llm.yaml` (`sensor_health:`).
+- **Outputs:** cases (sensor, symptoms, facts), ordered checklists, `maintenance_log` rows,
+  `llm_log` rows (task `G5`), the admins' MAINTENANCE messages.
+- **Key files:** `backend/genai/sensor_health.py`; `config/maintenance_kb.yaml`;
+  `backend/alerts/engine.py` (`checklist_sensors`, `process_device`); `dashboard/views.py`
+  (`maintenance`); `backend/store.py` (`maintenance_log`).
+- **Diagnosis (`diagnose`, deterministic):**
+  - Per sensor, the QC bits in the last hour of readings give `flatline`, `spike`, `rate_jump`,
+    `out_of_range`, `adc_saturated`, `uncorrected` (TDS), `sensor_error` and `implausible`
+    (DS18B20).
+  - `reads_zero`: the latest pH <= 0.5 or TDS <= 1 ppm. `low_health`: today's health score
+    (share of readings without a fault flag) below 80, counted only after 30 readings.
+  - `calibration_old`: pH older than 30 days or TDS older than 90 days, or never calibrated.
+    `drift`: an F11 drift event on the sensor in the last 3 days.
+  - The node: `no_data` (no reading for 15 minutes; then only the node is checked, because
+    sensor symptoms need fresh readings) and `not_assessable` (+ `adc_saturated`: all analog
+    channels failed together).
+  - All limits are in the `diagnosis:` section of the knowledge base, marked PROVISIONAL.
+- **Checklist (`candidates`, `make_checklist`):**
+  1. Candidates: the knowledge-base entries for that sensor that explain at least one symptom,
+     most matching symptoms first, then the team's priority (1 = quick, cheap, most likely).
+  2. The LLM gets the case and the candidates as JSON and answers
+     `{"checklist": [{"id", "reason"}]}`. It may reorder and leave out checks, never add one.
+  3. Checks: every id must be a candidate (not just any knowledge-base entry), no repeats, at
+     most 200 characters per reason, and no number that is not in the input.
+  4. One retry with the problems listed. Otherwise, or on an API failure or without an LLM, the
+     knowledge-base order is used. Each call is logged in `llm_log` as `G5`.
+  5. The steps shown are always the knowledge base's own text; the model's reason is added as
+     "Why:".
+- **Where it is used:**
+  - Telegram, admins only (§9.3): with the `data_gap`, `not_assessable` and `drift` MAINTENANCE
+    messages, and as a separate `checklist:<sensor>` message after a `sensor_health` WARNING.
+    These alerts already have the §9.3 cooldown, so checklists do not repeat every minute.
+  - Dashboard Admin page: the current cases with the knowledge-base order, saving to the log,
+    marking entries done.
+  - Command line: `python -m backend.genai.sensor_health [--template-only] [--db ...]`.
+- **Maintenance log (P-25):** `log_checklist` opens an entry (sensor, symptoms, checklist ids in
+  order, llm or template); `mark_done` records who did what and what was found; `list_entries`.
+- **Tests (`test_sensor_health.py`, 20; plus 1 dashboard test):**
+  - The knowledge base: valid, a draft, covers the §8.6 example (TDS flatlined at zero: probe
+    dry, loose signal wire, module power), and has a check for every symptom the diagnosis can
+    report; unknown symptoms and sensors are refused.
+  - Crafted faults: TDS stuck at zero with the flatline flag gives exactly the §8.6 checks first;
+    no data; no readings at all; all analog channels saturated; missing calibration; a healthy,
+    calibrated node gives no case.
+  - Scripted LLM answers: a valid reordering is used and logged as `G5`; an invented check, an
+    invented number, a real entry that is not a candidate, and non-JSON all fall back to the
+    knowledge-base order; no LLM uses it too; the message shows the knowledge base's text.
+  - The maintenance log: entry written, closed, and a missing id refused.
+  - With the alert engine: a data gap sends one admin message with the node checklist (LLM
+    order) and logs it; a sensor-health WARNING reaches the resident without the checklist and
+    the admin with it; a water-quality alert carries no checklist.
+  - Dashboard: the Admin page shows the checklist, saves it, and marks it done.
+- **Checked by hand (2026-10-31):** on the real database the command printed the node checklist
+  (no reading since 12:13 IST, the node was switched off); on the synthetic demo it found no
+  problem. Nothing was written to the real database.
+- **Known limitations:**
+  - The knowledge base is a draft until the team reviews it (HT-29).
+  - The symptoms come from the last hour and today only; a fault that comes and goes over days
+    shows up only through the health score or a drift event.
+  - The dashboard shows the knowledge-base order, not the LLM's (no paid call per page view).
+  - Telegram messages are limited to 4,096 characters; a drift on several sensors at once makes
+    a long message (about 1,600 characters per sensor).
+- **Viva notes:**
+  - The symptoms are found by plain code from the QC flags, the health score and the
+    calibration dates, so they are testable.
+  - The AI can only reorder the team's own checks and explain them; anything else is rejected
+    and the knowledge-base order is used.
+  - The steps the team reads are always the knowledge base's own words.
+  - Every checklist becomes a maintenance-log entry, so the report can show what went wrong and
+    what was done.
+
 ---
 
 ## 6. Data model
@@ -1432,9 +1531,11 @@ implausible. The backend range check also sets 1/2/4. Which bits belong to which
 | `/devices/{device_id}/meta` | area_id, location, lat, lon, installed, fw_version | backend/admin only | that device, backend |
 | `/devices/{device_id}/calib` | pH, tds, turb coefficients | backend/admin only | that device, backend |
 
-**SQLite processed store (§4.2 + P-3, column names per P-4, `PRAGMA user_version = 1`)**:
+**SQLite processed store (§4.2 + P-3, column names per P-4, `PRAGMA user_version = 2`)**:
 `readings_raw` (P-3), `readings_clean`, `compliance`, `wqi`, `events`, `forecasts`, `subscribers`,
-`alerts_log`, `calibration_history`, `llm_log`. Full DDL with comments in `backend/store.py`. Notes:
+`alerts_log`, `calibration_history`, `maintenance_log` (P-25), `llm_log`. Full DDL with comments
+in `backend/store.py`. `CREATE TABLE IF NOT EXISTS` runs on every connect, so an older database
+gains new tables without losing data. Notes:
 - `events` adds `magnitude`, `parameters`, `cause_category` and `cause_confidence` (named in §7.1).
   Filled by F11/F12. `magnitude` is in baseline SDs; `severity` is low / moderate / high;
   `parameters` is a JSON list of reading fields.
@@ -1442,10 +1543,15 @@ implausible. The backend range check also sets 1/2/4. Which bits belong to which
   CRITICAL; `blocked` is set after a Telegram 403. /stop deletes the row.
 - `alerts_log` (F10): one row per alert decision. `rule_id` is e.g. `exceeded:ph`,
   `permissible:tds`, `recovered:ph`, `data_gap`, `sensor_health:ph:2026-10-31`, `daily_summary`,
-  `report:daily` / `report:weekly` (PDFs, F22), `anomaly`, `drift`, `broadcast`, or
+  `report:daily` / `report:weekly` (PDFs, F22), `anomaly`, `drift`, `checklist:<sensor>` (the G5
+  checklist sent after a sensor-health WARNING, F20), `broadcast`, or
   `quiet_mode:on` / `quiet_mode:off` (quiet mode). `failed` includes blocked
   recipients (the table has no separate column). `message_hash` is SHA-256 of the English text.
-- `llm_log` (F16): one row per LLM call. `task` is e.g. `G1:hi`; prompt and output are stored only
+- `maintenance_log` (F20, P-25): one row per G5 checklist: `ts`, `device_id`, `sensor` (ph, tds,
+  turbidity, temperature or node), `symptoms` and `checklist` (JSON lists of symptom codes and
+  knowledge-base ids, in order), `source` (llm or template), `status` (open or done), and what
+  the team did: `note`, `done_by`, `done_ts`.
+- `llm_log` (F16): one row per LLM call. `task` is e.g. `G1:hi`, `G2:en` or `G5`; prompt and output are stored only
   as SHA-256 hashes. `validation_passed` is 1 or 0, or NULL when the call failed (no answer).
 - `forecasts` adds `yhat_lower` and `yhat_upper` (§8.3 "error bar").
 - The allowed values for compliance status, verdict, parameter and event type come from the
@@ -1492,7 +1598,8 @@ Backend (`.env`, template `.env.example`):
 `TELEGRAM_TOKEN`, `TELEGRAM_ADMIN_CHAT_IDS`, `TELEGRAM_TEST_GROUP_ID`, `LLM_PROVIDER`,
 `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`.
 
-Non-secret LLM settings (model, effort, max tokens, timeout, G1 retry): `config/llm.yaml`.
+Non-secret LLM settings (model, effort, max tokens, timeout, G1 retry, assistant limits, G5
+reason length and retry): `config/llm.yaml`. The G5 knowledge base: `config/maintenance_kb.yaml`.
 
 Firmware (`firmware/include/config.h`, template `config.example.h`):
 `WIFI_SSID`, `WIFI_PASSWORD`, `FIREBASE_API_KEY`, `FIREBASE_DATABASE_URL`, `FIREBASE_USER_EMAIL`,
@@ -1582,6 +1689,12 @@ for the fixed templates (no API call), or `--db data/synthetic/demo.sqlite` for 
 **Assistant (F17):** Telegram `/ask <question>` (or any text to the bot), or the dashboard's
 Assistant page. Tool-call evaluation: `python -m scripts.evaluate_assistant` (shows the cost),
 then with `--yes --write` after HT-28 approval.
+
+**Sensor-health checklist (F20):** `python -m backend.genai.sensor_health --template-only`
+prints today's cases and checklists (add `--db data/synthetic/demo.sqlite` for the demo;
+without `--template-only` each case with two or more checks costs one or two paid calls). The
+bot sends checklists to admins with MAINTENANCE alerts; the dashboard's Admin page keeps the
+log. The dashboard's Data & export page also makes the PDF report.
 
 **PDF reports (F22):** `python -m backend.reports.pdf --device jd-node-01 --period daily --lang all`
 (`--period weekly`; `--template-only` for no LLM call; `--db data/synthetic/demo.sqlite` for the
@@ -1761,6 +1874,21 @@ Open:
      `_MEDICAL`), and the Hindi and Punjabi questions in
      `data/labelled/assistant_questions.json`.
   7. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
+- **HT-29 Review the sensor-health knowledge base (F20; about 1 hour, the whole team).**
+  1. Open `config/maintenance_kb.yaml`. Claude Code wrote it as a DRAFT from the blueprint's
+     example and the problems met while bringing up the node (pH module unplugged, hotspot on
+     5 GHz).
+  2. For every entry, check that the cause is real for this node and that the steps are
+     correct and safe (checks and maintenance only; the hardware is frozen). Correct the
+     titles and steps in your own words.
+  3. Change the priorities so that 1 is what you would really try first.
+  4. Add the failures you have met that are missing (one entry each: id, sensor, symptoms
+     from the list at the top of the file, priority, title, steps).
+  5. Check the PROVISIONAL limits in `diagnosis:` (for example how old a pH calibration may
+     be).
+  6. Set `draft: false` and change `version`. Then ask Claude Code to run the tests; they
+     check that every symptom still has at least one entry.
+  7. Report: who reviewed it, and what was changed.
 - **HT-28 Approve the assistant evaluation (F17; after HT-24; about 10 minutes).**
   `python -m scripts.evaluate_assistant` prints how many paid calls the run makes (21, one per
   question; a few US cents each on Claude Opus 5.5, about USD 0.50 in total, an estimate).
@@ -1860,3 +1988,4 @@ Open:
 | 2026-10-31 | S-19 | F11 detectors (EWMA, CUSUM, PELT, Isolation Forest, drift) and F12 §7.3 attribution (P-23), events table, anomaly/drift alerts, dashboard overlay and table, injection harness, docs/evaluation.md; F11 PROTOTYPE, F12 IMPLEMENTED |
 | 2026-10-31 | S-20 | F22 PDF reports EN/HI/PA (§10.2 sections; ReportLab + HarfBuzz shaping, P-24; Noto fonts), numbers tested against the structured result; /report PDF, daily-summary PDF, weekly PDF job; PROTOTYPE until HT-23/HT-26 |
 | 2026-10-31 | S-21 | F17 assistant: tool calling in LLMClient (turns), seven validated §8.3 tools, verdict first, medical refusal, answer checks, limits; Telegram /ask and dashboard chat; 21-question tool-call set and paid-run harness; PROTOTYPE until HT-24/HT-28 |
+| 2026-10-31 | S-22 | F20 sensor-health assistant: deterministic diagnosis, draft knowledge base (HT-29), LLM ordering of knowledge-base checks only (validated, KB-order fallback), maintenance_log table (P-25, schema 2), checklists with admin MAINTENANCE alerts, dashboard Admin maintenance section; F09 PDF button (F22); PROTOTYPE |

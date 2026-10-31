@@ -51,11 +51,13 @@ def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
 
 def test_all_tables_exist(conn):
     """Every §4.2 table plus readings_raw (P-3)."""
-    assert store.table_names(conn) == SECTION_4_2_TABLES | {"readings_raw"}
+    # readings_raw: P-3; maintenance_log: P-25 (F20)
+    assert store.table_names(conn) == SECTION_4_2_TABLES | {"readings_raw", "maintenance_log"}
 
 
 def test_schema_version_is_recorded(conn):
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == store.DB_SCHEMA_VERSION == 1
+    # 2: maintenance_log added (P-25); CREATE TABLE IF NOT EXISTS upgrades a version-1 store
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == store.DB_SCHEMA_VERSION == 2
 
 
 def test_connect_twice_is_safe(tmp_path: Path):

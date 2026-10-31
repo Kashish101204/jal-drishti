@@ -48,3 +48,8 @@ assistant:
   questions_per_window: 5 # §8.3 "per-user rate limit": 5 questions ...
   window_s: 600 # ... per 10 minutes
   retries_after_validation_failure: 1 # as G1 (§8.2): one retry, then the fixed fallback
+
+# G5 sensor-health checklist (F20, blueprint §8.6). PROVISIONAL.
+sensor_health:
+  max_reason_chars: 200 # one short sentence per check
+  retries_after_validation_failure: 1 # as G1 (§8.2): one retry, then the knowledge-base order

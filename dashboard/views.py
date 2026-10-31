@@ -26,9 +26,20 @@ from backend.compliance.limits import Is10500Limits
 from backend.genai.assistant import RATE_LIMITED, RateLimiter, answer_question
 from backend.genai.client import client_from_env, load_llm_config
 from backend.genai.prompts import LANGUAGES
+from backend.genai.sensor_health import (
+    SENSOR_NAME,
+    diagnose,
+    list_entries,
+    load_kb,
+    log_checklist,
+    make_checklist,
+    mark_done,
+    render_checklist,
+)
 from backend.genai.tools import ToolContext
 from backend.ml.classify.rules import CLASS_NOTE, classify_result
 from backend.qc.thresholds import Thresholds
+from backend.reports.pdf import PERIODS, build_report, report_filename
 from backend.results import Area, NoDataError, build_structured_result
 from backend.structured_result import COMPLIANCE_UNITS, DerivedName
 from backend.wqi.index import WQI_NOTE
@@ -340,6 +351,7 @@ def data_export(ctx: Context) -> None:
         file_name=f"{tag}{ctx.device_id}_clean.csv",
         mime="text/csv",
     )
+    pdf_report(ctx, end, tag)
     st.markdown("### Raw (firmware) vs calibrated (backend)")
     df = data.raw_vs_clean(ctx.conn, ctx.device_id, start, end)
     for a, b, title in [
@@ -354,7 +366,31 @@ def data_export(ctx: Context) -> None:
         )
         fig.update_layout(title=title, height=300, margin=dict(l=20, r=20, t=50, b=20))
         st.plotly_chart(fig, width="stretch")
-    st.caption("The PDF report button arrives with F22.")
+
+
+def pdf_report(ctx: Context, latest_ts: int, tag: str) -> None:
+    """F22 PDF (§10.2) on demand. The summary paragraph is the fixed template here, so a click
+    costs nothing; the G1-written summary comes with the Telegram /report and scheduled reports."""
+    st.markdown("### PDF report")
+    c1, c2 = st.columns(2)
+    lang = c1.selectbox("Language", list(LANGUAGES), format_func=LANGUAGES.get, key="pdf_lang")
+    period = c2.selectbox("Period", list(PERIODS), key="pdf_period")
+    if st.button("Make PDF report"):
+        area = Area(ctx.area_id, ctx.area_name, (ctx.device_id,))
+        pdf, _ = build_report(
+            ctx.conn,
+            ctx.device_id,
+            area,
+            lang=lang,
+            period=period,
+            llm_client=None,
+            source=ctx.source,
+        )
+        name = tag + report_filename(ctx.device_id, period, latest_ts, lang)
+        st.session_state["pdf"] = (name, pdf)
+    if "pdf" in st.session_state:
+        name, pdf = st.session_state["pdf"]
+        st.download_button(f"Download {name}", pdf, file_name=name, mime="application/pdf")
 
 
 # ---------------------------------------------------------------- not built yet / read-only admin
@@ -490,7 +526,7 @@ def alerts(ctx: Context) -> None:
 
 
 def admin(ctx: Context) -> None:
-    st.header("Admin (read-only for now)")
+    st.header("Admin")
     st.markdown(f"**QC thresholds:** version {ctx.thresholds.version} (`config/thresholds.yaml`)")
     verified = "yes" if ctx.limits.verified_against_standard else "not yet (HT-18)"
     st.markdown(
@@ -507,3 +543,70 @@ def admin(ctx: Context) -> None:
         "Subscribers and quiet mode are managed in Telegram by admins (/stats, /mute, /broadcast). "
         "Areas are in `config/areas.json`."
     )
+    maintenance(ctx)
+
+
+def maintenance(ctx: Context) -> None:
+    """F20 (§8.6): today's sensor checks from the knowledge base, and the maintenance log (P-25).
+
+    The page shows the knowledge-base order only (no LLM call per page view); the LLM-ordered
+    checklists reach admins on Telegram with the MAINTENANCE alerts.
+    """
+    st.subheader("Maintenance: sensor-health checklist (G5)")
+    kb = load_kb()
+    now = int(time.time())
+    if ctx.source == "synthetic":  # the demo ends in the past: judge it at its last reading
+        now = data.latest_ts(ctx.conn, ctx.device_id) or now
+    if kb.draft:
+        st.warning(
+            f"Knowledge base {kb.version} is a DRAFT written from the blueprint's example; the "
+            "team must review and extend it (HT-29, `config/maintenance_kb.yaml`)."
+        )
+    cases = diagnose(ctx.conn, ctx.device_id, now, kb, ctx.thresholds)
+    if not cases:
+        st.success("No sensor problems found right now.")
+    for case in cases:
+        checklist = make_checklist(case, kb, client=None, conn=ctx.conn)
+        with st.expander(f"{SENSOR_NAME[case.sensor]}: {', '.join(case.symptoms)}"):
+            st.text(render_checklist(checklist))
+            if st.button("Save to the maintenance log", key=f"save-{case.sensor}"):
+                entry_id = log_checklist(ctx.conn, checklist, ts=int(time.time()))
+                st.success(f"Saved as maintenance log entry #{entry_id}.")
+
+    st.markdown("**Maintenance log**")
+    entries = list_entries(ctx.conn, ctx.device_id)
+    if not entries:
+        st.info("The maintenance log is empty.")
+        return
+    st.dataframe(
+        [
+            {
+                "entry": e["id"],
+                "made": data.ist_text(e["ts"]),
+                "sensor": e["sensor"],
+                "symptoms": ", ".join(e["symptoms"]),
+                "checklist": ", ".join(e["checklist"]),
+                "order by": e["source"],
+                "status": e["status"],
+                "done by": e["done_by"] or "",
+                "note": e["note"] or "",
+            }
+            for e in entries
+        ],
+        width="stretch",
+        hide_index=True,
+    )
+    open_ids = [e["id"] for e in entries if e["status"] == "open"]
+    if not open_ids:
+        return
+    with st.form("maintenance_done"):
+        entry_id = st.selectbox("Open entry", open_ids)
+        done_by = st.text_input("Done by")
+        note = st.text_area("What you did and found")
+        if st.form_submit_button("Mark done"):
+            if not done_by.strip() or not note.strip():
+                st.error("Write who did it and what was found.")
+            elif mark_done(
+                ctx.conn, entry_id, note=note.strip(), done_by=done_by.strip(), ts=int(time.time())
+            ):
+                st.success(f"Entry #{entry_id} marked done.")

@@ -80,6 +80,15 @@ class AssistantSettings(BaseModel):
     retries_after_validation_failure: int = Field(ge=0, le=1)
 
 
+class SensorHealthSettings(BaseModel):
+    """G5 (§8.6) checklist ordering."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    max_reason_chars: int = Field(gt=0)
+    retries_after_validation_failure: int = Field(ge=0, le=1)
+
+
 class LLMConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -87,6 +96,7 @@ class LLMConfig(BaseModel):
     providers: dict[Literal["claude", "gemini"], ProviderSettings]
     g1: G1Settings
     assistant: AssistantSettings
+    sensor_health: SensorHealthSettings
 
 
 def load_llm_config(path: Path = CONFIG_PATH) -> LLMConfig:

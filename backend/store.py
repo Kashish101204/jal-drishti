@@ -26,7 +26,9 @@ from backend.structured_result import (
 )
 
 # Stored in PRAGMA user_version. Bump it (and add a migration) when a table changes.
-DB_SCHEMA_VERSION = 1
+# 2 (P-25, F20): maintenance_log added; the CREATE TABLE IF NOT EXISTS below upgrades older
+# stores when they are opened, so no other migration is needed.
+DB_SCHEMA_VERSION = 2
 
 
 def _one_of(values: Iterable[str]) -> str:
@@ -152,6 +154,21 @@ CREATE TABLE IF NOT EXISTS calibration_history (
     reference_values TEXT,                      -- JSON
     operator         TEXT,
     PRIMARY KEY (device_id, parameter, ts)
+);
+
+-- P-25 (F20, §8.6 "produces a maintenance log"): G5 checklists and what the team did.
+CREATE TABLE IF NOT EXISTS maintenance_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts         INTEGER NOT NULL,            -- when the checklist was made
+    device_id  TEXT    NOT NULL,
+    sensor     TEXT    NOT NULL CHECK (sensor IN ('ph', 'tds', 'turbidity', 'temperature', 'node')),
+    symptoms   TEXT    NOT NULL,            -- JSON list of symptom codes
+    checklist  TEXT    NOT NULL,            -- JSON list of knowledge-base ids, in order
+    source     TEXT    NOT NULL CHECK (source IN ('llm', 'template')),
+    status     TEXT    NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done')),
+    note       TEXT,                        -- what the team did and found
+    done_by    TEXT,
+    done_ts    INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS llm_log (

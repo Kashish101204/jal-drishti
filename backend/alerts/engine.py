@@ -29,6 +29,15 @@ from backend.compliance.limits import Is10500Limits
 from backend.genai.client import LLMClient
 from backend.genai.g1_report import generate_g1_report, render_text
 from backend.genai.prompts import LANGUAGES, ist_text
+from backend.genai.sensor_health import (
+    SENSOR_OF_FIELD,
+    KnowledgeBase,
+    diagnose,
+    load_kb,
+    log_checklist,
+    make_checklist,
+    render_checklist,
+)
 from backend.qc.thresholds import Thresholds
 from backend.reports.pdf import PERIODS, render_pdf, report_content, report_filename
 from backend.results import Area, NoDataError, build_structured_result
@@ -216,6 +225,44 @@ def _languages(recipients: list[Recipient], settings: AlertSettings) -> set[str]
     return needed | set(LANGUAGES) if settings.test_mode else needed
 
 
+def checklist_sensors(decision: AlertDecision) -> set[str]:
+    """§9.3 / §8.6: the sensors whose G5 checklist goes with this alert (empty = none)."""
+    if decision.kind != "alert":
+        return set()
+    if decision.rule_id in ("data_gap", "not_assessable"):
+        return {"node"}  # all analog channels at once: their shared power (one message)
+    if decision.rule_id == "drift":
+        return {SENSOR_OF_FIELD.get(p, p) for p in decision.detail.get("parameters", ())}
+    if decision.rule_id.startswith("sensor_health:") and decision.parameter:
+        return {decision.parameter}
+    return set()
+
+
+class _Checklists:
+    """G5 checklists for one run: diagnosed once, one maintenance_log entry per sensor."""
+
+    def __init__(self, conn, device_id, now_ts, thresholds, llm_client, kb):
+        self.conn, self.device_id, self.now_ts = conn, device_id, now_ts
+        self.thresholds, self.llm_client, self.kb = thresholds, llm_client, kb
+        self.cases = None
+        self.texts: dict[str, str] = {}
+
+    def for_sensors(self, sensors: set[str]) -> list[str]:
+        if not sensors:
+            return []
+        if self.cases is None:
+            self.kb = self.kb or load_kb()
+            self.cases = diagnose(self.conn, self.device_id, self.now_ts, self.kb, self.thresholds)
+        for case in self.cases:
+            if case.sensor in sensors and case.sensor not in self.texts:
+                checklist = make_checklist(
+                    case, self.kb, client=self.llm_client, conn=self.conn, now_ts=self.now_ts
+                )
+                entry_id = log_checklist(self.conn, checklist, ts=self.now_ts)
+                self.texts[case.sensor] = render_checklist(checklist, entry_id)
+        return [self.texts[s] for s in sorted(sensors) if s in self.texts]
+
+
 async def process_device(
     conn: sqlite3.Connection,
     device_id: str,
@@ -230,8 +277,14 @@ async def process_device(
     test_group: str | None,
     source: str,
     sleep: Sleep = asyncio.sleep,
+    llm_client: LLMClient | None = None,
+    kb: KnowledgeBase | None = None,
 ) -> list[AlertDecision]:
-    """Run the rules for one device and deliver what they decide (§9.5 process_result)."""
+    """Run the rules for one device and deliver what they decide (§9.5 process_result).
+
+    Sensor and data problems also get the G5 checklist (§9.3 MAINTENANCE: "Sensor-health
+    checklist (G5)", admins only), each logged in maintenance_log (F20).
+    """
     decisions = evaluate(
         conn, device_id, now_ts, settings=settings, thresholds=thresholds, limits=limits
     )
@@ -241,23 +294,33 @@ async def process_device(
         conn, device_id, source=source, area_id=area.area_id, limits=limits, now_ts=now_ts
     )
     quiet = quiet_mode_on(conn)
+    checklists = _Checklists(conn, device_id, now_ts, thresholds, llm_client, kb)
+    common = dict(
+        channel=channel, settings=settings, test_group=test_group, now_ts=now_ts, sleep=sleep
+    )
     for decision in decisions:
         recipients = recipients_for(conn, decision, area.area_id, admins=admins, quiet=quiet)
         texts = {
             lang: compose_alert(decision, result, lang, area.name)
             for lang in _languages(recipients, settings)
         }
-        await deliver(
-            conn,
-            decision,
-            texts,
-            recipients,
-            channel=channel,
-            settings=settings,
-            test_group=test_group,
-            now_ts=now_ts,
-            sleep=sleep,
-        )
+        notes = checklists.for_sensors(checklist_sensors(decision))
+        if notes and decision.audience == Severity.MAINTENANCE:  # admins only: one message
+            texts[ADMIN_LANGUAGE] = "\n\n".join([texts[ADMIN_LANGUAGE], *notes])
+        await deliver(conn, decision, texts, recipients, **common)
+        if notes and decision.audience != Severity.MAINTENANCE:
+            # A sensor-health WARNING also reaches residents; its checklist goes to admins only.
+            extra = AlertDecision(
+                device_id,
+                f"checklist:{decision.parameter}",
+                Severity.MAINTENANCE,
+                Severity.MAINTENANCE,
+                "alert",
+                decision.parameter,
+                decision.reading_ts,
+            )
+            admins_only = recipients_for(conn, extra, area.area_id, admins=admins, quiet=quiet)
+            await deliver(conn, extra, {ADMIN_LANGUAGE: "\n\n".join(notes)}, admins_only, **common)
     return decisions
 
 
