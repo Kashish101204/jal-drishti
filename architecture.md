@@ -45,6 +45,9 @@ IS 10500 → WQI.
   Hindi and Punjabi, a mandatory validator, one retry and fixed templates. Tested with simulated
   LLM answers only; the first real API run waits for the team's API key (HT-24).
 
+- **F13 rule-based pollution class:** Safe / Marginal / Polluted / Unsafe from the verdict and
+  the WQI (P-22), shown only on the dashboard's Analytics page, after the verdict. It is also
+  the label generator for a later ML model.
 - **F10 Telegram bot and alert engine:** the §9.2 commands, the §9.3 alert rules (confirmation,
   hysteresis, cooldown, escalation, recovery, quiet mode) and EN/HI/PA messages. It is in TEST
   MODE: everything goes only to the team's test group until the team switches it off. Not yet
@@ -117,7 +120,8 @@ jal-drishti/
     compliance/engine.py          IS 10500 statuses, overall verdict, verdict sentences (F07)
     wqi/index.py                  reduced-parameter WQI, class, 24 h rolling average (F08)
     results.py                    builds the structured result for a device (used by F09/F10/F16/F22)
-    ml/{anomaly,classify,attribution,forecast}/ ml/models/    empty
+    ml/classify/rules.py          rule-based pollution class (P-22) and ML label generator (F13)
+    ml/{anomaly,attribution,forecast}/ ml/models/    empty
     genai/client.py               LLMClient protocol, ClaudeClient, GeminiClient, config loader (F16)
     genai/prompts.py              G1 system prompt (§8.2), display JSON input, output format (F16)
     genai/validator.py            mandatory post-generation validator (F16)
@@ -167,6 +171,7 @@ jal-drishti/
   tests/test_results_builder.py  tests/test_dashboard.py
   tests/genai_helpers.py  tests/test_genai_{validator,client,report}.py
   tests/alert_helpers.py  tests/test_alert_rules.py  tests/test_alert_engine.py  tests/test_bot.py
+  tests/test_classify.py
 ```
 
 ---
@@ -184,11 +189,11 @@ jal-drishti/
 | F06 | Derived chemistry | Must | PROTOTYPE (built + tested; DO table values to verify, HT-17) |
 | F07 | IS 10500 compliance engine | Must | PROTOTYPE (built + tested incl. §6.1 example; limits/list to verify, HT-18) |
 | F08 | Water Quality Index | Must | IMPLEMENTED (P-14 fixes; not computable until TDS is calibrated, P-15) |
-| F09 | Dashboard | Must / Should | IMPLEMENTED (Must pages on real data; Analytics/Assistant/Alerts await F10-F17) |
+| F09 | Dashboard | Must / Should | IMPLEMENTED (Must pages on real data; Analytics shows the F13 class, Alerts the F10 history; Assistant awaits F17) |
 | F10 | Telegram bot and alert engine | Must | PROTOTYPE (built and tested offline; test mode on; live Telegram checks HT-25 / HT-26 pending) |
 | F11 | Anomaly and change-point detection | Should | PLANNED |
 | F12 | Source attribution (rule-based) | Should | PLANNED |
-| F13 | Pollution classification | Should / If time | PLANNED |
+| F13 | Pollution classification | Should / If time | IMPLEMENTED (rule-based, P-22); ML part PLANNED (needs labelled real data) |
 | F14 | LSTM forecasting | If time | PLANNED |
 | F15 | COD proxy | If time (conditional) | FUTURE WORK (no lab COD data) |
 | F16 | LLM client and G1 reports | Must | PROTOTYPE (built and tested with simulated LLM answers; first real API run HT-24 and native-speaker review HT-23 pending) |
@@ -789,8 +794,8 @@ jal-drishti/
 
 - **Purpose and status:** a web dashboard (Streamlit + Plotly, §2.1 / §10.1) over the processed store.
   IMPLEMENTED for the Must pages (Live, Trends, Compliance), shown on real data on 2026-10-31.
-  Calibration and Data & export also work. Analytics, Assistant and Alerts are honest "not built yet"
-  pages until F10-F17; Admin is read-only.
+  Calibration and Data & export also work. Analytics shows the F13 class (S-18) and Alerts the F10
+  alert history; Assistant is an honest "not built yet" page until F17. Admin is read-only.
 - **Inputs:** the SQLite store (live: `DATABASE_URL`; demo: `data/synthetic/demo.sqlite`), plus
   `config/areas.json`, `config/limits_is10500.json` and `config/thresholds.yaml`.
 - **Outputs:** pages in the browser; CSV downloads.
@@ -838,7 +843,7 @@ jal-drishti/
     the live real-data database without errors and without the synthetic banner.
 - **Known limitations:**
   - The live view does not refresh itself (Refresh button), and the ingestion worker must run separately.
-  - Analytics, Assistant and Alerts pages are placeholders.
+  - The Assistant page is a placeholder; Analytics has no events (F11) or causes (F12) yet.
   - The pilot area name is a placeholder (HT-22).
   - Guided calibration is through the CLI, not yet on the page.
   - The PDF button arrives with F22.
@@ -1044,6 +1049,57 @@ jal-drishti/
     - chat IDs are hashed in the logs.
   - Test mode guarantees that no resident gets a message before the team has checked everything
     in its own group.
+
+### 5.12 Pollution classification, rule-based (F13)
+
+- **Purpose and status:** a simple class (Safe / Marginal / Polluted / Unsafe) for analytics and
+  as the label generator for the optional ML model (§7.2). IMPLEMENTED for the rule-based part; the
+  ML part (Random Forest / XGBoost) is PLANNED, because it needs labelled real data.
+- **Inputs:** the verdict and the WQI class: from a `StructuredResult` (`classify_result`) or from
+  the `compliance` and `wqi` tables (`class_series`).
+- **Outputs:** the class, or `None` ("not classified") when the verdict is NOT_ASSESSABLE.
+- **Key files:** `backend/ml/classify/rules.py`; the dashboard's Analytics page (`dashboard/views.py`,
+  `dashboard/data.py: class_distribution`).
+- **The mapping (P-22, D-086):**
+
+  | IS 10500 verdict | WQI class | Class |
+  |---|---|---|
+  | ACCEPTABLE | Excellent, Good, or not computable | Safe |
+  | ACCEPTABLE | Poor, Very poor | Marginal |
+  | PERMISSIBLE_ONLY | any | Marginal |
+  | EXCEEDED | up to Very poor, or not computable | Polluted |
+  | EXCEEDED | Unfit for drinking | Unsafe |
+  | NOT_ASSESSABLE | - | no class |
+
+  The verdict sets the band; the WQI only refines it. So the P-14 example (pH 6.40, TDS 920: WQI
+  42.4 "Good", verdict EXCEEDED) is Polluted, never Safe.
+- **Safety rule (§7.2):**
+  - The class is advisory. It appears only on the Analytics page, after the verdict, with
+    `CLASS_NOTE`: "Safe" means within the acceptable limits for the measured parameters only.
+  - A test checks that no Telegram, alert or GenAI code imports it.
+- **Label generator:** `training_labels()` returns classified readings with no quality flag on any
+  sensor (§5.2: flagged rows are excluded from ML training). Real data carries "TDS uncorrected"
+  until the TDS calibration (HT-12), so it gives no training labels before then.
+- **Constants and their sources:** WQI classes from §6.2 (`backend/wqi/index.py`); no new numbers.
+- **Tests (23, `test_classify.py`):**
+  - every row of the mapping, values as stored in the database, unknown values refused;
+  - the P-14 example; NOT_ASSESSABLE without a class; the note;
+  - the class series and counts from the store; training labels without flagged or unclassified
+    readings;
+  - the class never reaches resident-facing code.
+  - Plus 4 dashboard tests (`test_dashboard.py`): class distribution, alert history, Analytics
+    shows the verdict before the class, the Alerts page.
+  - Checked by hand: today's real reading is ACCEPTABLE with no WQI (TDS uncorrected), so the class
+    is Safe; the Analytics and Alerts pages render on the real database without errors.
+- **Known limitations:**
+  - Four coarse classes from three parameters.
+  - "Safe" is a label name kept from the blueprint, limited by its note.
+  - The ML part is not built.
+- **Viva notes:**
+  - The class is a summary label, not a second verdict. It is built from the verdict, so it can
+    never contradict it, and residents never see it.
+  - It exists mainly to label our own data for the ML model, which §7.2 requires to be compared
+    against this rule-based baseline.
 
 ---
 
@@ -1422,6 +1478,9 @@ Open:
 - **Report wording (P-14, P-15):** describe the WQI as reduced-parameter, show the |Vi - Videal|
   fix and Si = acceptable limit, and explain with the example (pH 6.40 + TDS 920 → WQI 42.4 "Good"
   while the verdict is EXCEEDED) why the verdict always comes first.
+- **Report wording (P-22):** show the class table of architecture.md §5.12 and say the class is
+  advisory and dashboard-only; "Safe" means within the acceptable limits for pH, TDS and
+  turbidity only.
 - **Report wording (P-20):** where the report says "temperature 0-0.3", add: current Claude
   models do not accept a temperature setting, so none is sent; consistent, faithful wording is
   enforced by the fixed prompt and the validator (Gemini still uses 0.2).
@@ -1466,3 +1525,4 @@ Open:
 | 2026-10-31 | S-15 | F16: LLMClient (Claude, Gemini; official libraries P-19), G1 reports in EN/HI/PA with the §8.2 prompt, mandatory validator, one retry, fixed templates, llm_log; 97 tests with simulated LLM answers; PROTOTYPE until the first real run (HT-24, P-20) |
 | 2026-10-31 | S-16 | P-20 approved: no temperature sent to Claude 5 models (config null); Gemini keeps 0.2 |
 | 2026-10-31 | S-17 | F10: alert engine (§9.3 rules, cooldown, hysteresis, recovery, quiet mode), AlertChannel with Telegram and SMS stub, bot commands (§9.2), EN/HI/PA messages, /trend chart (P-21 matplotlib); test mode on; 72 tests; PROTOTYPE until HT-25/26 |
+| 2026-10-31 | S-18 | F13 rule-based class (P-22: verdict + WQI), label generator; dashboard Analytics (class after verdict) and Alerts (F10 history) pages; F13 rule-based IMPLEMENTED |

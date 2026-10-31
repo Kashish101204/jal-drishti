@@ -156,3 +156,52 @@ def test_empty_database_gives_a_clear_message(tmp_path):
     store.connect(empty).close()
     at = run_page(empty, "Live", source="real")
     assert any("No processed readings" in i.value for i in at.info)
+
+
+# --- F13 class and F10 alert history on the dashboard ------------------------------------------
+
+
+def test_class_distribution_counts_every_reading(conn):
+    df = data.class_distribution(conn, DEVICE, END_TS - 2 * 86_400, END_TS)
+    assert set(df["class"]) == {"Safe", "Marginal", "Polluted", "Unsafe", "not classified"}
+    assert df["readings"].sum() == 2 * 1440
+    bad = df.set_index("class").loc[["Polluted", "Unsafe"], "readings"].sum()
+    assert bad > 0  # the scripted acid discharge is EXCEEDED
+
+
+def test_alert_history_lists_logged_alerts(tmp_path):
+    from backend.alerts.log import log_alert
+
+    connection = store.connect(tmp_path / "alerts.sqlite")
+    assert data.alert_history(connection, 0).empty
+    log_alert(
+        connection,
+        device_id=DEVICE,
+        ts=END_TS,
+        severity="CRITICAL",
+        rule_id="exceeded:ph",
+        message_hash="x",
+        recipients=4,
+        delivered=3,
+        failed=1,
+    )
+    df = data.alert_history(connection, 0)
+    assert list(df["rule"]) == ["exceeded:ph"] and "IST" in df["time (IST)"].iloc[0]
+    assert "chat_id" not in df.columns  # §4.3: no personal data on the dashboard
+    connection.close()
+
+
+def test_analytics_page_shows_the_verdict_before_the_class(demo_db):
+    at = run_page(demo_db, "Analytics")
+    t = texts(at)
+    i_verdict = next(i for i, s in enumerate(t) if "IS 10500 verdict" in s)
+    i_class = next(i for i, s in enumerate(t) if "Rule-based class" in s)
+    assert i_verdict < i_class
+    assert any("measured parameters" in c.value for c in at.caption)
+    assert len(at.get("plotly_chart")) >= 1
+
+
+def test_alerts_page_shows_test_mode_and_history(demo_db):
+    at = run_page(demo_db, "Alerts")
+    assert any("Test mode" in s for s in texts(at))
+    assert any("No alerts" in i.value for i in at.info)

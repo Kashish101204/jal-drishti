@@ -1776,3 +1776,74 @@ Decision:
 - **Assistant:** /ask and free text answer "not available yet" until F17.
 Consequences / follow-ups: F17 plugs into `cmd.ask`, F22 into /report (PDF), and F09's Alerts page
 can now read `alerts_log`.
+
+---
+
+## Step S-18 — Rule-based pollution classification   (2026-10-31)
+Feature(s): F13 (Pollution classification, rule-based part); F09 (Analytics and Alerts pages)
+Blueprint sections: §7.2 (baseline class from compliance and WQI, label generator, safety rule),
+§6.2 (WQI classes), §5.2 (flagged rows excluded from ML training), §10.1 (Analytics, Alerts pages),
+§4.3 (no personal data)
+Goal: The deterministic class with an approved mapping, usable as ML labels, shown only where it
+cannot be mistaken for the verdict.
+What was done:
+- Raised P-22 (the blueprint gives example names but no mapping); the team approved A (D-086).
+- Tests first: `tests/test_classify.py` (22, then 1 more); 4 new tests in `tests/test_dashboard.py`.
+  Before the code they failed (module and functions missing).
+- Implemented:
+  - `backend/ml/classify/rules.py`;
+  - `dashboard/data.py`: `class_distribution`, `alert_history`;
+  - `dashboard/views.py`: the Analytics page (verdict, then the class with its note and a
+    distribution chart) and the Alerts page (test and quiet mode, 7-day counts, history,
+    subscriber counts without chat IDs). The Admin page now shows the alert settings.
+- Added a test that no Telegram, alert or GenAI module imports the class (§7.2 safety rule).
+- Checked by hand on the real database:
+  - verdict ACCEPTABLE, WQI not computable (TDS uncorrected), class Safe (3 of 3 readings);
+  - the Analytics and Alerts pages render with no exception and no synthetic banner.
+Files created / changed: backend/ml/classify/rules.py; dashboard/data.py, views.py;
+tests/test_classify.py, test_dashboard.py; architecture.md; decisions.md
+Tests run (Python 3.11.9, `.venv`, Windows):
+- `pytest tests/test_classify.py` → 22 passed.
+- `pytest tests/test_dashboard.py tests/test_classify.py` → 45 passed (4 dashboard tests failed
+  before the pages existed), then 46 with the import-guard test.
+- `REQUIRE_EMULATOR=1 pytest -q` → 583 passed, 0 failed, 0 skipped.
+- `ruff check .` → All checks passed (after fixing 2 long lines); `black --check` → clean.
+HUMAN TASKS raised: report wording for P-22 (architecture.md §11).
+Status: DONE for the rule-based part ("Done when: the rule-based class is tested"). The ML part
+(If time) is PLANNED: it needs labelled real data, which requires the TDS calibration (HT-12)
+because flagged rows are excluded from training.
+
+### D-086 — Rule-based class mapping
+Type: APPROVED (P-22, approved by the team in the session, 2026-10-31: "A: Verdict + WQI")
+Context: §7.2 says "class derived from compliance and WQI, for example Safe, Marginal, Polluted,
+Unsafe" with no mapping. The word "Safe" conflicts with the rule that no output claims safety from
+three parameters.
+Options considered:
+- A) the verdict sets the band and the WQI class refines it; names kept; dashboard-only, with a
+  note;
+- B) the same mapping, with "Safe" renamed "Within limits";
+- C) verdict only (WQI ignored).
+Decision: A:
+- ACCEPTABLE: Safe (WQI Excellent/Good/not computable) or Marginal (WQI Poor/Very poor);
+- PERMISSIBLE_ONLY: Marginal;
+- EXCEEDED: Polluted (WQI up to Very poor/not computable) or Unsafe (WQI "Unfit for drinking");
+- NOT_ASSESSABLE: no class.
+The class is shown only on the dashboard's Analytics page, after the verdict, with CLASS_NOTE. A test
+keeps it out of Telegram, alert and GenAI code.
+Rationale: The WQI can never make EXCEEDED water look better (P-14), and the class can never
+contradict the verdict because it is built from it. Classes can be computed from the stored tables,
+so no schema change is needed.
+Consequences / follow-ups: Report wording item (architecture.md §11). F13 ML labels come from
+`training_labels()`.
+
+### D-087 — Dashboard Analytics and Alerts pages
+Type: IN-SCOPE (F09 Should pages, now that F10 and F13 exist)
+Decision:
+- Analytics: the verdict first, then the class with its note, then a bar chart of readings per
+  class for 24 h / 3 days / 7 days. Events (F11) and causes (F12) are marked as not built.
+- Alerts: test mode and quiet mode, 7-day counts (alerts, messages, delivered, failed or blocked),
+  the alerts_log history (time, device, severity, rule, counts) and subscriber counts by area and
+  language. Chat IDs are never shown (§4.3).
+- Admin: the alert settings (read-only).
+Rationale: The team can check alert behaviour (HT-26) and class distributions without opening the
+database.

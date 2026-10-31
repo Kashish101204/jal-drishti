@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta, timezone
 import pandas as pd
 
 from backend.compliance.limits import Is10500Limits
+from backend.ml.classify.rules import class_counts, class_series
 from backend.qc.flags import fault_flagged
 from backend.qc.health import DailyHealth, daily_flagged_fraction
 from backend.structured_result import Verdict
@@ -155,3 +156,24 @@ def calibration_history(conn: sqlite3.Connection, device_id: str) -> pd.DataFram
     )
     df["time"] = [ist_text(int(t)) for t in df["ts"]]
     return df
+
+
+def class_distribution(
+    conn: sqlite3.Connection, device_id: str, start_ts: int, end_ts: int
+) -> pd.DataFrame:
+    """Readings per rule-based class (F13, P-22) in (start_ts, end_ts]."""
+    counts = class_counts(class_series(conn, device_id, start_ts, end_ts))
+    return pd.DataFrame({"class": list(counts), "readings": list(counts.values())})
+
+
+def alert_history(conn: sqlite3.Connection, since_ts: int, limit: int = 200) -> pd.DataFrame:
+    """Recent alerts_log rows (F10), newest first. Counts only: no chat IDs (§4.3)."""
+    rows = conn.execute(
+        "SELECT ts, device_id, severity, rule_id, recipients, delivered, failed FROM alerts_log "
+        "WHERE ts >= ? ORDER BY ts DESC, id DESC LIMIT ?",
+        (since_ts, limit),
+    ).fetchall()
+    columns = ["ts", "device", "severity", "rule", "recipients", "delivered", "failed"]
+    df = pd.DataFrame([tuple(r) for r in rows], columns=columns)
+    df.insert(0, "time (IST)", [ist_text(int(t)) for t in df["ts"]])
+    return df.drop(columns="ts")

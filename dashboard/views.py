@@ -16,9 +16,13 @@ from dataclasses import dataclass
 import plotly.graph_objects as go
 import streamlit as st
 
+from backend.alerts import subscribers as subs
+from backend.alerts.log import alert_stats, quiet_mode_on
+from backend.alerts.settings import load_alert_settings
 from backend.calibration.history import calibration_set_for
 from backend.compliance.engine import VERDICT_TEXT
 from backend.compliance.limits import Is10500Limits
+from backend.ml.classify.rules import CLASS_NOTE, classify_result
 from backend.qc.thresholds import Thresholds
 from backend.results import NoDataError, build_structured_result
 from backend.structured_result import COMPLIANCE_UNITS, DerivedName
@@ -341,11 +345,71 @@ def _not_built(name: str, feature: str, what: str):
     return page
 
 
-analytics = _not_built(
-    "Analytics", "F11-F13", "anomaly and change-point events, likely causes and the pollution class"
-)
 assistant = _not_built("Assistant", "F17", "the question-answering assistant")
-alerts = _not_built("Alerts", "F10", "alert history, delivery statistics and subscribers")
+
+WEEK_S = 7 * 86_400
+
+
+def analytics(ctx: Context) -> None:
+    """F13 rule-based class (P-22): advisory, always after the IS 10500 verdict (§7.2)."""
+    st.header("Analytics")
+    result = _result(ctx)
+    if result is None:
+        return
+    colour, label = data.VERDICT_STYLE[result.verdict]
+    st.markdown(
+        f"#### IS 10500 verdict: <span style='color:{colour}'>{label}</span>",
+        unsafe_allow_html=True,
+    )
+    cls = classify_result(result)
+    st.markdown(f"**Rule-based class (advisory): {cls.value if cls else 'not classified'}**")
+    st.caption(CLASS_NOTE)
+
+    span = st.selectbox("Time range", list(RANGES), index=0, key="analytics_range")
+    end = result.reading.ts
+    df = data.class_distribution(ctx.conn, ctx.device_id, end - RANGES[span], end)
+    fig = go.Figure(go.Bar(x=df["class"], y=df["readings"]))
+    fig.update_layout(
+        title=f"Readings per class, {span.lower()}", height=320, margin=dict(l=20, r=20, t=50, b=20)
+    )
+    st.plotly_chart(fig, width="stretch")
+    st.info(
+        "Anomaly and change-point events (F11), likely causes (F12) and the optional ML classifier "
+        "(F13 ML part) are not built yet."
+    )
+
+
+def alerts(ctx: Context) -> None:
+    """F10 alert history and delivery counts. Subscriber counts only, never chat IDs (§4.3)."""
+    st.header("Alerts")
+    settings = load_alert_settings(ctx.thresholds)
+    mode = "ON: alerts go only to the team's test group" if settings.test_mode else "OFF (live)"
+    st.markdown(f"**Test mode:** {mode}")
+    st.markdown(f"**Quiet mode:** {'ON' if quiet_mode_on(ctx.conn) else 'OFF'} (admins: /mute)")
+    week = alert_stats(ctx.conn, int(time.time()) - WEEK_S)
+    cols = st.columns(4)
+    for col, (name, key) in zip(
+        cols,
+        [
+            ("Alerts (7 days)", "alerts"),
+            ("Messages", "messages"),
+            ("Delivered", "delivered"),
+            ("Failed or blocked", "failed"),
+        ],
+        strict=True,
+    ):
+        col.metric(name, week[key])
+    history = data.alert_history(ctx.conn, 0)
+    if history.empty:
+        st.info("No alerts have been sent yet.")
+    else:
+        st.dataframe(history, width="stretch", hide_index=True)
+    counts = subs.subscriber_counts(ctx.conn)
+    total = counts["total"]
+    st.markdown(
+        f"**Subscribers:** {total['active']} active, {total['blocked']} blocked; "
+        f"by area {counts['area'] or '-'}; by language {counts['language'] or '-'}"
+    )
 
 
 def admin(ctx: Context) -> None:
@@ -356,4 +420,13 @@ def admin(ctx: Context) -> None:
         f"**IS 10500 limits:** version {ctx.limits.version}, "
         f"verified against the standard: {verified}"
     )
-    st.info("Area, subscriber and maintenance-mode management arrive with F10.")
+    settings = load_alert_settings(ctx.thresholds)
+    st.markdown(
+        f"**Alerts:** test mode {'ON' if settings.test_mode else 'OFF'}, cooldown "
+        f"{settings.cooldown_s // 3600} h, CRITICAL after {settings.confirm_readings} readings "
+        "(`alerts:` in `config/thresholds.yaml`)"
+    )
+    st.info(
+        "Subscribers and quiet mode are managed in Telegram by admins (/stats, /mute, /broadcast). "
+        "Areas are in `config/areas.json`."
+    )
