@@ -19,8 +19,9 @@ detect, predict, explain and communicate. The structured result (Pydantic-valida
 single source of truth for every output.
 
 **Current state (after S-10):** what exists so far:
-- **F01 unified firmware:** written, builds (flash use 78 %), unit-tested on a PC in CI. It has NOT
-  yet run on the board: flashing and the §3.4 acceptance tests are HUMAN TASKS.
+- **F01 unified firmware:** flashed on the board (S-12) and logging one row per minute to the SD card.
+  Not yet uploading: Wi-Fi "network not found", and the pH module is unpowered without the AC
+  adapter. The §3.4 acceptance tests are HUMAN TASKS.
 - **F00 project setup:** tooling, CI and the setup checker.
 - **F03 structured result schema** (version 1.1.0).
 - **F02 cloud data layer:** Firebase security rules, an ingestion worker that copies device
@@ -75,6 +76,7 @@ jal-drishti/
     include/jd_settings.h         non-secret settings: frozen pins, intervals, placeholders (F01)
     src/main.cpp                  the unified sketch: Arduino glue and millis() scheduler (F01)
     lib/jd_core/                  pure logic: conversions, flags, formats, back-fill, back-off (F01)
+    (upload_speed = 115200 in platformio.ini: this board's CH340 drops long fast transfers, S-12)
     test/test_core/test_main.cpp  21 Unity host tests of lib/jd_core (run in CI)
     legacy/                       empty — original sketches not available (D-012)
   backend/
@@ -132,7 +134,7 @@ jal-drishti/
 | F-ID | Feature | Priority | Status |
 |---|---|---|---|
 | F00 | Project setup | Must | IMPLEMENTED (CI green on GitHub; blueprint PDF still to be placed, HT-05) |
-| F01 | Unified firmware | Must | PROTOTYPE (builds + unit-tested in CI; not yet flashed; §3.4 tests = HT-21) |
+| F01 | Unified firmware | Must | PROTOTYPE (flashed and running; SD logging confirmed; Wi-Fi + pH power pending; HT-21 open) |
 | F02 | Cloud data layer | Must | PROTOTYPE (rules LIVE and verified; device claim set; awaits first board upload) |
 | F03 | Structured result schema | Must | IMPLEMENTED (schema 1.0.0) |
 | F04 | Calibration service | Must | PROTOTYPE (maths + tools tested; real calibration = HT-11..HT-15, blocked on F01) |
@@ -935,6 +937,21 @@ Closed in S-11:
 Open:
 - **HT-02b Serial port.** Plug the ESP32 in by USB and run `pio device list`; report the COM port.
   Needed before flashing (HT-20).
+- **HT-20 progress (S-12):**
+  - **Done:** CH340 driver installed (COM5); old firmware backed up OUTSIDE the repo
+    (`C:\Users\HP\jal-drishti-legacy\`, 0x000000-0x150000); new firmware flashed (hash-verified).
+    The board logs a row every 60 s to SD (`ts=0` until NTP).
+  - **Wi-Fi:** the board reports reason 201 "network not found". College Wi-Fi (enterprise login
+    or captive portal) cannot be used. A phone hotspot with the same name and password as
+    `config.h` must broadcast on **2.4 GHz**.
+  - **Sensors:** GPIO33 (pH) and GPIO35 (TDS) read the ADC floor (142 mV, flag 16).
+    - The pH module LED is OFF: it is powered from the **AC adapter**, as in the mid-sem setup;
+      reconnect the adapter.
+    - The TDS module is on; a dry TDS probe gives about 0 V, so put the probes in water.
+    - Temperature (26.5 C) and turbidity (about 1.5 V) work.
+  - **For 24/7 logging:** a 2.4 GHz router or 4G dongle near the node, or a college IT device
+    network for MAC 8c:94:df:b9:a3:34.
+  - **Manual flashing mode** if auto-reset fails: hold BOOT, press and release EN, release BOOT.
 - **HT-20 First flash and run (F01).** Needs HT-02b and HT-07 (`config.h` with Wi-Fi and the device's
   own Firebase account; `DEFAULT_DEVICE_ID` must equal the claim set in HT-09). Insert a FAT32 SD card.
   1. Tell Claude Code the COM port; it asks for confirmation, then flashes with
@@ -1057,3 +1074,4 @@ Open:
 | 2026-10-30 | S-09 | F08: reduced-parameter WQI with P-14 fixes (abs, Si = acceptable, >= 2 params, gap-free classes), strict flags (P-15), wqi table, 24 h average; deterministic core complete |
 | 2026-10-30 | S-10 | F01: unified firmware (millis() scheduler, SD store-and-forward with sync pointer, NTP + back-fill (P-17), FirebaseClient (P-16), relative turbidity (P-18)); builds; 21/21 host tests in CI; PROTOTYPE until flashed and HT-21 |
 | 2026-10-30 | S-11 | Live Firebase: legacy snapshot exported to data/raw/legacy; public rules replaced by the repo rules (verified: anonymous access denied); device account tagged jd-node-01; ingestion worker runs against the live project |
+| 2026-10-31 | S-12 | F01 on hardware: CH340 driver, old firmware backed up (outside repo), firmware flashed and logging to SD; diagnostic log lines; upload_speed 115200; Wi-Fi and pH power pending |

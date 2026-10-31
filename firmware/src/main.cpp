@@ -78,7 +78,27 @@ uint32_t next_upload_ms = 0;
 uint32_t next_sd_retry_ms = 0;
 uint32_t untimed_skipped = 0;
 
+uint8_t last_wifi_reason = 0;  // why the last Wi-Fi attempt failed (ESP-IDF reason code)
+
 bool due(uint32_t now, uint32_t at) { return static_cast<int32_t>(now - at) >= 0; }
+
+// Plain-language meaning of the most common Wi-Fi failure reasons (ESP-IDF wifi_err_reason_t).
+const char *wifiReasonText(uint8_t reason) {
+    switch (reason) {
+        case 0: return "no attempt finished yet";
+        case 201: return "network not found: check the name, 2.4 GHz band, and range";
+        case 2: case 15: case 202: case 204: return "password rejected or handshake failed: check the password";
+        case 203: return "association failed: router refused the board";
+        default: return "other (see ESP-IDF wifi_err_reason_t)";
+    }
+}
+
+// One diagnostic line per reading: the values themselves are not secret and help find faulty sensors.
+void logRecord(const char *where, const Record &r) {
+    Serial.printf("[%s] ts=%lu pH=%.2f (%.0f mV) TDS=%.0f ppm (%.0f mV) temp=%.2f C turb=%.1f %% (%.0f mV) q=%lu\n",
+                  where, (unsigned long)r.ts, r.ph, r.ph_mv, r.tds_ppm, r.tds_mv, r.temp_c, r.turb_pct,
+                  r.turb_mv, (unsigned long)r.quality_flag);
+}
 
 // ---------------------------------------------------------------- settings and anchors (NVS)
 
@@ -199,7 +219,7 @@ void storeRecord(Record r) {
         if (sd_was_down) r.quality_flag |= FLAG_SD_ERROR_RECOVERED;  // first row after re-mount
         if (appendToSd(r)) {
             sd_was_down = false;
-            Serial.printf("[sd] row ts=%lu q=%lu\n", (unsigned long)r.ts, (unsigned long)r.quality_flag);
+            logRecord("sd", r);
             return;
         }
         sd_ok = false;
@@ -210,6 +230,7 @@ void storeRecord(Record r) {
     r.quality_flag |= FLAG_SD_ERROR_RECOVERED;  // this row only exists in RAM
     if (ram_rows.size() >= static_cast<size_t>(RAM_BUFFER_ROWS)) ram_rows.pop_front();
     ram_rows.push_back(r);
+    logRecord("ram", r);
 }
 
 void serviceSd(uint32_t now) {
@@ -272,8 +293,9 @@ void serviceWifi(uint32_t now) {
     WiFi.disconnect();
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
     next_wifi_try_ms = now + backoff_s(wifi_attempt) * 1000;
-    Serial.printf("[wifi] attempt %lu, next in %lu s\n", (unsigned long)wifi_attempt,
-                  (unsigned long)backoff_s(wifi_attempt));
+    Serial.printf("[wifi] attempt %lu, next in %lu s; last failure: %u = %s\n",
+                  (unsigned long)wifi_attempt, (unsigned long)backoff_s(wifi_attempt),
+                  last_wifi_reason, wifiReasonText(last_wifi_reason));
 }
 
 bool uploadRecord(const Record &r) {
@@ -371,6 +393,11 @@ void setup() {
 
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(false);  // reconnects follow our own back-off (serviceWifi)
+    WiFi.onEvent(
+        [](WiFiEvent_t, WiFiEventInfo_t info) {
+            last_wifi_reason = info.wifi_sta_disconnected.reason;  // shown on the next attempt
+        },
+        ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
 
     sd_ok = mountSd();
     if (!sd_ok) sd_was_down = true;

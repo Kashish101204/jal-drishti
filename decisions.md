@@ -1168,3 +1168,82 @@ Rationale: CLAUDE.md §0.2 / F00: keep legacy data, copy only. It also confirms 
 the old sketch sent turbidity as a whole number (D-038 follow-up) and TDS read 0 (the blueprint's
 "TDS channel unreliable").
 Consequences / follow-ups: The legacy sketches and `water_data.csv` remain unavailable.
+
+---
+
+## Step S-12 — First flash of the unified firmware on the board   (2026-10-31)
+Feature(s): F01 (Unified firmware), HT-20 (in progress)
+Blueprint sections: §3.1-§3.4
+Goal: Connect the ESP32, keep a copy of the old firmware, flash F01 and check it runs.
+What was done:
+- USB: a USB-C to C cable gave power but no data; an A-to-C data cable worked. The board's USB chip is a
+  WCH **CH340** (VID 1A86, PID 7523) with no Windows driver.
+  - The WCH website would not load for the team, and Windows Update had no driver for it.
+  - SparkFun's single installer `CH341SER.EXE` was unsigned, so it was not used and was deleted.
+  - SparkFun's driver ZIP was used instead: its catalogue `ch341SER.CAT` is signed by Microsoft
+    Windows Hardware Compatibility Publisher, its setup is signed by Jiangsu Qinheng Co., Ltd (WCH),
+    and the INF supports VID_1A86&PID_7523.
+  - With the team's consent, it was installed with `pnputil /add-driver ... /install` (the team clicked
+    the admin prompt). The result: "USB-SERIAL CH340 (COM5)".
+- The chip is an ESP32-D0WD-V3 rev 3.1 with 4 MB flash, matching `esp32dev`.
+- Backup of the old firmware (team chose to keep it):
+  - Full 4 MB reads failed twice. One stalled at 460800 baud. One dropped at 97 % and one at 83 % at
+    115200 ("ClearCommError ... Access is denied": the USB link drops during long transfers).
+  - The partition table read from the board is the Arduino default (app0 at 0x10000, size 0x140000).
+  - So 0x000000-0x150000 (bootloader, partition table, NVS, otadata, app0) was read in 11 small pieces,
+    all succeeding first time, and joined: 1,376,256 bytes, image magic 0xE9 at 0x1000 and 0x10000,
+    SHA-256 DA76283B...AA03A9.
+  - Stored OUTSIDE the repository in `C:\Users\HP\jal-drishti-legacy\` because it may contain the old
+    Wi-Fi and Firebase credentials. Never committed.
+  - The spare app1 slot and SPIFFS were not saved; the old sketch logged to SD.
+- Flashed F01 to COM5 (team's go-ahead): all regions hash-verified. The board ran and wrote a row to SD
+  every 60 s with ts=0 (no NTP yet), as P-17 intends.
+- Added diagnostic serial lines to `firmware/src/main.cpp` (D-066), then re-flashed. Auto-reset into the
+  bootloader failed that time, so the team used BOOT + EN and the upload ran with `--before=no_reset`.
+- Findings from the diagnostic output:
+  - Wi-Fi reason 201 "network not found". The team's college Wi-Fi cannot be used by the board
+    (enterprise login or captive portal). The team renamed a phone hotspot to the name and password in
+    config.h; the board still does not see it, most likely because the hotspot broadcasts on 5 GHz.
+  - pH (GPIO33) and TDS (GPIO35) read the ADC floor of 142 mV (raw count 0), so flag 16 is set.
+    - The team reports the pH module LED is OFF. The mid-sem setup was powered by an AC adapter, which
+      is not connected now.
+    - The TDS module LED is on; a dry TDS probe reads about 0 V. The old Firebase snapshot also had
+      TDS = 0 (D-064).
+    - Temperature (26.5 C) and turbidity (about 1.5 V) read plausibly.
+  - No hardware was changed. The team was told to restore the original power (AC adapter), not to
+    rewire.
+Files created / changed: firmware/src/main.cpp (diagnostic logging); firmware/platformio.ini
+(upload_speed); architecture.md; decisions.md. Outside the repo: CH340 driver (Windows), old-firmware
+backup.
+Tests run:
+- `pio run -d firmware -e esp32dev -t upload --upload-port COM5` → SUCCESS twice, all regions "Hash of data verified".
+- On the board: serial log shows the scheduler running, SD rows written, the back-off sequence, and
+  flag 16 explained by the 142 mV readings.
+- `pytest tests/test_firmware_constants.py tests/test_repo_layout.py` → 66 passed. jd_core is unchanged,
+  so the native tests are unaffected; CI re-runs the full suite and the build on push.
+HUMAN TASKS raised:
+- Reconnect the AC adapter (pH module power).
+- Set the hotspot to 2.4 GHz, then press EN.
+- Put the probes in water.
+- For 24/7 logging: a 2.4 GHz router or 4G dongle, or a college IT device network.
+Status: PARTIAL. Firmware runs on the board and stores offline; uploading and real readings await the
+team's power and Wi-Fi fixes.
+
+### D-065 — Upload speed 115200 for this board
+Type: IN-SCOPE
+Context: The board's CH340 link dropped during long transfers at 460800 and even at 115200 (after
+several minutes). Short transfers at 115200 always worked.
+Decision: `upload_speed = 115200` in `firmware/platformio.ini`. A flash takes about 1 minute.
+Rationale: Reliability over speed. A failed flash only costs a retry, but this saves time.
+Consequences / follow-ups: If a later board is reliable at higher speeds, this can be raised.
+
+### D-066 — Diagnostic serial output in the firmware
+Type: IN-SCOPE
+Decision:
+- Each stored row is logged with its values (pH, TDS, temperature, turbidity and their mV, flags).
+- Each Wi-Fi attempt is logged with the last failure reason (ESP-IDF reason code) and a plain-language
+  hint (201 = network not found; 2/15/202/204 = password or handshake).
+- No secrets are printed.
+Rationale: Without it, "Wi-Fi not connecting" and "flag 16" could not be diagnosed. It is also needed
+for HT-15, HT-19 and HT-21.
+Consequences / follow-ups: None for the data path; the record format is unchanged.
