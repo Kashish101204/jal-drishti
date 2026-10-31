@@ -1847,3 +1847,174 @@ Decision:
 - Admin: the alert settings (read-only).
 Rationale: The team can check alert behaviour (HT-26) and class distributions without opening the
 database.
+
+---
+
+## Step S-19 — Anomaly detection and source attribution   (2026-10-31)
+Feature(s): F11 (anomaly and change-point detection), F12 (source attribution, rule-based);
+F10 / F09 additions (anomaly alerts, events on the dashboard)
+Blueprint sections:
+- §7.1 (detector table, events output) and §7.3 (signature table, confidence, never a diagnosis);
+- §7.6 (synthetic injection into real logs, never claimed accuracy) and §11 (detector tests:
+  detection rate, false alarms, delay);
+- §9.3 (WARNING "moderate anomaly"), §10.1 (events overlay) and §5.2 (flagged rows).
+Goal: The six §7.1 techniques producing dated events with a §7.3 likely cause, safe against
+sensor faults, plus the harness that will measure them on real logs.
+What was done:
+- Raised P-23 (the runoff signature needs rainfall data the system does not have); the team
+  approved A (D-089).
+- Libraries scikit-learn and ruptures (approved stack) pinned at versions at least 2 weeks old
+  (D-088). narwhals 2.28.0 (4 days old) was replaced by 2.27.1.
+- Tests first:
+  - `test_anomaly_detectors.py` (13), `test_attribution.py` (15), `test_anomaly_events.py` (11),
+    `test_injection.py` (8);
+  - plus 5 alert-rule tests, 1 message test, 2 dashboard tests and 1 worker test.
+  - Each file failed before its module existed.
+- Implemented:
+  - `backend/ml/anomaly/{detectors,events,inject,settings}.py` and
+    `backend/ml/attribution/rules.py`;
+  - `store.replace_events` / `events_between`; events in the structured result;
+  - anomaly and drift rules and messages in F10;
+  - the Trends overlay and the Analytics events table;
+  - detection in the ingestion worker and the demo builder;
+  - `scripts/evaluate_detectors.py`; `docs/evaluation.md` (created, no results yet).
+- Fixes found by the tests and the demo:
+  - An EWMA alarm was split by removed readings, so removed readings now continue the alarm state.
+  - The first Isolation Forest test used degenerate data (two distinct rows), so it now uses
+    varied bounded noise.
+  - The salt-step test tolerance was set to 15 min (PELT works on 5-minute means).
+  - On the demo, tiny EWMA alarms about 1 SD (from a daily TDS wobble) appeared as events and pulled
+    the salt event 6 h early. Added `min_event_z` (2 SDs), and events are now dated by PELT when it
+    found the change (D-090). Result: the salt step scripted at hour 30 is found at hour 29.8, with
+    no false events.
+- Checked by hand:
+  - Real database (3 readings): one low "sensor fault" event, from QC's PH_SPIKE on the last
+    reading (pH 7.50 -> 7.73).
+  - The evaluation script reports "needs at least 48 h of logs".
+Files created / changed:
+- Created:
+  - backend/ml/anomaly/detectors.py, events.py, inject.py, settings.py;
+    backend/ml/attribution/rules.py;
+  - scripts/evaluate_detectors.py; docs/evaluation.md;
+  - tests/test_anomaly_detectors.py, test_anomaly_events.py, test_attribution.py,
+    test_injection.py.
+- Changed:
+  - config/thresholds.yaml (`anomaly:`, `attribution:`, `alerts.anomaly_fresh_s`; version
+    qc-2026-10-31b); backend/qc/thresholds.py; backend/store.py; backend/results.py;
+  - backend/alerts/{rules,messages,settings}.py; backend/ingest/worker.py;
+    scripts/make_demo_data.py; dashboard/{views,data}.py;
+  - tests/test_alert_rules.py, test_alert_engine.py, test_dashboard.py, test_ingest_worker.py;
+  - requirements.txt; architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows):
+- Per file after implementation: detectors 11 passed, 2 failed (fixed as above) → 13 passed;
+  attribution 15 passed; events 10 passed, 1 failed (tolerance) → 11 passed; injection 6, then 8
+  passed; alerts 59 passed; dashboard 25 passed.
+- `REQUIRE_EMULATOR=1 pytest -q` → 639 passed, 0 failed, 0 skipped.
+- `ruff check .` → All checks passed (after wrapping 4 long lines); `black --check` → clean;
+  `pip check` → no broken requirements.
+HUMAN TASKS raised:
+- HT-27: 3 or more days of continuous logging with field notes, for the detector evaluation.
+- HT-16 extended to the anomaly and attribution thresholds.
+- Report wording for P-23.
+Status:
+- F12: DONE ("each rule is tested on crafted or injected events").
+- F11: PARTIAL. Its "Done when" (detection rate, false-alarm rate and delay measured and written to
+  docs/evaluation.md) needs real logs (HT-27). The harness and script are ready and tested.
+
+### D-088 — F11 library versions
+Type: IN-SCOPE (pinning approved libraries: scikit-learn and ruptures are in CLAUDE.md §6)
+Decision:
+- scikit-learn==1.9.1 (2026-09-10) and ruptures==1.1.10 (2025-09-10).
+- Dependencies: joblib==1.6.0, threadpoolctl==3.7.0, cloudpickle==3.1.2 and narwhals==2.27.1
+  (2.28.0 was 4 days old).
+- numpy 2.1.3 and scipy 1.14.1 are unchanged.
+Rationale: The 2-week rule, Python 3.11 wheels, a clean `pip check`.
+
+### D-089 — Runoff signature without rainfall data
+Type: APPROVED (P-23, approved by the team in the session, 2026-10-31: "A: Lower confidence")
+Context: §7.3 "Turbidity rises, TDS roughly normal, event follows rainfall hours → surface runoff or
+sediment, Medium". The system has no rainfall data.
+Options considered: A) report it with Low confidence and "rainfall not checked"; B) a manual rain
+log file; C) a weather API (a new third-party service).
+Decision: A. The rule needs turbidity up and TDS normal (or unknown); confidence Low; the explanation
+says the rainfall was not checked.
+Rationale: Conservative and transparent, with no new data source. B or C can be added later.
+Consequences / follow-ups: Report wording item (architecture.md §11).
+
+### D-090 — Detector design and event assembly
+Type: IN-SCOPE (implements §7.1; settings in `anomaly:`, PROVISIONAL except EWMA from §7.1)
+Decision:
+- **Window and baseline:** each run compares the last 24 h with the device's previous 24 h. Readings
+  with a QC fault flag are removed per sensor first.
+- **Detectors:**
+  - EWMA (lambda 0.2, L 3), CUSUM (k 0.5, h 8) and PELT (rbf on 5-minute means, penalty 10, at
+    least 3 SDs) on pH, TDS and relative turbidity;
+  - the Isolation Forest (contamination 0.01, runs of 3) on all four fields, fitted on the
+    baseline;
+  - drift: the 72 h slope above a per-field limit, with no hour holding more than half the change.
+  - Temperature only enters the Isolation Forest, because of its daily cycle.
+- **Spikes:** single-sample spikes come from the QC Hampel filter (F05) rather than a second
+  implementation of the same filter.
+- **Merging and dating:** detections under `min_event_z` (2 SDs) are dropped; the rest within 15 min
+  merge into one event. An event is dated by PELT when PELT found the change. Size = largest change
+  in baseline SDs; severity low/moderate/high at 4 and 6 SDs.
+- **Type:** "drift" when every level field in the event changes gradually; otherwise
+  "change-point". The Isolation Forest has no event type of its own in §4.2, so its runs are
+  "change-point".
+- **Sensor-fault events:** from QC flags. Flatline, range and saturation always; spike and rate
+  only when they are not the start of a real change in the same field (a real step often trips the
+  rate check once).
+- **Storage:** a run replaces the stored events that start inside its window.
+- **Scheduling:** the ingestion worker runs detection every 15 min for every device in
+  `config/areas.json`, and once at start.
+Rationale: Each §7.1 technique keeps its role. A faulty sensor is never reported as pollution.
+Tiny, practically meaningless alarms are kept out, and events are dated by the method built for it.
+Consequences / follow-ups: Thresholds to be tuned on real logs (HT-16, HT-27).
+
+### D-091 — Attribution order and the drift category
+Type: IN-SCOPE (implements §7.3)
+Decision:
+- **Comparison:** medians during the event against the 24 h before it, using clean readings only.
+  TDS is compared in percent; turbidity in percentage points of relative turbidity; pH in units;
+  temperature in degrees C.
+- **Order, when several rows match:** acidic (pH down with turbidity up) and alkaline (pH up with
+  TDS up) first, because they need two conditions; then salt (needs turbidity flat and pH stable),
+  runoff, and thermal (needs another change).
+- **Drift:** drift events (§7.1) get "possible sensor drift (check the calibration)" with Low
+  confidence.
+- **No match:** when no row matches, no cause is named.
+- **Wording:** every explanation states the measured changes and "a likely category, not a certain
+  diagnosis".
+Rationale: The more specific signature is the better explanation, and nothing beyond §7.3 / §7.1 is
+claimed.
+
+### D-092 — Anomaly and drift alerts; events on the dashboard
+Type: IN-SCOPE (§9.3 WARNING "moderate anomaly"; §10.1 events overlay)
+Decision:
+- **Anomaly WARNING:** rule `anomaly`, once per 6 h, for a moderate or high change-point event that
+  ended within the last 30 min (`alerts.anomaly_fresh_s`), with no water-quality alert active. It
+  names the parameters and the likely cause with its confidence, in EN/HI/PA, and says it is not a
+  certain diagnosis.
+- **Drift:** a drift event gives the MAINTENANCE `drift` notice to admins (English).
+- **Silent events:** sensor-fault and low events alert nobody.
+- **Dashboard:** Trends shades events; Analytics lists them with cause, confidence and
+  explanation. The demo builder runs detection, so the demo shows its scripted salt step as an
+  event.
+Rationale: Residents hear about an unusual change once, without double messages when the verdict
+already alarms.
+
+### D-093 — Detector evaluation on real logs only
+Type: IN-SCOPE (CLAUDE.md §8, blueprint §7.6, §11)
+Decision:
+- **Harness:** `backend/ml/anomaly/inject.py` injects a spike (15 SD), step (5 SD) or drift (10 SD
+  over the rest of the window) into a window, re-runs the real QC (`run_qc`) and detects.
+  - A detection is an event naming the field within 15 min of the injected span.
+  - Delay is event start minus injection start, at least 0.
+  - Events found without injection are reported as "real events or false alarms".
+- **Script:** `scripts/evaluate_detectors.py` repeats this per 24 h window (seeded), and `--write`
+  appends to `docs/evaluation.md`. It refuses for a database under a `synthetic` folder, and
+  `write_results` refuses any non-real source.
+- **docs/evaluation.md:** created with the status of every §11 test level and the detector method;
+  no numbers yet.
+Rationale: The project's claimed numbers can only come from real data.
+Consequences / follow-ups: HT-27, then F11 can move to IMPLEMENTED.

@@ -6,8 +6,10 @@ stored, the quality flags (F05) and the alerts_log. Settings: `alerts:` in confi
     CRITICAL     a parameter EXCEEDED on 2 consecutive unflagged readings, or on one unflagged
                  reading together with another parameter above its acceptable limit
     WARNING      a parameter PERMISSIBLE_ONLY (or worse) for 30 min; a sensor fault-flagged in
-                 >= 20 % of today's readings ("sensor health degraded")
+                 >= 20 % of today's readings ("sensor health degraded"); a fresh moderate/high
+                 F11 change event ("moderate anomaly"), unless a water-quality alert is active
     MAINTENANCE  no reading for 15 min (data gap); nothing assessable for 15 min  (admins only)
+                 ; an F11 drift event (check the calibration)
     INFO         recovery: back inside the acceptable limit, with a margin, for 30 min
 
 Anti-spam (§9.3): a rule that is still active is not repeated at the same severity within the
@@ -18,6 +20,7 @@ alert (residents must hear about it even within 6 h, decisions.md D-083).
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -246,6 +249,35 @@ class _Rules:
                 latest.ts,
             )
 
+    def events(self, latest_ts: int) -> None:
+        """F11 events: a fresh moderate/high change is a WARNING ("moderate anomaly", §9.3) unless
+        a water-quality alert already covers it; a drift event asks admins to check calibration."""
+        row = self.conn.execute(
+            "SELECT type, parameters, cause_category, cause_confidence, ts_start FROM events "
+            "WHERE device_id = ? AND type IN ('change-point', 'drift') "
+            "AND severity IN ('moderate', 'high') AND ts_end >= ? ORDER BY ts_end DESC LIMIT 1",
+            (self.device_id, latest_ts - self.s.anomaly_fresh_s),
+        ).fetchone()
+        if row is None:
+            return
+        detail = dict(
+            parameters=json.loads(row["parameters"]),
+            since_ts=row["ts_start"],
+            cause=row["cause_category"],
+            confidence=row["cause_confidence"],
+        )
+        if row["type"] == "drift":
+            self.alert("drift", "drift", Severity.MAINTENANCE, None, latest_ts, **detail)
+            return
+        water_rules = [
+            f"{rule}:{p}" for rule in ("exceeded", "permissible") for p in ALERT_PARAMETERS
+        ]
+        if any(d.rule_id in water_rules for d in self.decisions) or any(
+            self.active(rule, rule.split(":")[1]) for rule in water_rules
+        ):
+            return  # residents already have the water-quality alert
+        self.alert("anomaly", "anomaly", Severity.WARNING, None, latest_ts, **detail)
+
     def sensor_health(self, latest_ts: int) -> None:
         """§9.3 WARNING "sensor health degraded": once per sensor per (IST) day."""
         day_start = (
@@ -315,5 +347,6 @@ def evaluate(
     if history:
         rules.water(history)
         rules.not_assessable(history)
+    rules.events(latest_ts)
     rules.sensor_health(latest_ts)
     return rules.decisions

@@ -249,3 +249,79 @@ def test_degraded_sensor_health_warns_once_a_day(conn):
 def test_too_few_readings_for_a_health_warning(conn):
     last = run(conn, 30, flag=int(QualityFlag.PH_FLATLINE))  # 100 % but only 30 readings
     assert all(not d.rule_id.startswith("sensor_health") for d in decide(conn, last + 30))
+
+
+# --- §9.3 WARNING "moderate anomaly" from F11 events ---------------------------------------------
+
+
+def stored_event(
+    conn,
+    end_ts,
+    *,
+    kind="change-point",
+    severity="moderate",
+    params=("tds_ppm",),
+    category="Dissolved-salt input (saline or industrial discharge, groundwater mixing)",
+):
+    from backend.structured_result import Event
+
+    store.replace_events(
+        conn,
+        DEVICE,
+        end_ts - 86_400,
+        [
+            Event(
+                type=kind,
+                ts_start=end_ts - 1800,
+                ts_end=end_ts,
+                parameters=params,
+                magnitude=5.0,
+                severity=severity,
+                cause_category=category,
+                cause_confidence="medium",
+                explanation="test",
+            )
+        ],
+    )
+    conn.commit()
+
+
+def test_a_fresh_moderate_anomaly_is_a_warning_once(conn):
+    last = run(conn, 10)
+    stored_event(conn, last)
+    (d,) = decide(conn, last + 30)
+    assert (d.rule_id, d.severity) == ("anomaly", Severity.WARNING)
+    assert d.detail["parameters"] == ["tds_ppm"] and d.detail["confidence"] == "medium"
+    sent(conn, d, last + 30)
+    add(conn, last + STEP)
+    assert decide(conn, last + STEP + 30) == []  # cooldown
+
+
+@pytest.mark.parametrize("kind, severity", [("fault", "low"), ("change-point", "low")])
+def test_faults_and_small_changes_raise_no_anomaly_warning(conn, kind, severity):
+    last = run(conn, 10)
+    stored_event(conn, last, kind=kind, severity=severity)
+    assert decide(conn, last + 30) == []
+
+
+def test_no_anomaly_warning_on_top_of_a_water_alert(conn):
+    last = run(conn, 3, ph=5.8)
+    stored_event(conn, last, params=("ph",), category=None)
+    assert rules(decide(conn, last + 30)) == {("exceeded:ph", Severity.CRITICAL)}
+
+
+def test_drift_tells_the_admins_to_check_the_calibration(conn):
+    last = run(conn, 10)
+    stored_event(
+        conn,
+        last,
+        kind="drift",
+        params=("ph",),
+        category="Possible sensor drift (check the calibration)",
+    )
+    (d,) = decide(conn, last + 30)
+    assert (d.rule_id, d.severity, d.audience) == (
+        "drift",
+        Severity.MAINTENANCE,
+        Severity.MAINTENANCE,
+    )

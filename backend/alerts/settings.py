@@ -30,6 +30,7 @@ class AlertSettings(BaseModel):
     broadcast_per_s: float = Field(gt=0, le=TELEGRAM_MAX_PER_S)
     max_retries_429: int = Field(ge=0)
     report_cooldown_s: int = Field(ge=0)
+    anomaly_fresh_s: int = Field(gt=0)  # §9.3 "moderate anomaly" WARNING (F11 events)
 
     @field_validator("clear_margin")
     @classmethod

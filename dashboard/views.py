@@ -16,6 +16,7 @@ from dataclasses import dataclass
 import plotly.graph_objects as go
 import streamlit as st
 
+from backend import store
 from backend.alerts import subscribers as subs
 from backend.alerts.log import alert_stats, quiet_mode_on
 from backend.alerts.settings import load_alert_settings
@@ -153,9 +154,24 @@ def live(ctx: Context) -> None:
 
 
 def _trend_chart(
-    df, field: str, title: str, unit: str, limits: Is10500Limits, flagged: str | None
+    df,
+    field: str,
+    title: str,
+    unit: str,
+    limits: Is10500Limits,
+    flagged: str | None,
+    events: tuple = (),
 ) -> go.Figure:
     fig = go.Figure(go.Scatter(x=df["time"], y=df[field], mode="lines", name=title))
+    for e in events:  # F11 events of this parameter, shaded (§10.1 "events overlay")
+        if field in e.parameters:
+            fig.add_vrect(
+                x0=data.ist_datetime(e.ts_start),
+                x1=data.ist_datetime(max(e.ts_end, e.ts_start + 60)),
+                fillcolor="#b3261e" if e.type.value == "fault" else "#e8a33d",
+                opacity=0.2,
+                line_width=0,
+            )
     if flagged is not None and df[flagged].any():
         bad = df[df[flagged]]
         fig.add_trace(
@@ -198,8 +214,10 @@ def trends(ctx: Context) -> None:
         ),
         ("temp_c", "Temperature", "°C", "temp_flagged"),
     ]
+    events = tuple(store.events_between(ctx.conn, ctx.device_id, end - RANGES[span], end))
     for field, title, unit, flagged in charts:
-        st.plotly_chart(_trend_chart(df, field, title, unit, ctx.limits, flagged), width="stretch")
+        chart = _trend_chart(df, field, title, unit, ctx.limits, flagged, events)
+        st.plotly_chart(chart, width="stretch")
     if df["wqi"].notna().any():
         st.plotly_chart(
             _trend_chart(df, "wqi", "WQI (reduced-parameter)", "WQI", ctx.limits, None),
@@ -207,7 +225,8 @@ def trends(ctx: Context) -> None:
         )
         st.caption(WQI_NOTE)
     st.caption(
-        "Detected events (F11) and forecasts (F14) will be overlaid here once those features exist."
+        "Shaded: detected events (F11; orange = change, red = sensor fault). Details on the "
+        "Analytics page. Forecasts (F14) are not built yet."
     )
 
 
@@ -373,10 +392,17 @@ def analytics(ctx: Context) -> None:
         title=f"Readings per class, {span.lower()}", height=320, margin=dict(l=20, r=20, t=50, b=20)
     )
     st.plotly_chart(fig, width="stretch")
-    st.info(
-        "Anomaly and change-point events (F11), likely causes (F12) and the optional ML classifier "
-        "(F13 ML part) are not built yet."
+    st.subheader("Detected events and likely causes")
+    st.caption(
+        "Found by the F11 detectors against the device's own previous 24 h; the cause is a likely "
+        "category from the blueprint's signature table (§7.3), never a certain diagnosis."
     )
+    events = data.events_table(ctx.conn, ctx.device_id, end - RANGES[span], end)
+    if events.empty:
+        st.info("No events in this period.")
+    else:
+        st.dataframe(events, width="stretch", hide_index=True)
+    st.caption("The optional ML classifier (F13 ML part) is not built yet.")
 
 
 def alerts(ctx: Context) -> None:

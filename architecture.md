@@ -45,6 +45,10 @@ IS 10500 → WQI.
   Hindi and Punjabi, a mandatory validator, one retry and fixed templates. Tested with simulated
   LLM answers only; the first real API run waits for the team's API key (HT-24).
 
+- **F11 anomaly detection + F12 likely causes:** EWMA, CUSUM, PELT, Isolation Forest and a
+  drift check against the device's own baseline. Each event gets a likely cause from the §7.3
+  signature table. Events are stored, shown on the dashboard, given to G1, and can raise a
+  WARNING. Measuring the detectors on real logs is still pending (HT-27).
 - **F13 rule-based pollution class:** Safe / Marginal / Polluted / Unsafe from the verdict and
   the WQI (P-22), shown only on the dashboard's Analytics page, after the verdict. It is also
   the label generator for a later ML model.
@@ -53,8 +57,8 @@ IS 10500 → WQI.
   MODE: everything goes only to the team's test group until the team switches it off. Not yet
   run against Telegram (needs the bot token and test group, HT-25 / HT-26).
 
-Not built yet: analytics/ML, PDF reports and the other GenAI features (F17-F21). The SMS
-channel is a disabled stub (§9.1).
+Not built yet: forecasting (F14), the ML classifier (F13 ML part), PDF reports and the other GenAI
+features (F17-F21). The SMS channel is a disabled stub (§9.1).
 
 ---
 
@@ -121,7 +125,12 @@ jal-drishti/
     wqi/index.py                  reduced-parameter WQI, class, 24 h rolling average (F08)
     results.py                    builds the structured result for a device (used by F09/F10/F16/F22)
     ml/classify/rules.py          rule-based pollution class (P-22) and ML label generator (F13)
-    ml/{anomaly,attribution,forecast}/ ml/models/    empty
+    ml/anomaly/detectors.py       EWMA, CUSUM, PELT, Isolation Forest, drift slope (F11)
+    ml/anomaly/events.py          detections -> dated, attributed events; events table; CLI (F11)
+    ml/anomaly/inject.py          synthetic event injection and scoring for real logs (F11)
+    ml/anomaly/settings.py        `anomaly:` settings from config/thresholds.yaml (F11)
+    ml/attribution/rules.py       §7.3 signature table: likely cause and confidence (F12)
+    ml/forecast/ ml/models/       empty
     genai/client.py               LLMClient protocol, ClaudeClient, GeminiClient, config loader (F16)
     genai/prompts.py              G1 system prompt (§8.2), display JSON input, output format (F16)
     genai/validator.py            mandatory post-generation validator (F16)
@@ -150,6 +159,7 @@ jal-drishti/
   scripts/set_device_claim.py     one-time: tag a device's Firebase account with its device_id (F02)
   scripts/calibrate.py            team calibration command: fit, save, window-stats, validate (F04)
   scripts/make_demo_data.py       builds the SYNTHETIC demo database data/synthetic/demo.sqlite (F09)
+  scripts/evaluate_detectors.py   F11 detector evaluation on real logs -> docs/evaluation.md
   scripts/telegram_chat_ids.py    team helper: lists chat IDs that messaged the bot, for .env (F10)
   config/README.md                config files added by later features
   config/database.rules.json      Firebase Realtime Database security rules (F02)
@@ -171,7 +181,8 @@ jal-drishti/
   tests/test_results_builder.py  tests/test_dashboard.py
   tests/genai_helpers.py  tests/test_genai_{validator,client,report}.py
   tests/alert_helpers.py  tests/test_alert_rules.py  tests/test_alert_engine.py  tests/test_bot.py
-  tests/test_classify.py
+  tests/test_classify.py  tests/test_anomaly_detectors.py  tests/test_anomaly_events.py
+  tests/test_attribution.py  tests/test_injection.py
 ```
 
 ---
@@ -191,8 +202,8 @@ jal-drishti/
 | F08 | Water Quality Index | Must | IMPLEMENTED (P-14 fixes; not computable until TDS is calibrated, P-15) |
 | F09 | Dashboard | Must / Should | IMPLEMENTED (Must pages on real data; Analytics shows the F13 class, Alerts the F10 history; Assistant awaits F17) |
 | F10 | Telegram bot and alert engine | Must | PROTOTYPE (built and tested offline; test mode on; live Telegram checks HT-25 / HT-26 pending) |
-| F11 | Anomaly and change-point detection | Should | PLANNED |
-| F12 | Source attribution (rule-based) | Should | PLANNED |
+| F11 | Anomaly and change-point detection | Should | PROTOTYPE (built and tested on crafted series; real-log evaluation HT-27 pending) |
+| F12 | Source attribution (rule-based) | Should | IMPLEMENTED (§7.3 table, P-23; every rule tested) |
 | F13 | Pollution classification | Should / If time | IMPLEMENTED (rule-based, P-22); ML part PLANNED (needs labelled real data) |
 | F14 | LSTM forecasting | If time | PLANNED |
 | F15 | COD proxy | If time (conditional) | FUTURE WORK (no lab COD data) |
@@ -1101,6 +1112,117 @@ jal-drishti/
   - It exists mainly to label our own data for the ML model, which §7.2 requires to be compared
     against this rule-based baseline.
 
+### 5.13 Anomaly and change-point detection (F11) and source attribution (F12)
+
+- **Purpose and status:**
+  - Finds unusual changes in the water readings and names a likely cause, never a certain
+    diagnosis (§7.1, §7.3).
+  - F11 is PROTOTYPE: built and tested on crafted series, but its detection rate, false alarms and
+    delay on real logs (§11) wait for at least 48 h of logging (HT-27).
+  - F12 is IMPLEMENTED: every signature rule is tested.
+- **Inputs:** `readings_clean` (values and quality flags) of one device; `anomaly:` and
+  `attribution:` in `config/thresholds.yaml`.
+- **Outputs:**
+  - `events` rows: type, start and end, parameters, size in baseline SDs, severity, likely cause,
+    confidence, explanation.
+  - The events in the structured result (so G1 and the dashboard see them).
+  - A WARNING "anomaly" or a MAINTENANCE "drift" alert (F10).
+- **Key files:**
+  - `backend/ml/anomaly/{detectors,events,inject,settings}.py`;
+  - `backend/ml/attribution/rules.py`; `scripts/evaluate_detectors.py`;
+  - `backend/ingest/worker.py` (runs detection every 15 min).
+- **How one run works (`events.py`):**
+  - Window and baseline: the last 24 h of a device, against its own previous 24 h.
+  - Readings with a QC fault flag are removed per sensor first, so a faulty sensor is never
+    reported as pollution.
+  - On pH, TDS and relative turbidity:
+    - EWMA chart (lambda 0.2, 3 sigma, §7.1);
+    - CUSUM (k 0.5, h 8 SDs);
+    - PELT with the rbf cost on 5-minute means (penalty 10, changes of at least 3 SDs);
+    - a drift test (72 h slope, with no single hour holding most of the change).
+  - Isolation Forest on all four fields, fitted on the baseline (unusual combinations).
+    Temperature is used only here, because its daily cycle would otherwise look like a change every
+    day.
+  - Detections under 2 SDs are dropped. The rest, within 15 min of each other, merge into one event.
+  - Dating, size and severity:
+    - the start comes from PELT when it found the change (EWMA notices, PELT dates);
+    - the size is the largest change in baseline SDs;
+    - severity is low (< 4), moderate (>= 4) or high (>= 6).
+  - Single-sample spikes come from the QC Hampel filter (F05), not a second implementation.
+    QC flags also give the sensor-fault events:
+    - flatline, out of range and saturation always;
+    - spike or rate jumps only when they are not the start of a real change in the same field.
+  - Re-running replaces the window's events, so they are never duplicated.
+- **Likely cause (`attribution/rules.py`, §7.3; P-23):**
+  - The rules compare medians: during the event against the 24 h before it (clean readings only).
+
+  | Signature | Likely cause | Confidence |
+  |---|---|---|
+  | pH falls with turbidity rise | acidic discharge or organic decay | low to medium |
+  | pH rises with TDS rise | alkaline or detergent-type discharge | low |
+  | TDS up >= 20 %, turbidity flat, pH stable | dissolved-salt input | medium |
+  | turbidity up >= 2 points, TDS normal | surface runoff or sediment | low (P-23: rainfall not checked; medium in §7.3) |
+  | temperature up >= 2 C with another change | thermal discharge or sensor placement | low |
+  | flatline or isolated jump in one channel | sensor fault, not pollution | high (by QC) |
+  | gradual change over days (§7.1 drift) | possible sensor drift: check calibration | low |
+
+  - The first matching row in this order wins; otherwise no cause is named.
+  - Every explanation ends with "a likely category, not a certain diagnosis".
+- **Alerts (§9.3):**
+  - A moderate or high change-point event that ended within 30 min gives one WARNING "anomaly"
+    (6 h cooldown), naming the likely cause in EN/HI/PA. It is not sent while a water-quality alert
+    is active.
+  - A drift event gives a MAINTENANCE notice to admins.
+  - Sensor-fault and low events alert nobody.
+- **Dashboard:** Trends shades events (orange change, red fault); Analytics lists them with cause,
+  confidence and explanation. The synthetic demo now runs detection.
+- **Evaluation harness (`inject.py`, `scripts/evaluate_detectors.py`; §7.6, §11):**
+  - Injects a spike, a step or a drift into real logs, re-runs the real QC, detects, and scores
+    detection rate, delay and events without injections.
+  - It writes to `docs/evaluation.md` only for real data.
+- **Constants and their sources:**
+  - From §7.1: EWMA lambda 0.1-0.3 and the 3 sigma limits.
+  - Everything else is PROVISIONAL in `config/thresholds.yaml`, to be tuned on real logs (HT-16).
+- **Tests (56):**
+  - `test_anomaly_detectors.py` (13): each detector quiet on normal data, finds its change,
+    skips removed readings; PELT location and size; Isolation Forest needs a run and names the
+    parameters; drift slope.
+  - `test_attribution.py` (15): every table row; P-23 note; precedence; flat or stable
+    conditions; temperature alone; sensor fault; missing values; baseline medians without flagged
+    readings.
+  - `test_anomaly_events.py` (11):
+    - normal water has no events;
+    - salt step -> one dated change-point attributed to salt; acid; runoff;
+    - flatline and isolated jump are faults, while the jump at a real step is not;
+    - gradual drift; no baseline -> no statistical events;
+    - stored once and attached to the structured result.
+  - `test_injection.py` (8): injection, QC re-run, scoring, a step found in normal data, the
+    script, and the refusal to write synthetic results.
+  - 5 alert-rule tests, 1 message test, 2 dashboard tests, 1 worker test.
+- **Checked by hand:**
+  - Synthetic demo: the scripted salt step (hour 30) is found at hour 29.8, high severity, cause
+    "dissolved-salt input" with medium confidence; no false events.
+  - Real database (3 readings): one low "sensor fault" event. The last reading's pH jump
+    7.50 -> 7.73 carries the QC flag PH_SPIKE (the Hampel filter is weak on very short logs).
+  - The evaluation script correctly says it needs 48 h of logs.
+- **Known limitations:**
+  - No real-log measurement yet (HT-27).
+  - Thresholds are PROVISIONAL.
+  - Events are re-detected while a new level is still compared with an older baseline (up to
+    48 h).
+  - The runoff signature cannot use rainfall (P-23).
+  - The event size is in SD units, so it is not comparable across parameters.
+- **Viva notes:**
+  - Each detector answers a different question: EWMA, slow shifts; CUSUM, small persistent ones;
+    PELT, where the change happened; Isolation Forest, unusual combinations; drift, slow sensor
+    ageing.
+  - QC-flagged readings are removed first, and QC's own flags become "sensor fault" events, so
+    sensor faults and pollution are kept apart.
+  - The cause comes from a transparent table, not a trained model: without labelled data that is
+    more defensible (§7.3), and the confidence is always shown.
+  - The detectors will be judged by injecting known events into real logs and counting what they
+    find, how fast, and how often they cry wolf.
+
 ---
 
 ## 6. Data model
@@ -1148,6 +1270,8 @@ implausible. The backend range check also sets 1/2/4. Which bits belong to which
 `readings_raw` (P-3), `readings_clean`, `compliance`, `wqi`, `events`, `forecasts`, `subscribers`,
 `alerts_log`, `calibration_history`, `llm_log`. Full DDL with comments in `backend/store.py`. Notes:
 - `events` adds `magnitude`, `parameters`, `cause_category` and `cause_confidence` (named in §7.1).
+  Filled by F11/F12. `magnitude` is in baseline SDs; `severity` is low / moderate / high;
+  `parameters` is a JSON list of reading fields.
 - `subscribers` (F10): `severity_min` is INFO (all, incl. the daily summary), WARNING (default) or
   CRITICAL; `blocked` is set after a Telegram 403. /stop deletes the row.
 - `alerts_log` (F10): one row per alert decision. `rule_id` is e.g. `exceeded:ph`,
@@ -1283,6 +1407,10 @@ http://localhost:8501). Choose "Live database" (needs the ingestion worker runni
 **G1 plain-language reports (F16):** `python -m backend.genai.g1_report --device jd-node-01 --lang all`.
 Each language makes one or two paid API calls when `LLM_PROVIDER` is set. Add `--template-only`
 for the fixed templates (no API call), or `--db data/synthetic/demo.sqlite` for the demo data.
+
+**Anomaly detection (F11):** the ingestion worker runs it every 15 min. By hand:
+`python -m backend.ml.anomaly.events --device jd-node-01`. Detector evaluation on real logs
+(needs 48 h or more): `python -m scripts.evaluate_detectors --device jd-node-01 [--write]`.
 
 **Bot (F10):** after HT-25, run the ingestion worker and, in a second terminal,
 `python -m bot.main`. While `alerts.test_mode` is true in `config/thresholds.yaml`, alerts,
@@ -1446,6 +1574,14 @@ Open:
   4. Also reads the bot texts in `bot/texts.py` and the alert texts in
      `backend/alerts/messages.py` (F10).
   5. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
+- **HT-27 Continuous logging for the detector evaluation (F11; mostly waiting).**
+  1. Keep the node powered on 2.4 GHz Wi-Fi and the ingestion worker running for at least
+     3 days (more is better), in ordinary water.
+  2. Write down anything you do to the water or the probes (date, time, what), e.g. "31 Oct
+     15:10 probe cleaned".
+  3. Tell Claude Code when 3 days are done. Claude Code then runs
+     `python -m scripts.evaluate_detectors --write`, compares the events it finds with your
+     notes, and reports the numbers.
 - **HT-25 Telegram setup (F10 team prerequisites; about 15 minutes).**
   1. In Telegram, open @BotFather, send /newbot and follow the steps. Put the token in `.env` as
      `TELEGRAM_TOKEN=` (never in chat).
@@ -1478,6 +1614,8 @@ Open:
 - **Report wording (P-14, P-15):** describe the WQI as reduced-parameter, show the |Vi - Videal|
   fix and Si = acceptable limit, and explain with the example (pH 6.40 + TDS 920 → WQI 42.4 "Good"
   while the verdict is EXCEEDED) why the verdict always comes first.
+- **Report wording (P-23):** the runoff signature (§7.3) is reported with low confidence because
+  the system has no rainfall data; say so next to the signature table.
 - **Report wording (P-22):** show the class table of architecture.md §5.12 and say the class is
   advisory and dashboard-only; "Safe" means within the acceptable limits for pH, TDS and
   turbidity only.
@@ -1488,7 +1626,8 @@ Open:
   factor 0.5 and add the one-line reason (it matches the TDS formula and the NaCl standard).
 - **HT-16 Tune QC thresholds (F05, after F01 has logged at least a few days).** Nothing to do now.
   Once real logs exist, Claude Code will report the flag rates per check, and the team decides which
-  PROVISIONAL values in `config/thresholds.yaml` to change.
+  PROVISIONAL values in `config/thresholds.yaml` to change. The same applies to the `alerts:`,
+  `anomaly:` and `attribution:` values once HT-26 and HT-27 have produced real alerts and events.
 - **Housekeeping (team, when convenient):**
   - Move the service-account key from the OneDrive Desktop (synced to the cloud) to a non-synced
     folder, and update `GOOGLE_APPLICATION_CREDENTIALS` in `.env`.
@@ -1526,3 +1665,4 @@ Open:
 | 2026-10-31 | S-16 | P-20 approved: no temperature sent to Claude 5 models (config null); Gemini keeps 0.2 |
 | 2026-10-31 | S-17 | F10: alert engine (§9.3 rules, cooldown, hysteresis, recovery, quiet mode), AlertChannel with Telegram and SMS stub, bot commands (§9.2), EN/HI/PA messages, /trend chart (P-21 matplotlib); test mode on; 72 tests; PROTOTYPE until HT-25/26 |
 | 2026-10-31 | S-18 | F13 rule-based class (P-22: verdict + WQI), label generator; dashboard Analytics (class after verdict) and Alerts (F10 history) pages; F13 rule-based IMPLEMENTED |
+| 2026-10-31 | S-19 | F11 detectors (EWMA, CUSUM, PELT, Isolation Forest, drift) and F12 §7.3 attribution (P-23), events table, anomaly/drift alerts, dashboard overlay and table, injection harness, docs/evaluation.md; F11 PROTOTYPE, F12 IMPLEMENTED |

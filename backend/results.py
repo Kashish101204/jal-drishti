@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from backend import store
 from backend.chemistry.derived import Chemistry, derived_values
 from backend.chemistry.settings import chemistry_settings
 from backend.compliance.engine import assess
@@ -152,4 +153,6 @@ def build_structured_result(
         verdict=outcome.verdict,
         not_assessed=outcome.not_assessed,
         wqi=wqi,
+        # F11/F12 events overlapping the window (empty until detection has run).
+        events=tuple(store.events_between(conn, device_id, oldest, ts)),
     )

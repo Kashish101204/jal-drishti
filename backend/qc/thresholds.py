@@ -66,6 +66,9 @@ class Thresholds(_Strict):
     health_day_utc_offset_s: int
     # The alert-rule section (F10) is validated by backend/alerts/settings.py, not here.
     alerts: dict[str, Any] | None = None
+    # F11 / F12 sections, validated by backend/ml/anomaly/settings.py and attribution/rules.py.
+    anomaly: dict[str, Any] | None = None
+    attribution: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def _complete(self) -> Thresholds:

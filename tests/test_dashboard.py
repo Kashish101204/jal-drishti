@@ -205,3 +205,19 @@ def test_alerts_page_shows_test_mode_and_history(demo_db):
     at = run_page(demo_db, "Alerts")
     assert any("Test mode" in s for s in texts(at))
     assert any("No alerts" in i.value for i in at.info)
+
+
+# --- F11 / F12 events on the dashboard ------------------------------------------------------
+
+
+def test_demo_contains_a_detected_salt_event(conn):
+    df = data.events_table(conn, DEVICE, END_TS - 2 * 86_400, END_TS)
+    salt = df[df["likely cause"].str.startswith("Dissolved-salt")]
+    assert len(salt) >= 1 and "tds_ppm" in salt["parameters"].iloc[0]
+
+
+def test_analytics_page_lists_events_and_trends_overlay_them(demo_db):
+    at = run_page(demo_db, "Analytics")
+    assert any("Detected events" in s.value for s in at.subheader)
+    assert len(at.dataframe) >= 1
+    run_page(demo_db, "Trends")  # draws with the event shading, no exception

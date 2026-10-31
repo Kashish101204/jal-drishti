@@ -7,7 +7,7 @@
 #
 # Parameter keys are reading fields: ph, tds_ppm, turb_rel (relative turbidity, %), temp_c.
 
-version: "qc-2026-10-31"  # 2026-10-31: alerts section added (F10)
+version: "qc-2026-10-31b"  # 2026-10-31: alerts (F10), anomaly and attribution (F11/F12)
 
 # Physical range check. Outside the range: flag bit set, value KEPT (§5.2).
 physical_range:
@@ -78,3 +78,42 @@ alerts:
   broadcast_per_s: 25               # §9.3: the Bot API allows "roughly 30 messages per second"
   max_retries_429: 3                # §9.3: "retry with back-off on 429"
   report_cooldown_s: 600            # PROVISIONAL per-user limit on /report (a paid LLM call, §8.8)
+  anomaly_fresh_s: 1800             # PROVISIONAL: a WARNING for an anomaly event (§9.3) only if it
+                                    #   ended within the last 30 min
+
+# Anomaly and change-point detection (F11, blueprint §7.1). Loaded by backend/ml/anomaly/settings.py.
+# Fields are reading fields. Temperature is used only by the Isolation Forest: its daily cycle
+# would otherwise look like a level change every day.
+anomaly:
+  window_hours: 24                  # PROVISIONAL: each run examines the last 24 h ...
+  baseline_hours: 24                # PROVISIONAL: ... against the device's own previous 24 h
+  min_baseline_readings: 120        # PROVISIONAL: fewer usable baseline readings -> no detection
+  min_sd:                           # PROVISIONAL noise floor (about the sensor resolution), so a
+    ph: 0.02                        #   very steady baseline does not make tiny changes look huge
+    tds_ppm: 2
+    turb_rel: 0.2
+    temp_c: 0.1
+  ewma: {lam: 0.2, L: 3.0}          # §7.1: "Lambda 0.1-0.3; alarm at 3 sigma limits"
+  cusum: {k: 0.5, h: 8.0}           # PROVISIONAL in SD units (§7.1: "tune k and h on baseline data")
+  pelt: {resample_s: 300, penalty: 10.0, min_size: 3, min_z: 3.0}   # PROVISIONAL (§7.1: penalty
+                                    #   "tuned on data"); PELT runs on 5-minute means
+  isolation_forest: {contamination: 0.01, min_run: 3}               # PROVISIONAL
+  drift:
+    window_hours: 72                # PROVISIONAL long window (§7.1: "long-window trend")
+    max_per_day: {ph: 0.1, tds_ppm: 20, turb_rel: 2.0}              # PROVISIONAL
+  merge_gap_s: 900                  # PROVISIONAL: detections within 15 min form one event
+  min_event_z: 2.0                  # PROVISIONAL: smaller detections (in baseline SDs) are not
+                                    #   reported: statistically visible, practically meaningless
+  severity_z: {moderate: 4.0, high: 6.0}   # PROVISIONAL: event size in baseline SDs
+  run_every_s: 900                  # PROVISIONAL: the ingestion worker runs detection every 15 min
+
+# Source attribution signatures (F12, blueprint §7.3), relative to the device's own baseline.
+attribution:
+  baseline_hours: 24                # PROVISIONAL: median of the 24 h before the event
+  tds_sharp_rise_pct: 20            # PROVISIONAL: "TDS ... rise sharply"
+  tds_normal_pct: 10                # PROVISIONAL: "TDS roughly normal"
+  turbidity_rise: 2.0               # PROVISIONAL, percentage points of relative turbidity
+  turbidity_flat: 1.0               # PROVISIONAL
+  ph_stable: 0.3                    # PROVISIONAL: "pH roughly stable"
+  ph_change: 0.5                    # PROVISIONAL: "pH falls" / "pH rises"
+  temp_abrupt_c: 2.0                # PROVISIONAL: "temperature rises abruptly"

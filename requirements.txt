@@ -39,3 +39,11 @@ kiwisolver==1.5.1
 cycler==0.12.1
 python-dateutil==2.9.0
 pillow==11.3.0
+# F11 anomaly detection (blueprint §2.1 / §7.1: scikit-learn Isolation Forest, ruptures PELT)
+scikit-learn==1.9.1
+ruptures==1.1.10
+# their dependencies, pinned to releases at least two weeks old (narwhals 2.28.0 was 4 days old)
+joblib==1.6.0
+threadpoolctl==3.7.0
+narwhals==2.27.1
+cloudpickle==3.1.2

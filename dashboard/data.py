@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pandas as pd
 
+from backend import store
 from backend.compliance.limits import Is10500Limits
 from backend.ml.classify.rules import class_counts, class_series
 from backend.qc.flags import fault_flagged
@@ -41,6 +42,10 @@ _CLEAN_COLUMNS = (
 
 def ist_text(ts: int) -> str:
     return datetime.fromtimestamp(ts, UTC).astimezone(IST).strftime("%d %b %Y, %H:%M IST")
+
+
+def ist_datetime(ts: int) -> datetime:
+    return datetime.fromtimestamp(ts, UTC).astimezone(IST)
 
 
 def devices(conn: sqlite3.Connection) -> list[str]:
@@ -177,3 +182,25 @@ def alert_history(conn: sqlite3.Connection, since_ts: int, limit: int = 200) -> 
     df = pd.DataFrame([tuple(r) for r in rows], columns=columns)
     df.insert(0, "time (IST)", [ist_text(int(t)) for t in df["ts"]])
     return df.drop(columns="ts")
+
+
+def events_table(
+    conn: sqlite3.Connection, device_id: str, start_ts: int, end_ts: int
+) -> pd.DataFrame:
+    """F11 events with their F12 likely cause, newest first, for the Analytics page."""
+    events = store.events_between(conn, device_id, start_ts, end_ts, limit=200)
+    rows = [
+        {
+            "from (IST)": ist_text(e.ts_start),
+            "to (IST)": ist_text(e.ts_end),
+            "type": e.type.value,
+            "parameters": ", ".join(e.parameters),
+            "severity": e.severity or "",
+            "size (baseline SDs)": e.magnitude,
+            "likely cause": e.cause_category or "none named",
+            "confidence": e.cause_confidence.value if e.cause_confidence else "",
+            "explanation": e.explanation or "",
+        }
+        for e in reversed(events)
+    ]
+    return pd.DataFrame(rows)

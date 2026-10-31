@@ -10,6 +10,7 @@ never disagree.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Iterable
 from pathlib import Path
@@ -17,6 +18,7 @@ from pathlib import Path
 from backend.ingest.records import RawReading
 from backend.structured_result import (
     ComplianceRow,
+    Event,
     EventType,
     Parameter,
     ParameterStatus,
@@ -385,3 +387,56 @@ def insert_llm_log(
             model,
         ),
     )
+
+
+def replace_events(
+    conn: sqlite3.Connection, device_id: str, after_ts: int, events: Iterable[Event]
+) -> None:
+    """Store the events one detection run found (F11): events of this device that start after
+    `after_ts` (the run's window) are replaced, so re-running never adds copies. Caller commits."""
+    conn.execute("DELETE FROM events WHERE device_id = ? AND ts_start > ?", (device_id, after_ts))
+    conn.executemany(
+        "INSERT INTO events (device_id, ts_start, ts_end, type, severity, magnitude, parameters, "
+        "cause_category, cause_confidence, explanation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            (
+                device_id,
+                e.ts_start,
+                e.ts_end,
+                e.type.value,
+                e.severity,
+                e.magnitude,
+                json.dumps(list(e.parameters)),
+                e.cause_category,
+                e.cause_confidence.value if e.cause_confidence else None,
+                e.explanation,
+            )
+            for e in events
+        ],
+    )
+
+
+def events_between(
+    conn: sqlite3.Connection, device_id: str, start_ts: int, end_ts: int, limit: int = 50
+) -> list[Event]:
+    """Events overlapping [start_ts, end_ts], oldest first."""
+    rows = conn.execute(
+        "SELECT * FROM events WHERE device_id = ? AND ts_end >= ? AND ts_start <= ? "
+        "ORDER BY ts_start LIMIT ?",
+        (device_id, start_ts, end_ts, limit),
+    ).fetchall()
+    return [
+        Event(
+            event_id=str(r["id"]),
+            type=r["type"],
+            ts_start=r["ts_start"],
+            ts_end=r["ts_end"],
+            parameters=tuple(json.loads(r["parameters"])),
+            magnitude=r["magnitude"],
+            severity=r["severity"],
+            cause_category=r["cause_category"],
+            cause_confidence=r["cause_confidence"],
+            explanation=r["explanation"],
+        )
+        for r in rows
+    ]

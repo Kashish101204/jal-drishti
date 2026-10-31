@@ -26,6 +26,7 @@ from backend.calibration.history import save_calibration
 from backend.calibration.ph import fit_ph
 from backend.calibration.tds import fit_tds, tds_polynomial_ppm
 from backend.ingest.records import RawReading
+from backend.ml.anomaly.events import run_detection
 from backend.pipeline import ProcessingPipeline
 from backend.qc.thresholds import load_thresholds
 
@@ -99,6 +100,9 @@ def make_demo(
     )
 
     ProcessingPipeline(conn, load_thresholds()).process(DEVICE, 0)
+    # F11/F12: detect events for each full day that has a day of baseline before it (oldest first).
+    for window_end in (end_ts - 86_400, end_ts):
+        run_detection(conn, DEVICE, window_end)
     conn.close()
     return n
 

@@ -478,3 +478,28 @@ def test_alerts_are_based_on_fresh_readings_only(conn):
     assert [d.rule_id for d in sent] == ["data_gap"]
     assert [c for c, _, _ in channel.sent] == ["900"]
     assert STEP == 60
+
+
+def test_anomaly_warning_names_a_likely_cause_not_a_diagnosis(conn):
+    _, result = critical_setup(conn)
+    d = AlertDecision(
+        device_id=DEVICE,
+        rule_id="anomaly",
+        severity=Severity.WARNING,
+        audience=Severity.WARNING,
+        kind="alert",
+        parameter=None,
+        reading_ts=None,
+        detail={
+            "parameters": ["tds_ppm"],
+            "since_ts": result.reading.ts,
+            "cause": "Dissolved-salt input (saline or industrial discharge, groundwater mixing)",
+            "confidence": "medium",
+        },
+    )
+    text = compose_alert(d, result, "en", "Test tank")
+    assert text.startswith("[WARNING] Unusual change") and "TDS" in text
+    assert "dissolved-salt input" in text.lower() and "not a certain diagnosis" in text
+    assert DEVANAGARI.search(compose_alert(d, result, "hi", "Test tank"))
+    drift = decision(Severity.MAINTENANCE, rule="drift", parameter=None)
+    assert "calibration" in compose_alert(drift, result, "en", "Test tank")

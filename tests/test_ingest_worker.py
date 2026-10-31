@@ -177,3 +177,19 @@ def test_report_totals(conn, source, pipeline):
     source.add("jd-node-02", T0)
     report = ingest_once(source, conn, pipeline, now_ts=1)
     assert report.total_inserted == 2
+
+
+def test_detection_runs_for_every_device_and_one_failure_does_not_stop_the_others():
+    from backend.ingest.worker import detect_all
+
+    calls = []
+
+    def fake_run(conn, device_id):
+        calls.append(device_id)
+        if device_id == "bad":
+            raise RuntimeError("broken")
+        return ["event"]
+
+    found = detect_all(None, ["jd-node-01", "bad", "jd-node-02"], run=fake_run)
+    assert calls == ["jd-node-01", "bad", "jd-node-02"]
+    assert found == {"jd-node-01": 1, "jd-node-02": 1}

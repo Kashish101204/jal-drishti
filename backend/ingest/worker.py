@@ -147,13 +147,29 @@ def ingest_once(
     return report
 
 
+def detect_all(conn: sqlite3.Connection, devices: list[str], run=None) -> dict[str, int]:
+    """F11/F12: detect and store anomaly events for each device (number found per device).
+    A failure for one device is logged and does not stop the others."""
+    if run is None:
+        from backend.ml.anomaly.events import run_detection as run
+    found = {}
+    for device_id in devices:
+        try:
+            found[device_id] = len(run(conn, device_id))
+        except Exception:  # analytics must never stop ingestion
+            log.exception("anomaly detection failed for %s", device_id)
+    return found
+
+
 def main(argv: list[str] | None = None) -> None:
     from apscheduler.schedulers.blocking import BlockingScheduler
     from dotenv import load_dotenv
 
     from backend.ingest.source import FirebaseSource, create_app_from_env
+    from backend.ml.anomaly.settings import load_anomaly_settings
     from backend.pipeline import ProcessingPipeline
     from backend.qc.thresholds import load_thresholds
+    from backend.results import load_areas
 
     parser = argparse.ArgumentParser(description="JAL-DRISHTI ingestion worker (blueprint §4.4)")
     parser.add_argument("--once", action="store_true", help="run a single pass and exit")
@@ -168,12 +184,20 @@ def main(argv: list[str] | None = None) -> None:
         conn, load_thresholds()
     )  # calibrate, QC, chemistry -> readings_clean
 
+    devices = [d for area in load_areas() for d in area.devices]
     ingest_once(source, conn, pipeline, full_resync=args.resync)
+    detect_all(conn, devices)
     if args.once:
         return
     scheduler = BlockingScheduler()
     scheduler.add_job(
         lambda: ingest_once(source, conn, pipeline), "interval", seconds=POLL_INTERVAL_S
+    )
+    # F11/F12: anomaly events every `anomaly.run_every_s` (config/thresholds.yaml).
+    scheduler.add_job(
+        lambda: detect_all(conn, devices),
+        "interval",
+        seconds=load_anomaly_settings().run_every_s,
     )
     log.info("polling every %d s; Ctrl+C to stop", POLL_INTERVAL_S)
     scheduler.start()

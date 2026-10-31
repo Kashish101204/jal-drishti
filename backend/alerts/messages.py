@@ -20,6 +20,7 @@ from typing import Any
 from backend.alerts.rules import AlertDecision, Severity
 from backend.genai.prompts import DISCLAIMER, ist_text, prompt_payload
 from backend.genai.templates import TEXT, VERDICT_MEANING, format_limit
+from backend.ml.attribution.rules import ACIDIC, ALKALINE, RUNOFF, SALT, THERMAL
 from backend.structured_result import StructuredResult
 from backend.wqi.index import WQI_NOTE
 
@@ -30,6 +31,7 @@ MSG: dict[str, dict[str, Any]] = {
             Severity.WARNING: "Water quality warning",
             "recovery": "Back to normal",
             "health": "Sensor check",
+            "anomaly": "Unusual change",
         },
         "area": "Area",
         "status": "Status",
@@ -56,6 +58,12 @@ MSG: dict[str, dict[str, Any]] = {
             "The {sensor} sensor was flagged as faulty in {percent} % of today's readings, so its "
             "values may be unreliable. The project team has been told."
         ),
+        "anomaly": (
+            "An unusual change was found in {params} since {since}. {cause_sentence} This is not "
+            "a certain diagnosis."
+        ),
+        "cause": "Likely cause: {cause} ({confidence} confidence).",
+        "no_cause": "No likely cause could be named.",
         "relative": "(relative)",
         "temperature": "temperature",
         "note": "Automated advisory from a single sensor node; confirm with laboratory testing.",
@@ -71,6 +79,7 @@ MSG: dict[str, dict[str, Any]] = {
             Severity.WARNING: "जल गुणवत्ता चेतावनी",
             "recovery": "स्थिति सामान्य",
             "health": "सेंसर जाँच",
+            "anomaly": "असामान्य बदलाव",
         },
         "area": "क्षेत्र",
         "status": "स्थिति",
@@ -93,6 +102,11 @@ MSG: dict[str, dict[str, Any]] = {
             "आज की {percent} % रीडिंग में {sensor} सेंसर में खराबी का संकेत मिला, इसलिए इसके मान "
             "भरोसेमंद नहीं हो सकते। परियोजना टीम को सूचित कर दिया गया है।"
         ),
+        "anomaly": (
+            "{since} से {params} में असामान्य बदलाव मिला है। {cause_sentence} " "यह पक्का निदान नहीं है।"
+        ),
+        "cause": "संभावित कारण: {cause} ({confidence} भरोसा)।",
+        "no_cause": "कोई संभावित कारण नहीं बताया जा सकता।",
         "relative": "(सापेक्ष)",
         "temperature": "तापमान",
         "note": "यह एक ही सेंसर नोड पर आधारित स्वचालित सलाह है; प्रयोगशाला जाँच से पुष्टि करें।",
@@ -108,6 +122,7 @@ MSG: dict[str, dict[str, Any]] = {
             Severity.WARNING: "ਪਾਣੀ ਗੁਣਵੱਤਾ ਚੇਤਾਵਨੀ",
             "recovery": "ਹਾਲਤ ਆਮ",
             "health": "ਸੈਂਸਰ ਜਾਂਚ",
+            "anomaly": "ਅਸਧਾਰਨ ਬਦਲਾਅ",
         },
         "area": "ਖੇਤਰ",
         "status": "ਹਾਲਤ",
@@ -131,6 +146,11 @@ MSG: dict[str, dict[str, Any]] = {
             "ਅੱਜ ਦੀਆਂ {percent} % ਰੀਡਿੰਗਾਂ ਵਿੱਚ {sensor} ਸੈਂਸਰ ਵਿੱਚ ਖ਼ਰਾਬੀ ਦਾ ਸੰਕੇਤ ਮਿਲਿਆ, ਇਸ ਲਈ "
             "ਇਸਦੇ ਮੁੱਲ ਭਰੋਸੇਯੋਗ ਨਹੀਂ ਹੋ ਸਕਦੇ। ਪ੍ਰੋਜੈਕਟ ਟੀਮ ਨੂੰ ਸੂਚਿਤ ਕਰ ਦਿੱਤਾ ਗਿਆ ਹੈ।"
         ),
+        "anomaly": (
+            "{since} ਤੋਂ {params} ਵਿੱਚ ਅਸਧਾਰਨ ਬਦਲਾਅ ਮਿਲਿਆ ਹੈ। {cause_sentence} " "ਇਹ ਪੱਕਾ ਨਿਦਾਨ ਨਹੀਂ ਹੈ।"
+        ),
+        "cause": "ਸੰਭਾਵਿਤ ਕਾਰਨ: {cause} ({confidence} ਭਰੋਸਾ)।",
+        "no_cause": "ਕੋਈ ਸੰਭਾਵਿਤ ਕਾਰਨ ਨਹੀਂ ਦੱਸਿਆ ਜਾ ਸਕਦਾ।",
         "relative": "(ਸਾਪੇਖ)",
         "temperature": "ਤਾਪਮਾਨ",
         "note": "ਇਹ ਇੱਕੋ ਸੈਂਸਰ ਨੋਡ ਉੱਤੇ ਆਧਾਰਿਤ ਸਵੈਚਾਲਿਤ ਸਲਾਹ ਹੈ; ਪ੍ਰਯੋਗਸ਼ਾਲਾ ਜਾਂਚ ਨਾਲ ਪੁਸ਼ਟੀ ਕਰੋ।",
@@ -143,6 +163,45 @@ MSG: dict[str, dict[str, Any]] = {
 }
 
 _ROW_NAME = {"ph": "pH", "tds": "TDS", "turbidity": "turbidity"}  # keys of the display JSON
+# Reading fields of F11 events -> the parameter names used for labels.
+_FIELD = {"ph": "ph", "tds_ppm": "tds", "turb_rel": "turbidity", "temp_c": "temperature"}
+
+# §7.3 cause categories (F12) and confidence words. Hindi and Punjabi await review (HT-23).
+CAUSE_TEXT: dict[str, dict[str, str]] = {
+    "hi": {
+        SALT: "घुले हुए नमक का प्रवेश (खारा या औद्योगिक बहाव, भूजल का मिलना)",
+        RUNOFF: "सतही बहाव या गाद",
+        ACIDIC: "अम्लीय बहाव या जैविक सड़न",
+        ALKALINE: "क्षारीय या डिटर्जेंट जैसा बहाव",
+        THERMAL: "गर्म पानी का बहाव या सेंसर की जगह का असर",
+    },
+    "pa": {
+        SALT: "ਘੁਲੇ ਹੋਏ ਲੂਣ ਦਾ ਦਾਖ਼ਲਾ (ਖਾਰਾ ਜਾਂ ਉਦਯੋਗਿਕ ਵਹਾਅ, ਧਰਤੀ ਹੇਠਲੇ ਪਾਣੀ ਦਾ ਰਲਣਾ)",
+        RUNOFF: "ਸਤਹੀ ਵਹਾਅ ਜਾਂ ਗਾਰ",
+        ACIDIC: "ਤੇਜ਼ਾਬੀ ਵਹਾਅ ਜਾਂ ਜੈਵਿਕ ਸੜਨ",
+        ALKALINE: "ਖਾਰੀ ਜਾਂ ਡਿਟਰਜੈਂਟ ਵਰਗਾ ਵਹਾਅ",
+        THERMAL: "ਗਰਮ ਪਾਣੀ ਦਾ ਵਹਾਅ ਜਾਂ ਸੈਂਸਰ ਦੀ ਥਾਂ ਦਾ ਅਸਰ",
+    },
+}
+CONFIDENCE_TEXT: dict[str, dict[str, str]] = {
+    "hi": {"low": "कम", "low to medium": "कम से मध्यम", "medium": "मध्यम", "high": "अधिक"},
+    "pa": {"low": "ਘੱਟ", "low to medium": "ਘੱਟ ਤੋਂ ਦਰਮਿਆਨਾ", "medium": "ਦਰਮਿਆਨਾ", "high": "ਉੱਚਾ"},
+}
+
+
+def _anomaly(d: AlertDecision, lang: str) -> str:
+    m = MSG[lang]
+    params = ", ".join(_label(_FIELD[f], lang) for f in d.detail.get("parameters", []))
+    cause, confidence = d.detail.get("cause"), d.detail.get("confidence")
+    if cause:
+        cause_sentence = m["cause"].format(
+            cause=CAUSE_TEXT.get(lang, {}).get(cause, cause.lower() if lang == "en" else cause),
+            confidence=CONFIDENCE_TEXT.get(lang, {}).get(confidence, confidence),
+        )
+    else:
+        cause_sentence = m["no_cause"]
+    since = ist_text(d.detail["since_ts"]) if "since_ts" in d.detail else "-"
+    return m["anomaly"].format(params=params, since=since, cause_sentence=cause_sentence)
 
 
 def _label(parameter: str, lang: str) -> str:
@@ -185,6 +244,8 @@ def _what_happened(d: AlertDecision, payload: dict[str, Any], lang: str) -> tupl
                 param=param, minutes=d.detail["minutes"]
             )
         return m["title"]["recovery"], m["recovered_now"].format(param=param)
+    if d.rule_id == "anomaly":
+        return m["title"]["anomaly"], _anomaly(d, lang)
     if d.rule_id.startswith("sensor_health:"):
         return m["title"]["health"], m["health"].format(
             sensor=_label(d.parameter, lang), percent=d.detail.get("percent", "?")
@@ -226,6 +287,11 @@ def _maintenance(d: AlertDecision, result: StructuredResult) -> str:
         "not_assessable": (
             f"[MAINTENANCE] {d.device_id}: no parameter could be assessed{for_how_long} (latest "
             f"reading {when}). Check the probes, their connections and the power supply."
+        ),
+        "drift": (
+            f"[MAINTENANCE] {d.device_id}: a slow, steady change in "
+            f"{', '.join(d.detail.get('parameters', [])) or 'a sensor'} over several days, typical "
+            f"of sensor drift. Check the calibration (latest reading {when})."
         ),
         "recovered:data_gap": f"[INFO] {d.device_id}: data is arriving again (latest {when}).",
         "recovered:not_assessable": (
