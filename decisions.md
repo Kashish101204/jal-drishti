@@ -1386,3 +1386,189 @@ Decision: `{"areas": [{"area_id": "area-01", "name": "Pilot location (name to be
 "devices": ["jd-node-01"]}]}`, loaded by `backend.results.load_areas()`.
 Rationale: §12.1 names the file; F10's /subscribe keyboard will use it too.
 Consequences / follow-ups: HT-22, the team gives the real location name.
+
+---
+
+## Step S-15 — LLM client and G1 plain-language reports   (2026-10-31)
+Feature(s): F16 (LLM client and plain-language reports, G1)
+Blueprint sections: §8.1 (LLMClient, config, llm_log), §8.2 (G1 input, system prompt, output format,
+validator, retry, fallback), §8.8 (guardrails: fallback, transparency line, cost), §8.9 (evaluation,
+later), §4.2 (llm_log table), §12.1 (genai/ layout)
+Goal: An LLMClient with Claude and Gemini implementations, and G1 reports in English, Hindi and
+Punjabi that can never change a number or the verdict: mandatory validator, one retry, fixed
+templates. Tested with adversarial simulated answers, with no paid calls.
+What was done:
+- P-19 approved by the team (D-072). Provider: Claude (Anthropic), the team's answer in the session.
+- Libraries (D-073):
+  - anthropic 1.15.0 and google-genai 2.31.0 (the newest releases at least 2 weeks old).
+  - google-genai needs pydantic >= 2.12.5, so pydantic moved from 2.9.2 to 2.14.1.
+  - The first install pulled pydantic 2.14.2 (2 days old), httpx2 2.16.0 (10 days) and jiter 0.18.0
+    (8 days). These were replaced by versions at least 2 weeks old and pinned. `pip check` is clean.
+- Read the blueprint text of §8.1, §8.2, §8.8 and §8.9 from the PDF the team supplied in S-00 (the
+  PDF is still not in docs/blueprint/, HT-05).
+- Checked the installed libraries before writing calls:
+  - `messages.create` in anthropic 1.15.0 has no `temperature` argument, and Claude 5 models reject
+    the field. This is PROPOSAL P-20, raised in chat and awaiting the team's decision.
+  - The beta `fallbacks` parameter is present; the google-genai Client, HttpOptions (timeout in
+    milliseconds) and GenerateContentConfig fields exist as used.
+- Tests first: `tests/test_genai_validator.py` (48), `tests/test_genai_client.py` (24),
+  `tests/test_genai_report.py` (25) and `tests/genai_helpers.py` (synthetic results built by the
+  real F06-F08 functions, and a scripted fake LLM). Before the code existed, all three files failed
+  at collection (modules missing).
+- Then implemented:
+  - `backend/genai/{client,prompts,validator,templates,g1_report,llm_log}.py`;
+  - `store.insert_llm_log()`;
+  - `config/llm.yaml`.
+- Two test-design fixes after the first run (94 passed, 2 failed):
+  - "7.5" was a legitimate number in the input (window mean 7.5), so the "rounded differently" test
+    now uses TDS 207.4 (the JSON shows 207) and pH 7.523 (the JSON shows 7.52).
+  - The not-assessed test showed the check was too weak: "confirm with a laboratory test" in the
+    advice satisfied it. The check now requires the laboratory statement in `limitations` (D-076).
+- Added the unit to the limit in the templates ("up to 500 mg/L"), after reading the printed
+  reports.
+- The full suite showed `docs/schema/structured_result.schema.json` as stale. Pydantic 2.14 no
+  longer writes a one-item `enum` next to `const` for the three fixed fields (`label`,
+  `schema_version`, `standard`); `const` is still there, so the meaning is unchanged. Regenerated
+  with `python -m scripts.export_schema`.
+- Emulator tests first errored because this shell had not loaded the user PATH / JAVA_HOME (set in
+  S-01); with them loaded, the emulator started.
+- Ran the command line in `--template-only` mode on the live database (today's real reading:
+  pH 7.73, TDS 205 mg/L, 24.7 °C, ACCEPTABLE). All three languages printed correctly.
+- No real LLM call was made. There is no API key yet (team prerequisite), and P-20 is open.
+Files created / changed:
+- Created:
+  - backend/genai/client.py, prompts.py, validator.py, templates.py, g1_report.py, llm_log.py;
+  - config/llm.yaml;
+  - tests/genai_helpers.py, test_genai_validator.py, test_genai_client.py, test_genai_report.py.
+- Changed: backend/store.py; requirements.txt; config/README.md;
+  docs/schema/structured_result.schema.json (regenerated); architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows):
+- New tests before the code: `pytest tests/test_genai_*.py` → 3 collection errors (expected).
+- After the code: 94 passed, 2 failed (test design, fixed as above) → 97 passed.
+- `REQUIRE_EMULATOR=1 pytest -q`:
+  - first run: 457 passed, 1 failed (stale schema), 26 errors (emulator not on PATH);
+  - after the fixes: 484 passed, 0 failed, 0 skipped.
+- `ruff check .` → All checks passed (after fixing 5 long lines and 1 import order).
+- `black --check` → clean.
+- `pip check` → No broken requirements found.
+- Firmware unchanged; CI builds it.
+- `python -m backend.genai.g1_report --db data/jal_drishti.sqlite --lang all --template-only` →
+  three reports, as described above.
+HUMAN TASKS raised:
+- HT-23 native-speaker review of the Hindi and Punjabi templates, disclaimer and "safe" word lists.
+- HT-24 first real G1 run, after P-20 and the API key with a spending limit.
+Status: PARTIAL. The F16 "Done when" is met: the validator tests include all four adversarial cases,
+and the fallback paths are tested. The feature stays PROTOTYPE until the first real run (HT-24),
+the answer to P-20, and the native-speaker review (HT-23).
+
+### D-072 — Official provider libraries behind LLMClient
+Type: APPROVED (P-19, approved by the team in the session, 2026-10-31)
+Context: §2.1 names the Claude API and the Gemini API but no client library.
+Options considered: A) the official libraries `anthropic` and `google-genai`, pinned, used only
+inside `backend/genai/client.py`; B) raw HTTP calls written by hand; C) keep the blueprint as is
+(no library named).
+Decision: A. The team also chose Claude (Anthropic) as the provider for the real key.
+Rationale: The official libraries handle retries, timeouts and error types. Hand-written HTTP adds
+code to explain and to test, with no gain.
+Consequences / follow-ups: Nothing outside `client.py` imports either library, so swapping providers
+is a config change (`LLM_PROVIDER`).
+
+### D-073 — GenAI library versions and the pydantic upgrade
+Type: IN-SCOPE (pinning versions of approved libraries, CLAUDE.md §3.3)
+Context: Versions must be at least 2 weeks old (cut-off 2026-10-17). anthropic 2.x (from 2026-10-21)
+and google-genai 2.32+ are newer than that. google-genai 2.31.0 requires pydantic >= 2.12.5.
+Decision:
+- anthropic==1.15.0 (2026-10-15) and google-genai==2.31.0 (2026-10-14).
+- pydantic==2.14.1 (2026-10-11) with pydantic-core==2.50.1.
+- Transitive pins: httpx2==2.13.1 and httpcore2==2.13.1 (2026-09-23), jiter==0.17.0 (2026-09-12).
+Rationale: The newest versions that satisfy the 2-week rule and install cleanly with the existing
+stack. The full suite passes on pydantic 2.14.1. The only visible change is the JSON Schema text
+(see the step record); the schema's meaning is unchanged.
+Consequences / follow-ups: CI installs exactly these. Moving to anthropic 2.x later is a separate step.
+
+### D-074 — config/llm.yaml and the default Claude settings
+Type: IN-SCOPE (§8.1: model, temperature, max tokens and timeout come from config)
+Context: CLAUDE.md §6 names `config/` for versioned settings; the provider comes from `LLM_PROVIDER`
+in `.env`.
+Decision:
+- Claude:
+  - model `claude-opus-5-5` (the default in the claude-api reference; cheaper models can be set in
+    the file);
+  - effort `medium` (thinking is always on for this model);
+  - max_tokens 16000 (includes thinking);
+  - timeout 120 s; the library's own retries: 2.
+- Server-side refusal fallback on (`server_fallback: true`): if Claude declines, the Claude API
+  re-runs the request on another Claude model in the same call, and the log records which model
+  answered. After a refusal, the template is used either way.
+- Temperature: `null`, i.e. not sent (P-20 pending).
+- Gemini: model `null`, so it refuses to run until the team sets a current model name; temperature 0.2.
+- G1: max 8 sentences, 1 retry. Temperature is checked to be within 0-0.3 when the file is loaded.
+- `LLM_PROVIDER` empty means no LLM: the templates are used. The optional Ollama client is not built.
+Rationale: The team chose Claude; everything is changeable without code.
+Consequences / follow-ups: Estimated cost is about USD 0.03-0.05 per report on Opus 5.5 (about 1,400
+input tokens; output and thinking estimated). This is an estimate, not a measurement; HT-24 measures
+it from the real usage.
+
+### D-075 — The LLM receives the structured result in display form
+Type: IN-SCOPE
+Context: §8.2 gives the structured result as the input and says "do not change, round differently or
+add numbers", with the validator allowing "collect_numbers(result) + formatting variants". The stored
+values carry full precision (e.g. pH 7.523), which no resident should see, and many raw fields (mV,
+flag bit values, formula constants) would only add numbers the LLM could misuse.
+Decision:
+- `prompts.prompt_payload()` builds a display JSON from the structured result. Every number is
+  rounded by code: pH 2 decimals, TDS whole mg/L, temperature 1 decimal, relative and estimated
+  turbidity 1, EC whole uS/cm, salinity and DO saturation 2, WQI 1.
+- Raw millivolts, the quality_flag bit value (flag names are given instead), derived-value formulas
+  and epoch timestamps (IST text is given instead) are left out.
+- The validator allows exactly the numbers that appear in that JSON text, plus 10500 and 2012,
+  compared by value.
+Rationale: Rounding is deterministic code (golden rule), the same numbers reach every channel, and
+the allowed-number set stays small, so the check stays strict.
+Consequences / follow-ups: The dashboard shows compliance values to 2 decimals. Aligning the
+precision of all channels can be done in F22.
+
+### D-076 — Validator rules, prompt details, disclaimer
+Type: IN-SCOPE (implements §8.2 and §8.8)
+Decision:
+- The prompt is the §8.2 system prompt word for word, plus a short "How to apply these rules" block:
+  - write natively, in the right script;
+  - the verdict word in English capitals in `verdict_sentence`;
+  - numbers exactly as in the JSON;
+  - the WQI does not replace the verdict;
+  - the exact disclaimer to end `limitations` with;
+  - JSON only.
+- The validator applies the four blueprint checks, plus format and language:
+  - every number in the JSON (Devanagari and Gurmukhi digits converted first);
+  - exactly one verdict word, matched as a whole word;
+  - "safe"-type words (EN/HI/PA lists) refused unless the verdict is ACCEPTABLE. For other verdicts
+    even "not safe" is refused, as in the blueprint's example; "unsafe" / "असुरक्षित" / "ਅਸੁਰੱਖਿਅਤ"
+    are not refused;
+  - `limitations` must contain a laboratory word (EN/HI/PA);
+  - valid JSON with exactly the five fields;
+  - at least 50 % of letters in the requested script.
+- The §8.8 disclaimer line is added by code if the LLM left it out, never twice.
+Rationale: The model is told exactly what will be checked, and the checks cannot be fooled by the
+script or by "UNACCEPTABLE". Requiring the laboratory statement in `limitations` (not anywhere) makes
+the check meaningful.
+Consequences / follow-ups: The word lists and translations need native-speaker review (HT-23). The
+§8.9 pass rate on 100+ results is F23 work and needs approval before the paid calls.
+
+### D-077 — Retry, fallback and logging flow
+Type: IN-SCOPE (implements §8.2 "on failure: retry once with the error appended, then fall back" and
+§8.8 "Fallback")
+Decision:
+- A failed validation, including invalid JSON, gets one retry with the validator's errors appended
+  to the prompt.
+- A second failure gives the fixed template.
+- An API failure (timeout, connection, HTTP error, refusal, truncation, empty answer) gives the
+  template at once. The library has already retried 429/5xx/connection errors.
+- No configured LLM gives the template with no call.
+- Every call writes one llm_log row: task `G1:<lang>`, SHA-256 of prompt and output (never the text),
+  validation 1/0 (NULL when there was no answer), latency, and the model that answered.
+- The templates (EN/HI/PA, all four verdicts) are built from the same display JSON and are tested to
+  pass the validator.
+Rationale: The verdict shown is always the engine's verdict (100 % verdict fidelity, §8.9), and the
+log supports the §8.9 metrics without storing personal data or text.
+Consequences / follow-ups: Callers decide when to generate. Per §8.8 that is on events or on a
+schedule, never per reading: F10 alerts, F22 daily/weekly PDFs, F17.

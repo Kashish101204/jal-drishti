@@ -354,3 +354,34 @@ def upsert_wqi(
         "wqi_class = excluded.wqi_class",
         (device_id, ts, wqi, wqi_class),
     )
+
+
+def insert_llm_log(
+    conn: sqlite3.Connection,
+    *,
+    ts: int,
+    task: str,
+    prompt_hash: str | None,
+    output_hash: str | None,
+    validation_passed: bool | None,
+    latency_ms: int | None,
+    model: str | None,
+) -> None:
+    """Add one row to the §4.2 llm_log table (§8.1: every LLM call is logged). Caller commits.
+
+    Only hashes are stored, never the prompt or the answer text. validation_passed is NULL when the
+    call failed and there was no answer to check.
+    """
+    conn.execute(
+        "INSERT INTO llm_log (ts, task, prompt_hash, output_hash, validation_passed, latency_ms, "
+        "model) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            ts,
+            task,
+            prompt_hash,
+            output_hash,
+            None if validation_passed is None else int(validation_passed),
+            latency_ms,
+            model,
+        ),
+    )

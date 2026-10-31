@@ -41,8 +41,12 @@ single source of truth for every output.
 The deterministic core is therefore complete in software: raw → calibrate → QC → chemistry →
 IS 10500 → WQI.
 - **F09 dashboard:** Streamlit pages over the processed store, plus a labelled synthetic demo dataset.
+- **F16 GenAI G1 reports:** an `LLMClient` (Claude, Gemini), plain-language reports in English,
+  Hindi and Punjabi, a mandatory validator, one retry and fixed templates. Tested with simulated
+  LLM answers only; the first real API run waits for the team's API key (HT-24) and P-20.
 
-Not built yet: analytics/ML, GenAI, Telegram/SMS alerts and PDF reports.
+Not built yet: analytics/ML, Telegram/SMS alerts, PDF reports and the other GenAI features
+(F17-F21).
 
 ---
 
@@ -57,7 +61,7 @@ flowchart LR
   FB --> ING["ingest worker -> SQLite readings_raw (F02, built)"] --> CAL["calibrate (F04, built)"] --> QC["QC -> readings_clean (F05, built)"] --> CHEM["chemistry: EC, salinity, DO saturation (F06, built)"]
   CHEM --> COMP["IS 10500 compliance -> compliance table (F07, built)"] --> WQI["WQI -> wqi table (F08, built)"] --> AN["analytics / ML (F11-F15)"]
   AN --> SR[["STRUCTURED RESULT (F03, built: schema 1.0.0)"]]
-  SR --> GEN["GenAI (F16-F21)"]
+  SR --> GEN["GenAI: G1 reports (F16, built); F17-F21 not built"]
   SR --> TG["Telegram alerts (F10)"]
   SR --> DB["Dashboard (F09, built)"]
   SR --> PDF["PDF reports (F22)"]
@@ -109,7 +113,13 @@ jal-drishti/
     wqi/index.py                  reduced-parameter WQI, class, 24 h rolling average (F08)
     results.py                    builds the structured result for a device (used by F09/F10/F16/F22)
     ml/{anomaly,classify,attribution,forecast}/ ml/models/    empty
-    genai/ genai/rag/  alerts/ alerts/channels/  reports/{templates,fonts}/  api/
+    genai/client.py               LLMClient protocol, ClaudeClient, GeminiClient, config loader (F16)
+    genai/prompts.py              G1 system prompt (§8.2), display JSON input, output format (F16)
+    genai/validator.py            mandatory post-generation validator (F16)
+    genai/templates.py            fixed EN/HI/PA template reports (fallback) (F16)
+    genai/g1_report.py            G1 flow: LLM -> validator -> retry -> template; command line (F16)
+    genai/llm_log.py              writes every LLM call to llm_log (hashes only) (F16)
+    genai/rag/  alerts/ alerts/channels/  reports/{templates,fonts}/  api/    empty
   bot/                            empty package
   dashboard/app.py                Streamlit entry point: data source, page, render (F09)
   dashboard/views.py              the pages: Live, Trends, Compliance, Calibration, Data & export, ... (F09)
@@ -125,6 +135,7 @@ jal-drishti/
   config/chemistry.yaml           the single EC<->TDS factor k = 0.5 (F06, P-11)
   config/limits_is10500.json      IS 10500:2012 limits + not-assessed list, versioned (F07)
   config/areas.json               areas and their devices; the pilot area name is a placeholder (F09)
+  config/llm.yaml                 LLM model, effort, max tokens, timeout; G1 settings (F16)
   data/raw/legacy/  data/cleaned/  data/labelled/  data/public/  data/synthetic/
   docs/blueprint/README.md        blueprint PDF must be placed here
   docs/schema/                    JSON Schema, synthetic example, README (F03)
@@ -136,6 +147,7 @@ jal-drishti/
   tests/test_qc_{checks,run,series,health}.py  tests/test_pipeline.py  tests/test_chemistry.py
   tests/test_compliance.py  tests/test_wqi.py  tests/test_firmware_constants.py
   tests/test_results_builder.py  tests/test_dashboard.py
+  tests/genai_helpers.py  tests/test_genai_{validator,client,report}.py
 ```
 
 ---
@@ -160,7 +172,7 @@ jal-drishti/
 | F13 | Pollution classification | Should / If time | PLANNED |
 | F14 | LSTM forecasting | If time | PLANNED |
 | F15 | COD proxy | If time (conditional) | FUTURE WORK (no lab COD data) |
-| F16 | LLM client and G1 reports | Must | PLANNED |
+| F16 | LLM client and G1 reports | Must | PROTOTYPE (built and tested with simulated LLM answers; first real API run HT-24, P-20 and native-speaker review HT-23 pending) |
 | F17 | Conversational assistant (G2) | Should | PLANNED |
 | F18 | Anomaly explainer (G3) | Should | PLANNED |
 | F19 | RAG guidance (G4) | Should | PLANNED |
@@ -819,6 +831,89 @@ jal-drishti/
   - The same result builder will feed Telegram, the AI explanations and the PDF reports, so all outputs
     say the same thing.
 
+### 5.10 GenAI layer: LLM client and G1 plain-language reports (F16)
+
+- **Purpose and status:** turns the structured result into a short report a resident can read, in
+  English, Hindi or Punjabi (§8.2). The LLM only words what deterministic code decided; a validator
+  rejects any answer that changes a number or the verdict. PROTOTYPE: all code and tests are done with
+  simulated LLM answers; no real API call has been made yet (needs the team's key, HT-24, and P-20).
+- **Inputs:** a `StructuredResult` (from `backend/results.py`), the language (`en`, `hi`, `pa`),
+  `config/llm.yaml`, and `LLM_PROVIDER` plus the API key from `.env`.
+- **Outputs:** a `G1Report` with the five §8.2 fields (headline, verdict_sentence, key_points[],
+  advice[], limitations), whether it came from the LLM or the template, and one `llm_log` row per call.
+- **Key files:** `backend/genai/client.py`, `prompts.py`, `validator.py`, `templates.py`,
+  `g1_report.py`, `llm_log.py`; `config/llm.yaml`.
+- **The flow (§8.2, §8.8):**
+  1. The structured result becomes a display JSON: every number rounded by code (pH 2 decimals,
+     TDS whole mg/L, temperature 1 decimal, ...). Raw millivolts, flag bit values and formula
+     constants are left out (D-075).
+  2. The LLM gets the blueprint's system prompt word for word, plus a short "how to apply these rules"
+     block that states exactly what the validator checks (D-076).
+  3. The validator checks the answer. If it fails, the LLM is asked once more with the errors appended.
+  4. If it fails again, or the API fails or times out, or no LLM is configured, the fixed template
+     report is used. The template is built from the same display JSON and always passes the validator.
+  5. Code adds the disclaimer "Automated advisory, not a substitute for laboratory testing" (in the
+     report's language) if the LLM left it out (§8.8).
+- **The validator (`validator.py`, deterministic, tests written first):**
+  - Numbers: every number in the answer must appear in the JSON the LLM received (plus 10500 and
+    2012), compared by value (6.4 = 6.40). Devanagari and Gurmukhi digits are converted first, so an
+    invented number cannot hide in Hindi or Punjabi digits.
+  - Verdict: `verdict_sentence` must contain exactly the verdict word (e.g. `EXCEEDED`) and no other
+    verdict word. "UNACCEPTABLE" is not read as "ACCEPTABLE".
+  - No "safe" claims unless the verdict is ACCEPTABLE (§8.2 rule 3). Word lists in English, Hindi and
+    Punjabi; for other verdicts even "not safe" is refused, as in the blueprint's example.
+  - `limitations` must say that the not-assessed parameters need laboratory testing.
+  - Format: valid JSON with exactly the five fields; language: at least half of the letters in the
+    requested script.
+- **LLMClient (`client.py`, §8.1):** `generate(system, user, *, json_mode=False, tools=None) ->
+  LLMResult`.
+  - `ClaudeClient` (the team's choice) and `GeminiClient` use the official libraries (P-19).
+  - Model, effort, max tokens, timeout and retries come from `config/llm.yaml`. Claude:
+    `claude-opus-5-5`, effort medium. Gemini: no model is set yet, so it refuses to run.
+  - Every failure becomes `LLMError` with a short kind (timeout, connection, rate_limit, http_NNN,
+    refusal, truncated, empty).
+  - `tools` raises NotImplementedError until F17. The optional Ollama client is not built.
+- **Constants and their sources:** temperature 0-0.3 (§8.1, enforced when loading the config); one
+  retry (§8.2); disclaimer text (§8.8 Transparency); display precision (D-075).
+- **Tests (97):**
+  - `test_genai_validator.py` (48):
+    - number extraction (incl. Devanagari and Gurmukhi digits) and the display JSON;
+    - faithful reports in all three languages pass;
+    - adversarial answers are rejected: invented number, differently rounded number, number in Hindi
+      digits, softened, strengthened or missing verdict, a second verdict word, "safe" claims in all
+      three languages, missing not-assessed mention, wrong language, malformed JSON.
+  - `test_genai_client.py` (24):
+    - requests are built from the config (fake provider libraries, no network);
+    - temperature range; refusal, truncation, empty answer, timeout, connection, 429 and 500 all
+      become LLMError;
+    - Gemini request and errors; provider choice from `LLM_PROVIDER`.
+  - `test_genai_report.py` (25):
+    - first answer valid;
+    - retry with the errors appended;
+    - two failures give the template; an unparseable answer counts as a failure;
+    - an API failure gives the template with no retry;
+    - no LLM gives the template;
+    - the disclaimer is added once; `llm_log` rows (hashes, validation result, model);
+    - every template (4 verdicts x 3 languages) passes the validator;
+    - the command line prints all three languages.
+  - Checked once by hand: the command line printed the three template reports for today's real reading
+    (pH 7.73, TDS 205 mg/L, ACCEPTABLE) correctly in English, Hindi and Punjabi.
+- **Known limitations:**
+  - No real LLM output has been produced or evaluated yet. The §8.9 number-consistency rate (100+
+    results) is F23 work and needs approval for the paid calls.
+  - Hindi and Punjabi templates, the disclaimer and the "safe" word lists are written by Claude Code
+    and need native-speaker review (HT-23).
+  - The validator can only check numbers and keywords. It cannot judge whether the wording is
+    misleading in some other way, so the team should read real outputs (HT-24).
+  - Claude has no "JSON mode" switch: JSON is asked for in the prompt and checked by the parser.
+- **Viva notes:**
+  - The LLM never decides anything. It gets the verdict and the rounded numbers, and code checks that
+    its answer kept them exactly; otherwise a fixed template is shown.
+  - The worst case is therefore the template report, which is still correct, never a wrong answer.
+  - Numbers are compared as values in any script, so "६.४" in Hindi is checked like "6.4".
+  - Every call is logged with hashes, the validation result, the latency and the model, so the §8.9
+    pass rate can be measured later without storing any text.
+
 ---
 
 ## 6. Data model
@@ -866,6 +961,8 @@ implausible. The backend range check also sets 1/2/4. Which bits belong to which
 `readings_raw` (P-3), `readings_clean`, `compliance`, `wqi`, `events`, `forecasts`, `subscribers`,
 `alerts_log`, `calibration_history`, `llm_log`. Full DDL with comments in `backend/store.py`. Notes:
 - `events` adds `magnitude`, `parameters`, `cause_category` and `cause_confidence` (named in §7.1).
+- `llm_log` (F16): one row per LLM call. `task` is e.g. `G1:hi`; prompt and output are stored only
+  as SHA-256 hashes. `validation_passed` is 1 or 0, or NULL when the call failed (no answer).
 - `forecasts` adds `yhat_lower` and `yhat_upper` (§8.3 "error bar").
 - The allowed values for compliance status, verdict, parameter and event type come from the
   structured-result enums.
@@ -887,7 +984,13 @@ implausible. The backend range check also sets 1/2/4. Which bits belong to which
   `NoPipeline` remains for tests.
 - `backend/store.py`: `connect()`, `insert_raw_readings()`, `latest_raw_ts()`.
 
-Not built yet: `LLMClient` (§8.1, F16), `AlertChannel` (§9.1, F10).
+**LLMClient (§8.1, F16):** `backend/genai/client.py`.
+- `generate(system, user, *, json_mode=False, tools=None) -> LLMResult` (text, model, latency_ms,
+  stop_reason, token counts).
+- Implemented by `ClaudeClient` and `GeminiClient`, and by a scripted fake in the tests.
+- `client_from_env()` picks the client from `LLM_PROVIDER`; empty means no LLM (templates only).
+
+Not built yet: `AlertChannel` (§9.1, F10).
 
 ---
 
@@ -897,6 +1000,8 @@ Backend (`.env`, template `.env.example`):
 `FIREBASE_PROJECT_ID`, `FIREBASE_DATABASE_URL`, `GOOGLE_APPLICATION_CREDENTIALS`, `DATABASE_URL`,
 `TELEGRAM_TOKEN`, `TELEGRAM_ADMIN_CHAT_IDS`, `TELEGRAM_TEST_GROUP_ID`, `LLM_PROVIDER`,
 `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`.
+
+Non-secret LLM settings (model, effort, max tokens, timeout, G1 retry): `config/llm.yaml`.
 
 Firmware (`firmware/include/config.h`, template `config.example.h`):
 `WIFI_SSID`, `WIFI_PASSWORD`, `FIREBASE_API_KEY`, `FIREBASE_DATABASE_URL`, `FIREBASE_USER_EMAIL`,
@@ -978,6 +1083,10 @@ then recompute.
 http://localhost:8501). Choose "Live database" (needs the ingestion worker running:
 `python -m backend.ingest.worker`) or "Synthetic demo" (create it once with
 `python -m scripts.make_demo_data`).
+
+**G1 plain-language reports (F16):** `python -m backend.genai.g1_report --device jd-node-01 --lang all`.
+Each language makes one or two paid API calls when `LLM_PROVIDER` is set. Add `--template-only`
+for the fixed templates (no API call), or `--db data/synthetic/demo.sqlite` for the demo data.
 
 **Bot:** not built yet.
 
@@ -1120,6 +1229,22 @@ Open:
      are numbered in your edition.
   3. Report "all match" or the list of differences, plus the edition/amendment you used. Claude Code
      then updates the file, bumps `version`, sets `verified_against_standard: true` and logs a decision.
+- **HT-24 First real G1 run (F16; about 15 minutes; costs a few cents).** First answer P-20.
+  1. In the Anthropic Console, create an API key for this project and set a monthly spending
+     limit (for example USD 5).
+  2. In `.env` (never in chat), set `LLM_PROVIDER=claude` and `ANTHROPIC_API_KEY=<the key>`.
+  3. Run `python -m backend.genai.g1_report --device jd-node-01 --lang all` (at most 6 paid calls).
+  4. Tell Claude Code the three status lines (e.g. `[hi] written by ..., passed the validator`)
+     and whether each report reads correctly. The printed reports contain no secrets.
+- **HT-23 Native-speaker review of the Hindi and Punjabi texts (F16; about 30 minutes).** For each
+  language, one fluent team member:
+  1. Runs `python -m backend.genai.g1_report --lang hi --template-only` (then `--lang pa`) and
+     reads the report. With `--db data/synthetic/demo.sqlite`, other verdicts can be seen too.
+  2. Reads the verdict sentences and advice for all four verdicts in `backend/genai/templates.py`,
+     and the disclaimer in `backend/genai/prompts.py`.
+  3. Checks the "safe" word list in `backend/genai/validator.py` (`_SAFE_CLAIMS`): are common ways
+     of saying "safe" or "drinkable" missing?
+  4. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
 - **HT-22 Name the pilot location (F09; 1 minute).** Tell Claude Code the real name of the monitored
   location (e.g. "TIET hostel water tank"), to replace the placeholder in `config/areas.json`.
 - **HT-17 Verify the DO-saturation table (F06; about 10 minutes; no hardware).** In APHA Standard Methods,
@@ -1169,3 +1294,4 @@ Open:
 | 2026-10-31 | S-12 | F01 on hardware: CH340 driver, old firmware backed up (outside repo), firmware flashed and logging to SD; diagnostic log lines; upload_speed 115200; Wi-Fi and pH power pending |
 | 2026-10-31 | S-13 | First real data end to end: board on 2.4 GHz hotspot → Firebase (rules) → ingestion → calibration/QC/chemistry/IS 10500/WQI; F02 IMPLEMENTED; HT-20 done |
 | 2026-10-31 | S-14 | F09: Streamlit dashboard (Live, Trends, Compliance + Calibration, Data & export), structured-result builder, synthetic demo dataset; Must pages verified on real data |
+| 2026-10-31 | S-15 | F16: LLMClient (Claude, Gemini; official libraries P-19), G1 reports in EN/HI/PA with the §8.2 prompt, mandatory validator, one retry, fixed templates, llm_log; 97 tests with simulated LLM answers; PROTOTYPE until the first real run (HT-24, P-20) |

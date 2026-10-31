@@ -593,9 +593,6 @@
         "label": {
           "const": "reduced-parameter WQI",
           "default": "reduced-parameter WQI",
-          "enum": [
-            "reduced-parameter WQI"
-          ],
           "title": "Label",
           "type": "string"
         },
@@ -673,9 +670,6 @@
     "schema_version": {
       "const": "1.1.0",
       "default": "1.1.0",
-      "enum": [
-        "1.1.0"
-      ],
       "title": "Schema Version",
       "type": "string"
     },
@@ -724,9 +718,6 @@
     "standard": {
       "const": "IS 10500:2012",
       "default": "IS 10500:2012",
-      "enum": [
-        "IS 10500:2012"
-      ],
       "title": "Standard",
       "type": "string"
     },

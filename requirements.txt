@@ -3,7 +3,8 @@
 # (Firebase Admin SDK, scikit-learn, ruptures, statsmodels, python-telegram-bot,
 # Streamlit, Plotly, ReportLab, sentence-transformers, ChromaDB, LLM SDKs) are
 # added and pinned in the step that first uses them.
-pydantic==2.9.2
+# 2.14.1 (was 2.9.2): google-genai needs pydantic >= 2.12.5 (decisions.md D-073)
+pydantic==2.14.1
 python-dotenv==1.0.1
 numpy==2.1.3
 pandas==2.2.3
@@ -18,3 +19,11 @@ PyYAML==6.0.2
 # F09 dashboard (blueprint §2.1 / §10.1; versions per D-067)
 streamlit==1.60.0
 plotly==5.24.1
+# F16 GenAI: official provider libraries, used only behind LLMClient (P-19 approved, D-072, D-073)
+anthropic==1.15.0
+google-genai==2.31.0
+# Their dependencies, pinned so nothing newer than two weeks is installed (D-073)
+pydantic-core==2.50.1
+httpx2==2.13.1
+httpcore2==2.13.1
+jiter==0.17.0
