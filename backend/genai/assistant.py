@@ -12,6 +12,7 @@ logged to llm_log (task "G2:<lang>"). Callers apply the per-user rate limit (`Ra
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from collections import deque
@@ -65,6 +66,12 @@ REFUSAL = {
     "pa": "ਮੈਂ ਸਿਰਫ਼ ਇਸ ਪਾਣੀ ਦੇ ਮਾਪਾਂ ਬਾਰੇ ਸਵਾਲਾਂ ਦੇ ਜਵਾਬ ਦੇ ਸਕਦਾ ਹਾਂ। ਸਿਹਤ ਸਮੱਸਿਆ ਲਈ ਕਿਰਪਾ ਕਰਕੇ "
     "ਡਾਕਟਰ ਨੂੰ ਮਿਲੋ; ਪਾਣੀ ਦੀ ਸਪਲਾਈ ਲਈ ਸਥਾਨਕ ਜਲ ਅਥਾਰਟੀ ਨਾਲ ਸੰਪਰਕ ਕਰੋ।",
 }
+# §8.5: "answer 'not covered in the guidelines I have' instead of guessing".
+NOT_COVERED = {
+    "en": "This is not covered in the guidelines I have.",
+    "hi": "यह जानकारी मेरे पास मौजूद दिशानिर्देशों में नहीं है।",
+    "pa": "ਇਹ ਜਾਣਕਾਰੀ ਮੇਰੇ ਕੋਲ ਮੌਜੂਦ ਦਿਸ਼ਾ-ਨਿਰਦੇਸ਼ਾਂ ਵਿੱਚ ਨਹੀਂ ਹੈ।",
+}
 FALLBACK = {
     "en": "I could not answer this reliably. Use /status for the latest values and /report for a "
     "summary.",
@@ -88,7 +95,11 @@ one sensor node for pH, TDS, turbidity and temperature. Rules:
 4. For questions about medicine, illness or treatment, or questions not about this water and its
    monitoring, do not answer them: say you can only answer about this water's measurements, and
    suggest a doctor or the local water authority.
-5. Answer in {language}, in simple words, in at most {n} sentences of plain text.{script}"""
+5. Answer in {language}, in simple words, in at most {n} sentences of plain text.{script}
+6. For what a parameter means, its limits, its effects or what to do about it, call
+   search_guidelines. Answer only from the passages it returns, never from memory, and name the
+   source and clause exactly as given, in Latin letters, even when answering in another language.
+   If the passages do not answer the question, say it is not covered in the guidelines you have."""
 SCRIPT = {"en": "", "hi": " Use the Devanagari script.", "pa": " Use the Gurmukhi script."}
 
 
@@ -149,12 +160,31 @@ def _compose(parts: list[str], language: str) -> str:
     return text if DISCLAIMER[language] in text else f"{text}\n\n{DISCLAIMER[language]}"
 
 
+class _NotCovered(Exception):
+    """The only tool used was the document search, and it found nothing confident (§8.5)."""
+
+
+def _guideline_sources(results) -> tuple[set[str], bool]:
+    """From search_guidelines results: the source names returned, and whether any search came back
+    with nothing confident."""
+    names: set[str] = set()
+    empty = False
+    for r in results:
+        if r.name != "search_guidelines" or r.is_error:
+            continue
+        data = json.loads(r.content)
+        names |= {p["source"] for p in data.get("passages", ())}
+        empty = empty or data.get("found") is False
+    return names, empty
+
+
 def _attempt(question, user, system, client, ctx, s, language, now_ts, tools_used):
     """One run of the tool loop. Returns (answer text or None, problems, model)."""
     specs = tool_specs(ctx.devices)
     turns: list[ToolTurn] = []
     calls = 0
     sources = [question, system]
+    cited: set[str] = set()
     for _ in range(s.max_tool_rounds):
         result = client.generate(system, user, tools=specs, turns=turns)
         if not result.tool_calls:
@@ -172,6 +202,9 @@ def _attempt(question, user, system, client, ctx, s, language, now_ts, tools_use
             ):
                 if problem:
                     problems.append(problem)
+            if cited and not any(name in result.text for name in cited):  # §8.5 "cite the source"
+                listed = ", ".join(sorted(cited))
+                problems.append(f"Cite the source and clause, naming one of: {listed}.")
             log_llm_call(
                 ctx.conn,
                 ts=now_ts,
@@ -201,6 +234,10 @@ def _attempt(question, user, system, client, ctx, s, language, now_ts, tools_use
         results = tuple(run_tool(c, ctx) for c in result.tool_calls)
         tools_used.extend(c.name for c in result.tool_calls)
         sources.extend(r.content for r in results)
+        names, empty = _guideline_sources(results)
+        cited |= names
+        if empty and set(tools_used) == {"search_guidelines"} and not cited:
+            raise _NotCovered
         turns.append(ToolTurn(result.raw, results))
     return None, [f"more than {s.max_tool_rounds} tool rounds without an answer"], None
 
@@ -250,6 +287,14 @@ def answer_question(
         try:
             text, problems, model = _attempt(
                 question, user, system, client, ctx, s, language, now_ts, tools_used
+            )
+        except _NotCovered:
+            return AssistantAnswer(
+                _compose([first, NOT_COVERED[language]], language),
+                "refusal",
+                tuple(tools_used),
+                tuple(errors),
+                None,
             )
         except LLMError as exc:  # §8.8: the API failed -> fixed text at once
             log_llm_call(

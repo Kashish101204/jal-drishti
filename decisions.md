@@ -2866,3 +2866,100 @@ Decision:
   accuracy for this project.
 - WHO: the specific summaries, not the whole book.
 Rationale: Honest provenance; the viva and the report can say exactly what each source is.
+
+---
+
+## Step S-27 — Document search (G4)   (2026-11-01)
+Feature(s): F19 (retrieval-augmented guidance, G4); F17 search_guidelines; F09 Assistant page
+Blueprint sections: §8.5 (G4), §8.3 (tools), §2.1 (stack), §8.8 (guardrails)
+Goal: Answers about parameters and limits come from retrieved text with a citation, with a refusal
+when retrieval is not confident, and retrieval is measured.
+What was done:
+- P-26 raised and approved (A: pypdf). The team also chose that Claude Code drafts the §8.5 notes
+  for the team to correct.
+- Libraries: chromadb 1.5.9, sentence-transformers 6.1.0, pypdf 6.21.1 and dependencies; anything
+  under two weeks old pinned older. `opentelemetry-api` (already installed, through anthropic and
+  google-api-core) went from 1.45.2 to 1.45.1 to fit. `pip check` clean. Model downloaded once
+  (471 MB, MIT licence), pinned to its commit.
+- Tests first: `tests/test_rag.py` (52) and one dashboard test.
+- Implemented: `backend/genai/rag/{documents,chunks,index}.py`; `search_guidelines`; citation check
+  and fixed refusal in the assistant; "Search the guidelines" on the Assistant page;
+  `scripts/evaluate_rag.py`; `data/labelled/guidance_questions.json` (42);
+  `docs/guidance/parameter_notes.md` (DRAFT).
+- Measuring found real bugs in my first version:
+  - A header filter deleted all-caps headings ("1. GENERAL DESCRIPTION"), and "5 NTU" and
+    "0.1 M citric acid" counted as clauses. Fixed, with tests.
+  - Covers, prefaces and reference lists were being retrieved. Excluded by page limits in the
+    manifest.
+  - Hit rate: 21/34 first, 25/34 after those fixes, 27/34 after re-ranking.
+- Other fixes: deleting the index folder fails on Windows because ChromaDB keeps its files open, so
+  the collection is replaced through ChromaDB; a patch placed a call outside its function in
+  `dashboard/views.py` (21 test failures, fixed); my own re-rank test had unrealistic numbers.
+- One full run showed 26 emulator errors and a 5 h clock, with no sign of a code cause. Alone,
+  those tests gave 26 passed, and the next full run was clean. Probably the computer sleeping during
+  emulator start, but this was not proven.
+- Results were written to `docs/evaluation.md` (retrieval only, with the limits stated).
+- No paid LLM call was made.
+Files created / changed:
+- Created: backend/genai/rag/documents.py, chunks.py, index.py; scripts/evaluate_rag.py;
+  tests/test_rag.py; data/labelled/guidance_questions.json; docs/guidance/parameter_notes.md.
+- Changed: backend/genai/assistant.py, client.py, tools.py; bot/commands.py; dashboard/views.py;
+  config/llm.yaml; data/public/SOURCES.json; scripts/fetch_public_sources.py; requirements.txt;
+  .gitignore; docs/evaluation.md; tests/test_dashboard.py; architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows):
+- `pytest tests/test_rag.py tests/test_public_sources.py`: one failure (Windows file lock), then 55
+  passed; after later additions `pytest tests/test_rag.py tests/test_assistant.py
+  tests/test_assistant_tools.py` → 87 passed.
+- `REQUIRE_EMULATOR=1 pytest -q`: 21 failed (the views patch); then 864 passed, 26 errors (see above);
+  then 890 passed, 0 failed, 0 skipped (837 before; +52, +1).
+- `python -m scripts.evaluate_rag --write --sheet` → hit rate 27/34, refused 6/8; sheet written.
+- `ruff check .` → All checks passed; `black .` → clean.
+HUMAN TASKS raised: HT-32 (review the notes); HT-33 (groundedness check); HT-31 step 4 updated;
+HT-23 step 9.
+Status: PARTIAL. F19's "Done when" is met: the hit rate is measured and a groundedness sheet exists.
+The sheet has no LLM answers yet (HT-24, HT-33), and the team's check is pending.
+
+### D-123 — Embedding model and index
+Type: IN-SCOPE (§8.5 "a multilingual sentence-transformer", "ChromaDB"; settings in config)
+Decision: `intfloat/multilingual-e5-small`, run locally, pinned to a commit, loaded from disk without
+any network once downloaded. ChromaDB in `data/chroma/` (git-ignored), cosine, telemetry off. The
+index records its model and refuses another one. Tests use a fake embedder, so CI needs no model.
+Rationale: Small enough for a laptop, MIT licensed, and questions stay on this computer for search.
+Chunks are at most 450 tokens, inside §8.5's range, because the source and clause are embedded too.
+
+### D-124 — pypdf for reading the PDFs
+Type: APPROVED (P-26, approved by the team in the session, 2026-11-01: "A: pypdf")
+Context: §8.5's corpus is PDFs, and no approved library reads their text.
+Options considered: A) pypdf; B) pdfplumber; C) hand-typed text. Tried on all 7 PDFs in a throwaway
+folder: pypdf kept IS 10500's two columns in order; pdfplumber interleaved them.
+Decision: pypdf 6.21.1, plus cleaning with tests. Spacing fixes are a short list of exact cases.
+Consequences / follow-ups: Some stray spaces remain, notably in the WHO pH document.
+
+### D-125 — What the search may cite
+Type: IN-SCOPE, with the team's choice for the notes (2026-11-01: "I draft, team corrects")
+Decision:
+- The manifest gains `short_name`, `blocked_until`, `skip_pages`, `start_at`, `stop_at`.
+- The CPCB copy stays out until HT-31; the draft notes stay out until `draft: false` (HT-32).
+- The notes state only what the fetched documents say and name their sources. Where those are silent
+  (such as boiling and TDS, §8.5's own example), they list a gap instead of writing from memory.
+Rationale: §8.5: "Advice must come from retrieved text, not from the model's memory."
+
+### D-126 — Retrieval settings
+Type: IN-SCOPE (§8.5 "top-k (3 to 5)", "optionally re-ranked", "if retrieval confidence is low");
+PROVISIONAL
+Decision: top 4; minimum similarity 0.8; the closest 20 are re-ranked by cosine + 0.1 x the share of
+the question's words found exactly in the passage.
+Rationale: 0.8 was the highest value on this set that kept all hits. Exact words help short table rows.
+Consequences / follow-ups: Tuned on the same questions it is scored on, so the numbers are optimistic.
+The team's own questions (HT-33) give a fairer check. A second tool-level option, chunks per table,
+would break §8.5's 300-token minimum and would need a proposal.
+
+### D-127 — How answers are held to the documents
+Type: IN-SCOPE (§8.5 "answer only from retrieved text and cite the source and clause"; "Refusal")
+Decision:
+- Nothing confident, and no other tool used: code gives the fixed refusal, with no further LLM call.
+- Otherwise the answer must name a returned source; the number, "safe" and language checks apply.
+- The model is told to search in English and to say "not covered" if the passages do not answer.
+- The dashboard's search shows the documents' own words, with no LLM.
+Rationale: As much as code can enforce. Whether a sentence is faithful to a passage needs a person,
+which is the §8.5 manual groundedness check (HT-33).

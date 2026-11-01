@@ -48,6 +48,8 @@ data/synthetic/models/
 # Downloaded public documents and datasets (listed in data/public/SOURCES.json; S-26)
 data/public/guidelines/
 data/public/datasets/
+# F19 groundedness sheet: quotes the documents; made by scripts.evaluate_rag --sheet
+data/labelled/groundedness_sheet.csv
 
 # ---------------------------------------------------------------
 # PlatformIO / firmware build output

@@ -10,7 +10,13 @@
       "licence": "BIS copyright; public copy made available by Public.Resource.Org. Do not redistribute.",
       "official_copy": false,
       "use": "F19",
-      "note": "Scan of the BIS publication hosted by Public.Resource.Org. It is the 2012 text; any later BIS amendments are not included (HT-31)."
+      "note": "Scan of the BIS publication hosted by Public.Resource.Org. It is the 2012 text; any later BIS amendments are not included (HT-31).",
+      "short_name": "IS 10500:2012",
+      "skip_pages": [
+        1,
+        4,
+        18
+      ]
     },
     {
       "path": "guidelines/who/gdwq_ch10_acceptability.pdf",
@@ -22,7 +28,8 @@
       "licence": "WHO copyright; see the terms in the document.",
       "official_copy": true,
       "use": "F19",
-      "note": "A single chapter, not the whole book. The full-book link on iris.who.int returned a web page instead of a PDF to scripted downloads."
+      "note": "A single chapter, not the whole book. The full-book link on iris.who.int returned a web page instead of a PDF to scripted downloads.",
+      "short_name": "WHO Guidelines chapter 10"
     },
     {
       "path": "guidelines/who/who_tds_fact_sheet_2022.pdf",
@@ -34,7 +41,10 @@
       "licence": "WHO copyright; see the terms in the document.",
       "official_copy": true,
       "use": "F19",
-      "note": "Two pages cut from the book's chapter 12. The first page also has the toluene entry, so F19 must not treat the whole page as being about TDS."
+      "note": "Two pages cut from the book's chapter 12. The first page also has the toluene entry, so F19 must not treat the whole page as being about TDS.",
+      "short_name": "WHO TDS fact sheet",
+      "start_at": "Total dissolved solids",
+      "stop_at": "Trichloroacetic acid"
     },
     {
       "path": "guidelines/who/who_tds_background.pdf",
@@ -46,7 +56,16 @@
       "licence": "WHO copyright; see the terms in the document.",
       "official_copy": true,
       "use": "F19",
-      "note": ""
+      "note": "",
+      "short_name": "WHO TDS background document",
+      "skip_pages": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "stop_at": "REFERENCES"
     },
     {
       "path": "guidelines/who/who_ph_background.pdf",
@@ -58,7 +77,17 @@
       "licence": "WHO copyright; see the terms in the document.",
       "official_copy": true,
       "use": "F19",
-      "note": ""
+      "note": "",
+      "short_name": "WHO pH background document",
+      "skip_pages": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "stop_at": "6. REFERENCES"
     },
     {
       "path": "guidelines/who/who_turbidity_review.pdf",
@@ -70,7 +99,9 @@
       "licence": "WHO copyright; see the terms in the document.",
       "official_copy": true,
       "use": "F19",
-      "note": ""
+      "note": "",
+      "short_name": "WHO turbidity review",
+      "stop_at": "References"
     },
     {
       "path": "guidelines/cpcb/primary_water_quality_criteria_ielrc.pdf",
@@ -82,7 +113,9 @@
       "licence": "Reproduced by IELRC for information. Do not redistribute.",
       "official_copy": false,
       "use": "F19",
-      "note": "NOT the official text: IELRC's cover page says it makes no claim as to accuracy. cpcb.nic.in did not respond from the machine used, so this copy must be compared with the CPCB page before it is cited (HT-31)."
+      "note": "NOT the official text: IELRC's cover page says it makes no claim as to accuracy. cpcb.nic.in did not respond from the machine used, so this copy must be compared with the CPCB page before it is cited (HT-31).",
+      "short_name": "CPCB Primary Water Quality Criteria",
+      "blocked_until": "HT-31"
     },
     {
       "path": "datasets/potability/water_potability.csv",

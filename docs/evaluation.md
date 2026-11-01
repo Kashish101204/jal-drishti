@@ -30,3 +30,12 @@ Method (§11 "Inject synthetic spikes, steps and drifts into real logs"):
 
 No results yet: only a few real readings exist (2026-10-31). The table below is appended by the
 script once at least 48 h of real logs exist.
+
+## F19 guidance search: retrieval (2026-11-01)
+
+- Corpus: 81 chunks; embedding model `intfloat/multilingual-e5-small`; top 4, minimum similarity 0.8.
+- Retrieval hit rate: 27/34 = 79% (en 22/24, hi 3/6, pa 2/4).
+- Refused when not covered: 6/8.
+- Missed: en05, en23, hi01, hi02, hi04, pa01, pa02.
+- Answered although not covered: no05, no06.
+- Limits: Claude Code wrote the questions and expected pages, and chose the threshold on this same set, so this is optimistic. Hit rate is retrieval only; answer groundedness needs the team's manual check.

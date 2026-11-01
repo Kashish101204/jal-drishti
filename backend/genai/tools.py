@@ -6,7 +6,7 @@
     get_events(hours)                  recent anomaly and change-point events (F11/F12)
     get_forecast(parameter, horizon)   the newest forecast with its band and model quality (F14)
     get_sensor_health()                per-sensor health score and flags
-    search_guidelines(query)           "not available" until F19 (RAG)
+    search_guidelines(query)           passages with source and clause, or "not covered" (F19)
 
 "The model does not read the database." It can only ask for these functions; the backend checks
 every argument (unknown tools, devices, parameters, extra arguments and out-of-range numbers are
@@ -16,6 +16,7 @@ refused with an error result) and returns JSON. Numbers are rounded as everywher
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,6 +43,7 @@ UNIT = {"ph": "", "tds_ppm": "mg/L", "turb_rel": "% (relative)", "temp_c": "°C"
 MAX_TREND_HOURS = 168  # one week
 MAX_EVENT_HOURS = 720  # thirty days
 MAX_HORIZON_HOURS = 48
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -53,6 +55,7 @@ class ToolContext:
     source: str
     thresholds: Thresholds
     model_dir: Path | None = None  # forecast models (F14); default by source
+    guidance: Any = None  # GuidanceSearch (F19); None when the index has not been built
 
 
 # --- argument models: anything else is refused ----------------------------------------------
@@ -143,7 +146,9 @@ def tool_specs(devices: tuple[str, ...]) -> list[ToolSpec]:
         ),
         ToolSpec(
             "search_guidelines",
-            "Passages from water-quality guidelines (with source and " "clause) about a question.",
+            "Passages from water-quality guidelines (with source and clause) about a question. "
+            "The documents are in English: write the query in English, whatever language the "
+            "question is in.",
             _schema({"query": {"type": "string"}}),
         ),
     ]
@@ -346,9 +351,29 @@ def get_sensor_health(ctx: ToolContext, a: NoArgs) -> dict[str, Any]:
 
 
 def search_guidelines(ctx: ToolContext, a: QueryArgs) -> dict[str, Any]:
-    return _not_available(
-        "guideline search is not available yet: the document search (F19) is " "not built"
-    )
+    """F19 (§8.5): the model may answer only from these passages, citing source and clause. Low
+    confidence gives found=False, and the assistant then answers with the fixed refusal."""
+    if ctx.guidance is None:
+        return _not_available(
+            "guideline search is not available: the document index has not been built"
+        )
+    try:
+        result = ctx.guidance.search(a.query)
+    except Exception as exc:  # a broken index or model must not stop the assistant
+        log.exception("guideline search failed")
+        return _not_available(f"guideline search is not available: {type(exc).__name__}")
+    if not result.found:
+        return {"found": False, "reason": "not covered in the guidelines I have"}
+    return {
+        "found": True,
+        "instruction": "Answer only from these passages. Name the source and clause, written "
+        "exactly as given. If they do not answer the question, say it is not covered in the "
+        "guidelines you have.",
+        "passages": [
+            {"source": p.short_name, "clause": p.clause, "page": p.page_from, "text": p.text}
+            for p in result.passages
+        ],
+    }
 
 
 _TOOLS = {

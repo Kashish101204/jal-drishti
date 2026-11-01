@@ -364,3 +364,32 @@ def test_trends_page_says_when_there_are_no_forecasts(demo_db):
     at = run_page(demo_db, "Trends")
     captions = " ".join(c.value for c in at.caption)
     assert "No recent forecasts" in captions and "not built" not in captions
+
+
+# --- F19 guideline search (Assistant) --------------------------------------------------------
+
+
+def test_assistant_page_searches_the_guidelines_with_citations(demo_db, monkeypatch):
+    from types import SimpleNamespace
+
+    from backend.genai.rag import index
+
+    passage = SimpleNamespace(
+        short_name="IS 10500:2012", clause="Table 1", page_from=6, text="pH value 6.5-8.5"
+    )
+
+    class FakeSearch:
+        def search(self, query):
+            found = "ph" in query.lower()
+            return SimpleNamespace(found=found, passages=(passage,) if found else ())
+
+    monkeypatch.setattr(index, "default_search", lambda: FakeSearch())
+    at = run_page(demo_db, "Assistant")
+    at.text_input(key="guideline_query").input("What is the pH limit?")
+    at.button(key="guideline_search").click().run(timeout=60)
+    assert not at.exception
+    assert any("IS 10500:2012, Table 1, page 6" in m.value for m in at.markdown)
+    assert any("pH value 6.5-8.5" in x.value for x in at.text)
+    at.text_input(key="guideline_query").input("zebra")
+    at.button(key="guideline_search").click().run(timeout=60)
+    assert any("Not covered" in i.value for i in at.info)

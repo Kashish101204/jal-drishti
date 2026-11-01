@@ -487,6 +487,34 @@ def _not_built(name: str, feature: str, what: str):
     return page
 
 
+def _guidance():
+    """F19 document search, or None until the index is built. Imported here: ChromaDB is heavy."""
+    from backend.genai.rag.index import default_search
+
+    return default_search()
+
+
+def guideline_search() -> None:
+    """F19 (§8.5): the documents' own words with their citation. No AI model and no cost."""
+    st.subheader("Search the guidelines")
+    query = st.text_input("Question about water quality", key="guideline_query")
+    if not st.button("Search", key="guideline_search") or not query.strip():
+        return
+    from backend.genai.rag.documents import citation
+
+    search = _guidance()
+    if search is None:
+        st.info("The guideline index is not built yet: python -m backend.genai.rag.index")
+        return
+    result = search.search(query)
+    if not result.found:
+        st.info("Not covered in the guidelines I have.")
+    for p in result.passages:
+        st.markdown(f"**{citation(p)}**")
+        st.text(p.text)
+    st.caption("Quoted from the documents; not an assessment of this water.")
+
+
 def assistant(ctx: Context) -> None:
     """F17 (§8.3): the same assistant as Telegram /ask, with a per-session rate limit."""
     st.header("Assistant")
@@ -524,6 +552,7 @@ def assistant(ctx: Context) -> None:
                 area=Area(ctx.area_id, ctx.area_name, (ctx.device_id,)),
                 source=ctx.source,
                 thresholds=ctx.thresholds,
+                guidance=_guidance(),
             )
             answer = answer_question(question, language=language, client=client, ctx=tool_ctx)
             history.append((question, answer.text, answer.tools_used))
@@ -534,6 +563,7 @@ def assistant(ctx: Context) -> None:
             st.markdown(answered)
             if tools:
                 st.caption("Tools used: " + ", ".join(tools))
+    guideline_search()
 
 
 WEEK_S = 7 * 86_400

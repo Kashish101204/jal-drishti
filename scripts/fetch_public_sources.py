@@ -42,6 +42,12 @@ class Source(BaseModel):
     official_copy: bool  # False: a copy hosted by someone other than the publisher
     use: str  # "F19" (documents the assistant may cite) or "prototyping only" (datasets)
     note: str
+    short_name: str = ""  # how an answer cites it (F19 documents)
+    blocked_until: str = ""  # not indexed until this HUMAN TASK is done (F19)
+    # What of the document is content for F19: not covers, prefaces, reference lists.
+    skip_pages: tuple[int, ...] = ()
+    start_at: str = ""
+    stop_at: str = ""
 
     @field_validator("path")
     @classmethod

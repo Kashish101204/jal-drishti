@@ -98,6 +98,23 @@ class AnomalyExplainerSettings(BaseModel):
     retries_after_validation_failure: int = Field(ge=0, le=1)
 
 
+class RagSettings(BaseModel):
+    """G4 (§8.5) document search."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, protected_namespaces=())
+
+    embedding_model: str
+    embedding_model_revision: str | None
+    index_dir: str
+    min_tokens: int = Field(ge=300)  # §8.5 "300 to 500-token chunks"
+    max_tokens: int = Field(le=500)
+    overlap_tokens: int = Field(ge=0)  # §8.5 "about 50 tokens overlap"
+    top_k: int = Field(ge=3, le=5)  # §8.5 "top-k (3 to 5)"
+    min_similarity: float = Field(ge=-1, le=1)
+    rerank_candidates: int = Field(ge=1)  # §8.5 "optionally re-ranked"
+    rerank_weight: float = Field(ge=0)
+
+
 class LLMConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -107,6 +124,7 @@ class LLMConfig(BaseModel):
     assistant: AssistantSettings
     anomaly_explainer: AnomalyExplainerSettings
     sensor_health: SensorHealthSettings
+    rag: RagSettings
 
 
 def load_llm_config(path: Path = CONFIG_PATH) -> LLMConfig:

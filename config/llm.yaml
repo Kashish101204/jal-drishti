@@ -58,3 +58,18 @@ anomaly_explainer:
 sensor_health:
   max_reason_chars: 200 # one short sentence per check
   retries_after_validation_failure: 1 # as G1 (§8.2): one retry, then the knowledge-base order
+
+# G4 document search (F19, blueprint §8.5). Embeddings run on this computer.
+rag:
+  # Multilingual, including Hindi and Punjabi questions (checked on data/labelled/guidance_questions.json).
+  # MIT licence; about 470 MB, downloaded once from Hugging Face.
+  embedding_model: intfloat/multilingual-e5-small
+  embedding_model_revision: 614241f622f53c4eeff9890bdc4f31cfecc418b3 # the commit downloaded
+  index_dir: data/chroma # git-ignored; made by python -m backend.genai.rag.index
+  min_tokens: 300 # §8.5 "300 to 500-token chunks": a heading starts a new chunk after this size
+  max_tokens: 450 # kept under 500: the source and clause are embedded with the text
+  overlap_tokens: 50 # §8.5 "about 50 tokens overlap"
+  top_k: 4 # §8.5 "top-k (3 to 5)"
+  min_similarity: 0.8 # PROVISIONAL: §8.5 "if retrieval confidence is low": below this -> "not covered"
+  rerank_candidates: 20 # §8.5 "optionally re-ranked": the closest 20 passages are re-ordered ...
+  rerank_weight: 0.1 # PROVISIONAL ... by adding this x the share of the question's words they contain

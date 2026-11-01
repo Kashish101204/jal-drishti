@@ -48,6 +48,13 @@ class Reply:
     document: tuple[str, bytes] | None = None  # (filename, PDF) sent after the text (F22)
 
 
+def guidance_search():
+    """F19 document search, or None until the index is built. Imported here: ChromaDB is heavy."""
+    from backend.genai.rag.index import default_search
+
+    return default_search()
+
+
 @dataclass
 class BotContext:
     db_path: Path | str
@@ -256,6 +263,7 @@ def ask(ctx: BotContext, chat_id: str, question: str) -> Reply:
             area=area,
             source=ctx.source,
             thresholds=load_thresholds(),
+            guidance=guidance_search(),
         )
         answer = answer_question(
             question, language=lang, client=ctx.llm_client, ctx=tool_ctx, now_ts=ctx.clock()

@@ -62,6 +62,11 @@ IS 10500 → WQI.
   uncertainty. The LLM only words it; checks reject a changed cause, a missing "likely",
   invented numbers and "safe" claims, and a fixed template takes over. Also on the
   dashboard's Analytics page.
+- **F19 document search (G4):** questions about what a parameter means or what its limits are
+  are answered from IS 10500:2012 and WHO documents, with the source and clause cited. Low
+  confidence gets "not covered in the guidelines I have". Retrieval is measured (79 % on 34
+  questions; Hindi and Punjabi weaker). Tested with simulated LLM answers; the real model and
+  the team's groundedness check are pending (HT-24, HT-33).
 - **F20 sensor-health assistant (G5):** code finds each sensor's symptoms (QC flags, today's
   health score, calibration age, drift, missing data). The checks come only from the team's
   knowledge base (`config/maintenance_kb.yaml`, a DRAFT until HT-29); the LLM may only reorder
@@ -83,8 +88,7 @@ IS 10500 → WQI.
   MODE: everything goes only to the team's test group until the team switches it off. Not yet
   run against Telegram (needs the bot token and test group, HT-25 / HT-26).
 
-Not built yet: the ML classifier (F13 ML part) and the GenAI features F19
-and F21 (document search, voice). The SMS channel is a disabled stub
+Not built yet: the ML classifier (F13 ML part) and voice notes (F21). The SMS channel is a disabled stub
 (§9.1).
 
 ---
@@ -100,7 +104,7 @@ flowchart LR
   FB --> ING["ingest worker -> SQLite readings_raw (F02, built)"] --> CAL["calibrate (F04, built)"] --> QC["QC -> readings_clean (F05, built)"] --> CHEM["chemistry: EC, salinity, DO saturation (F06, built)"]
   CHEM --> COMP["IS 10500 compliance -> compliance table (F07, built)"] --> WQI["WQI -> wqi table (F08, built)"] --> AN["analytics / ML: F11-F14 built, F15 not built"]
   AN --> SR[["STRUCTURED RESULT (F03, built: schema 1.0.0)"]]
-  SR --> GEN["GenAI: G1 reports (F16), assistant (F17), anomaly explainer (F18), sensor-health checklist (F20) built; F19, F21 not built"]
+  SR --> GEN["GenAI: G1 reports (F16), assistant (F17), anomaly explainer (F18), document search (F19), sensor-health checklist (F20) built; F21 not built"]
   SR --> TG["Telegram bot + alerts (F10, built; test mode)"]
   SR --> DB["Dashboard (F09, built)"]
   SR --> PDF["PDF reports EN/HI/PA (F22, built)"]
@@ -187,7 +191,10 @@ jal-drishti/
     reports/pdf.py                PDF reports: content (§10.2 sections), font runs, ReportLab (F22)
     reports/texts.py              report labels and sentences in EN/HI/PA (F22)
     reports/fonts/                Noto Sans, Noto Sans Devanagari, Noto Sans Gurmukhi + OFL (F22)
-    genai/rag/  reports/templates/  api/    empty
+    genai/rag/documents.py        cleared documents -> clean text, page limits, headings (F19)
+    genai/rag/chunks.py           300-450 token chunks, 50 overlap, clause and page kept (F19)
+    genai/rag/index.py            embeddings, ChromaDB, retrieval, re-rank; command line (F19)
+    reports/templates/  api/    empty
   bot/main.py                     python-telegram-bot handlers and the alert jobs (F10)
   bot/commands.py                 what each command does, as testable functions (F10)
   bot/texts.py                    bot interface texts in EN/HI/PA (F10)
@@ -204,6 +211,7 @@ jal-drishti/
   scripts/evaluate_assistant.py   F17 tool-call correctness (paid; needs --yes) -> docs/evaluation.md
   scripts/telegram_chat_ids.py    team helper: lists chat IDs that messaged the bot, for .env (F10)
   scripts/fetch_public_sources.py downloads and checks the files in data/public/SOURCES.json (S-26)
+  scripts/evaluate_rag.py         F19 hit rate and refusals; groundedness sheet -> docs/evaluation.md
   config/README.md                config files added by later features
   config/database.rules.json      Firebase Realtime Database security rules (F02)
   config/thresholds.yaml          QC thresholds (F05) and alert-rule settings (F10), each with its source
@@ -213,6 +221,9 @@ jal-drishti/
   config/llm.yaml                 LLM model, effort, max tokens, timeout; G1, assistant, G3, G5 settings
   config/maintenance_kb.yaml      sensor-failure knowledge base for G5 (F20; DRAFT, team review HT-29)
   data/raw/legacy/  data/cleaned/  data/labelled/  data/public/  data/synthetic/
+  data/labelled/guidance_questions.json   42 questions with expected source and page (F19)
+  data/chroma/                    the search index (git-ignored; made by backend.genai.rag.index)
+  docs/guidance/parameter_notes.md   DRAFT notes per parameter; not indexed until HT-32
   data/public/SOURCES.json  README.md   what was downloaded, from where, checksums, licence notes
   data/public/guidelines/  data/public/datasets/   the downloads themselves (git-ignored)
   data/labelled/assistant_questions.json   21 questions with the expected tool (F17)
@@ -232,7 +243,7 @@ jal-drishti/
   tests/test_attribution.py  tests/test_injection.py  tests/test_reports_pdf.py
   tests/test_assistant_tools.py  tests/test_assistant.py  tests/test_assistant_eval.py
   tests/test_sensor_health.py  tests/test_anomaly_explainer.py  tests/test_forecast.py
-  tests/test_forecast_outputs.py  tests/test_public_sources.py
+  tests/test_forecast_outputs.py  tests/test_public_sources.py  tests/test_rag.py
 ```
 
 ---
@@ -260,7 +271,7 @@ jal-drishti/
 | F16 | LLM client and G1 reports | Must | PROTOTYPE (built and tested with simulated LLM answers; first real API run HT-24 and native-speaker review HT-23 pending) |
 | F17 | Conversational assistant (G2) | Should | PROTOTYPE (built and tested with simulated LLM turns; tool-call correctness run HT-28 pending) |
 | F18 | Anomaly explainer (G3) | Should | PROTOTYPE (built and tested with simulated LLM answers; no real LLM run yet, HT-24; Hindi and Punjabi texts and word lists in review, HT-23) |
-| F19 | RAG guidance (G4) | Should | PLANNED (source documents fetched in S-26; the CPCB copy is unofficial and the curated notes are not written yet, HT-31) |
+| F19 | RAG guidance (G4) | Should | PROTOTYPE (built; retrieval hit rate measured, 79 %; groundedness sheet exists; real LLM run HT-24, manual check HT-33, CPCB HT-31 and notes HT-32 pending) |
 | F20 | Sensor-health assistant (G5) | Should | PROTOTYPE (built and tested with crafted faults and simulated LLM answers; knowledge base is a draft until the team reviews it, HT-29; no real LLM run yet, HT-24) |
 | F21 | Voice notes (G6) | If time | PLANNED |
 | F22 | PDF reports (EN / HI / PA) | Should | PROTOTYPE (built; numbers tested; rendering checked by Claude Code; native-speaker check HT-23 and Telegram delivery HT-26 pending) |
@@ -1382,7 +1393,8 @@ jal-drishti/
     `get_events` (F11/F12), `get_sensor_health` (today's health score per sensor, last
     calibration);
   - `get_forecast` (F14) gives the newest forecast with its band, model version and quality, or
-    says why there is none. `search_guidelines` answers "not available yet" (F19).
+    says why there is none. `search_guidelines` (F19) gives passages with source and clause;
+    see module 5.19.
   - Every argument is validated. An unknown tool, a device outside the person's area, an unknown
     parameter, an extra argument (e.g. "sql") or an out-of-range number gives an error result,
     which goes back to the model.
@@ -1720,6 +1732,76 @@ jal-drishti/
   - A forecast can only ever raise a WARNING, and only from a model that has proven better
     than "the value stays the same".
 
+### 5.19 Document search (F19, G4)
+
+- **Purpose and status:** answers questions such as "what does high TDS mean?" from real documents,
+  citing source and clause, because remediation advice is easy to get subtly wrong (§8.5).
+  PROTOTYPE:
+  - built, and retrieval measured on the real documents with the real embedding model;
+  - answers are tested with scripted LLM turns only (API key, HT-24);
+  - the team's groundedness check is pending (HT-33).
+- **Inputs:** the cleared F19 entries of `data/public/SOURCES.json`; `docs/guidance/parameter_notes.md`
+  once reviewed; `rag:` in `config/llm.yaml`.
+- **Outputs:** the index in `data/chroma/` (git-ignored; 81 chunks); passages with citations through
+  `search_guidelines`, the dashboard's "Search the guidelines" and the command line; `docs/evaluation.md`;
+  `data/labelled/groundedness_sheet.csv` (git-ignored).
+- **Key files:** `backend/genai/rag/{documents,chunks,index}.py`; `backend/genai/tools.py`
+  (`search_guidelines`); `backend/genai/assistant.py` (citation check, `NOT_COVERED`);
+  `scripts/evaluate_rag.py`; `data/labelled/guidance_questions.json`.
+- **What is indexed:** IS 10500:2012, the WHO TDS, pH and turbidity documents and Guidelines
+  chapter 10. Left out, with the reason printed:
+  - the CPCB copy, until compared with CPCB's page (HT-31);
+  - the draft notes, until the team reviews them (HT-32).
+  - Covers, prefaces and reference lists are excluded by page limits in the manifest. The TDS fact
+    sheet is limited to its TDS entry, because its pages also carry toluene and another chemical.
+- **Pipeline (§8.5):**
+  - Text comes from pypdf (P-26). Cleaning joins words split across lines, removes running headers
+    and contents lines, and fixes a short list of known spacing glitches.
+  - Chunks: 300-450 tokens (counted by the model's own tokenizer), 50 overlap, split between lines
+    so table rows stay whole. Each chunk keeps its pages and every heading it contains.
+  - Embeddings: `intfloat/multilingual-e5-small` (MIT licence), pinned to a commit, run on this
+    computer. Questions are not sent anywhere for retrieval. ChromaDB with cosine similarity;
+    telemetry off.
+  - Retrieval: the closest 20 passages at or above similarity 0.8, re-ranked by the share of the
+    question's words they contain (§8.5 "optionally re-ranked"), then the top 4. Nothing at or above
+    0.8 means "not found".
+- **Answers (`assistant.py`):**
+  - The model must call `search_guidelines` for such questions, and write its query in English.
+  - If that search finds nothing confident and no other tool was used, code gives the fixed
+    "not covered in the guidelines I have" (EN/HI/PA), with no further LLM call.
+  - Otherwise the answer must name a returned source, and its numbers must come from the passages
+    or other tool results; the "safe" and language checks still apply. One retry, then the fallback.
+- **Measured (2026-11-01, real documents and model, `docs/evaluation.md`):**
+  - Hit rate 27/34 = 79 % (English 22/24, Hindi 3/6, Punjabi 2/4). Refused when not covered: 6/8.
+  - The first run gave 21/34; fixing heading and page handling gave 25/34; re-ranking gave 27/34.
+  - The two wrongly answered: "does boiling reduce TDS?" and "COD limit for river water". Passages
+    come back that do not answer them, so the model must say "not covered" (told so, not yet
+    tested on the real model). This is why the groundedness check matters.
+  - Optimistic: Claude Code wrote the questions and expected pages, and chose the threshold and
+    re-rank weight on this same set.
+  - Timing on this laptop: about 19 s for the first search after a start (loading), then 0.02 s.
+- **Tests (`test_rag.py`, 52; plus 1 dashboard test):** text cleaning; heading detection,
+  including false friends such as "5 NTU" and "0.1 M citric acid"; chunk sizes, overlap, clauses,
+  pages, no text lost; page limits; blocked, draft and missing documents; the draft notes are
+  marked and sourced; retrieval, threshold, re-ranking, rebuild, wrong-model refusal (real ChromaDB,
+  fake embedder); cited answer accepted, uncited and invented-number answers refused; the fixed
+  refusal in three languages with no extra LLM call; the question set, scoring and sheet.
+- **Known limitations:**
+  - Hindi and Punjabi questions are retrieved poorly when searched directly (5/10). The assistant
+    avoids this by searching in English, which still needs testing on the real model; the
+    dashboard's direct search does not.
+  - The check confirms that a source is named and numbers appear in the passages, not that the
+    sentence is what the passage says. That is the team's manual check.
+  - Table rows sit inside larger chunks, so limits are the hardest thing to retrieve.
+  - The pH document's text has stray spaces inside words ("activit y"), which no general rule fixes.
+  - IS 10500 is the 2012 text without any later amendments (HT-31).
+- **Viva notes:**
+  - The answer must come from retrieved text, never the model's memory, and must name its source.
+  - If retrieval is not confident, code refuses; the model does not get a chance to guess.
+  - Hit rate is measured, and reported with its weak spots: other languages and table rows.
+  - Embeddings run locally, so a resident's question is not sent anywhere just to search.
+  - Unreviewed documents stay out of the index, so the assistant cannot cite them.
+
 ---
 
 ## 6. Data model
@@ -1833,6 +1915,9 @@ Backend (`.env`, template `.env.example`):
 `FIREBASE_PROJECT_ID`, `FIREBASE_DATABASE_URL`, `GOOGLE_APPLICATION_CREDENTIALS`, `DATABASE_URL`,
 `TELEGRAM_TOKEN`, `TELEGRAM_ADMIN_CHAT_IDS`, `TELEGRAM_TEST_GROUP_ID`, `LLM_PROVIDER`,
 `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`.
+
+Document-search settings: `rag:` in `config/llm.yaml`. The embedding model (about 470 MB) is
+downloaded once from Hugging Face into the user's cache; no token is needed.
 
 Forecasting settings: `forecast:` in `config/thresholds.yaml`. The PyTorch CPU build is
 installed from PyTorch's own package index (`--extra-index-url` in `requirements.txt`).
@@ -1955,6 +2040,11 @@ weekly) and makes forecasts every hour. By hand: `python -m backend.ml.forecast.
 **Anomaly detection (F11):** the ingestion worker runs it every 15 min. By hand:
 `python -m backend.ml.anomaly.events --device jd-node-01`. Detector evaluation on real logs
 (needs 48 h or more): `python -m scripts.evaluate_detectors --device jd-node-01 [--write]`.
+
+**Document search (F19):** `python -m backend.genai.rag.index` (re)builds the index; restart the
+bot and dashboard afterwards. `python -m backend.genai.rag.index --search "What does high TDS
+mean?"` searches it. `python -m scripts.evaluate_rag [--write] [--sheet]` measures it locally;
+`--sheet --answers --yes` adds LLM answers to the sheet (84+ paid calls, so ask first).
 
 **Public documents and datasets:** `python -m scripts.fetch_public_sources` downloads what is
 missing into `data/public/` and rejects any file whose checksum differs; `--check` only checks
@@ -2137,7 +2227,9 @@ Open:
   8. Forecasts (F14): the early-warning sentences in `backend/alerts/messages.py` and the
      forecast lines in `backend/reports/texts.py` (e.g. "1 ਘੰਟਿਆਂ" should be singular after
      1).
-  9. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
+  9. Document search (F19): `NOT_COVERED` in `backend/genai/assistant.py`, and the Hindi and
+     Punjabi questions in `data/labelled/guidance_questions.json`.
+  10. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
 - **HT-29 Review the sensor-health knowledge base (F20; about 1 hour, the whole team).**
   1. Open `config/maintenance_kb.yaml`. Claude Code wrote it as a DRAFT from the blueprint's
      example and the problems met while bringing up the node (pH module unplugged, hotspot on
@@ -2178,9 +2270,24 @@ Open:
      Kadiwal, and note its licence. If possible, download the CSV and compare it with
      `data/public/datasets/potability/water_potability.csv`. Report the licence and whether
      they match.
-  4. Curated notes (blueprint §8.5, the fourth F19 source): decide whether to write them
-     yourselves or have Claude Code draft them for your correction.
-  5. Report what you found.
+  4. Report what you found. When step 1 is done, remove `blocked_until` from the CPCB entry in
+     `data/public/SOURCES.json` and rebuild the index.
+- **HT-32 Review the draft notes (F19; about 30 minutes).**
+  1. Read `docs/guidance/parameter_notes.md`. Claude Code wrote it only from the fetched documents;
+     check each statement against the source it names.
+  2. Fill the listed gaps only with a source you can cite (what household treatment does for TDS,
+     what to do when pH is out of range, whom to contact locally).
+  3. Set `draft: false`, run `python -m backend.genai.rag.index`, and tell Claude Code.
+- **HT-33 Groundedness check (F19, §8.5; after HT-24; about 1 hour).**
+  1. Approve the paid run: `python -m scripts.evaluate_rag --sheet --answers --yes` makes at least
+     84 LLM calls (an estimate; tell Claude Code to run it).
+  2. Open `data/labelled/groundedness_sheet.csv`. For each row, compare the answer with the
+     retrieved passages and fill in grounded (yes/partly/no), right source (yes/no) and your name.
+  3. Pay special attention to no05 (boiling and TDS) and no06 (COD limit): the right answer is
+     "not covered".
+  4. Add your own questions to `data/labelled/guidance_questions.json` if you can: the current ones
+     were written by Claude Code.
+  5. Report the counts; Claude Code adds them to `docs/evaluation.md`.
 - **HT-30 Several weeks of continuous logging for forecasting (F14; mostly waiting).**
   1. As HT-27, but for at least 3 weeks (`forecast.min_days` is 21): node on, ingestion
      worker running, notes of anything done to the water or the probes.
@@ -2280,3 +2387,4 @@ Open:
 | 2026-11-01 | S-24 | F14 forecasting pipeline: PyTorch CPU LSTM + persistence, moving average, Holt-Winters; MAE/RMSE per model and horizon; versioned models; hourly forecasts and weekly retraining in the worker; synthetic models kept from real data; no real results yet (HT-30); PROTOTYPE |
 | 2026-11-01 | S-25 | F14 outputs: WARNING-only early alert (skilled models only, D-120), assistant get_forecast, forecasts in the structured result, G1 input and PDF, forecast vs actual on Trends; PROTOTYPE until HT-30 |
 | 2026-11-01 | S-26 | Fetched the F19 source documents and public datasets into data/public (git-ignored), with a checksum manifest and a fetch script; checks raised as HT-31 |
+| 2026-11-01 | S-27 | F19 document search: pypdf (P-26), multilingual embeddings, ChromaDB, re-ranking, citation check and fixed refusal; hit rate 79 % measured; draft notes; groundedness sheet; PROTOTYPE until HT-24/HT-31/HT-32/HT-33 |
