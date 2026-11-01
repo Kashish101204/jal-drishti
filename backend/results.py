@@ -27,8 +27,11 @@ from backend.chemistry.derived import Chemistry, derived_values
 from backend.chemistry.settings import chemistry_settings
 from backend.compliance.engine import assess
 from backend.compliance.limits import Is10500Limits, load_limits
+from backend.ml.forecast.settings import load_forecast_settings
+from backend.qc.thresholds import load_thresholds
 from backend.structured_result import (
     DataSource,
+    Forecast,
     Parameter,
     ParameterStats,
     Reading,
@@ -79,6 +82,18 @@ def _window_stats(conn: sqlite3.Connection, device_id: str, start: int, end: int
                 ParameterStats(parameter=field, n=row[0], min=row[1], mean=mean, max=row[3])
             )
     return stats
+
+
+def latest_forecasts(conn: sqlite3.Connection, device_id: str, ts: int) -> tuple[Forecast, ...]:
+    """F14: each parameter's newest forecast set made within `forecast.fresh_s` before the reading,
+    at the scored horizons (1, 3 and 6 h) only. Empty when there is none."""
+    thresholds = load_thresholds()
+    if thresholds.forecast is None:
+        return ()
+    f = load_forecast_settings(thresholds)
+    sets = store.latest_forecasts(conn, device_id, made_from=ts - f.fresh_s, made_to=ts + f.step_s)
+    ahead = {h * 3600 for h in f.horizons_h}
+    return tuple(fc for fc in sets if fc.target_ts - fc.made_at in ahead)
 
 
 def build_structured_result(
@@ -155,4 +170,6 @@ def build_structured_result(
         wqi=wqi,
         # F11/F12 events overlapping the window (empty until detection has run).
         events=tuple(store.events_between(conn, device_id, oldest, ts)),
+        # F14 forecasts: predictions, kept apart from the measurements; never change the verdict.
+        forecasts=latest_forecasts(conn, device_id, ts),
     )

@@ -2710,3 +2710,80 @@ Decision:
   - the assistant's `get_forecast` (§8.3);
   - the PDF forecast summary (§10.2).
 Rationale: Each part stays testable on its own.
+
+---
+
+## Step S-25 — Using the forecasts   (2026-11-01)
+Feature(s): F14 (LSTM forecasting), part 2 of 2; F10 early alert; F17 get_forecast; F22 section 5;
+F09 Trends
+Blueprint sections: §7.4 (deployment, alert use), §9.3 (WARNING row), §8.3 (get_forecast), §10.1
+(Trends), §10.2 (events and forecast summary), §8.2 (G1 input)
+Goal: Forecasts reach people, always labelled as predictions, and never touch the verdict.
+What was done:
+- Tests first: `tests/test_forecast_outputs.py` (18) and four dashboard tests.
+- Implemented:
+  - `backend/ml/forecast/models.py` (metadata without PyTorch, so the bot's rules stay light);
+  - the `forecast:<p>` WARNING in `backend/alerts/rules.py`, with EN/HI/PA text in `messages.py`;
+  - `get_forecast` in `backend/genai/tools.py`;
+  - `store.latest_forecasts`; forecasts in the structured result and the G1 input;
+  - section 5 of the PDF; forecast vs actual on Trends.
+- Test fixes: the crossing series in my new test was off by one step, so it was corrected before
+  the code was run; and the test read `section.notes` where the field is `section.after`.
+- An existing test expects the word "not" in an "unavailable" reason, so the new reason was
+  reworded (the code changed, not that test).
+- Checked by hand: a Punjabi PDF with synthetic forecasts was rendered to an image and read.
+  Section 5 displays correctly. "1 ਘੰਟਿਆਂ" is a plural after 1, added to HT-23.
+- The real database has no forecasts, so nothing changes on real data until a model exists.
+Files created / changed:
+- Created: backend/ml/forecast/models.py; tests/test_forecast_outputs.py.
+- Changed:
+  - backend/alerts/rules.py, engine.py, messages.py; backend/genai/tools.py, prompts.py;
+  - backend/ml/forecast/settings.py, train.py; backend/results.py; backend/store.py;
+  - backend/reports/pdf.py, texts.py; dashboard/data.py, views.py;
+  - config/thresholds.yaml; tests/test_dashboard.py; architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows):
+- `pytest tests/test_forecast_outputs.py` (alert tests) → 10 passed; then all → 15 passed, 3 failed
+  (the `section.notes` mistake); then with the affected suites → 151 passed, 1 failed (the word
+  "not"); after both fixes → 32 passed, and 117 passed with the alert and PDF suites.
+- `pytest tests/test_dashboard.py -k "forecast or trends"` → 6 passed.
+- `REQUIRE_EMULATOR=1 pytest -q` → 823 passed, 0 failed, 0 skipped (801 before; +18, +4).
+- `ruff check .`: long lines fixed → All checks passed; `black .` → formatted.
+HUMAN TASKS raised: HT-23 step 8 (forecast texts).
+Status: PARTIAL. All of F14 is built and tested on synthetic data. §7.4 results on real data need
+several weeks of logging (HT-30), so F14 stays PROTOTYPE.
+
+### D-119 — How forecasts reach people
+Type: IN-SCOPE (§7.4, §8.3, §10.1, §10.2)
+Decision:
+- **Freshness:** a forecast made more than 2 h before the latest reading (`forecast.fresh_s`) is
+  not shown, used or alerted on.
+- **Structured result:** the newest fresh set at 1, 3 and 6 h only. The field already exists in
+  the schema, so there is no schema change. The verdict code never reads it.
+- **G1 input:** the `forecasts` key appears only when there are forecasts, so other inputs stay as
+  they were. The prompt says they are predictions.
+- **PDF section 5:** lines built from the display JSON, so the "every number traces back" rule
+  still holds, plus a note that they are predictions.
+- **Assistant:** `get_forecast` also returns the model's days of data, PRELIMINARY flag and
+  whether it beats persistence at that horizon, so the model can be honest about quality.
+- **Trends:** the latest set with its band, the forecasts made 1 h before against the actual line
+  (§7.4 "forecast vs actual"), and each model's quality in a caption.
+Rationale: One source of truth, and a forecast is never presented as a measurement.
+
+### D-120 — Early WARNINGs only from models that have proven themselves
+Type: IN-SCOPE (a stricter reading of §7.4 "a forecast that crosses an IS 10500 limit within the
+horizon raises a WARNING-level early alert"; the team was told on 2026-11-01 and can switch it off
+with `forecast.alert_requires_skill: false`)
+Context: §7.4 does not say which models may alert, but also says an LSTM that does not beat
+persistence must be reported as such. Warning residents from such a model would be worse than
+saying nothing.
+Decision:
+- A `forecast:<p>` WARNING needs a model whose `source` matches the data, that is not PRELIMINARY
+  (at least 21 days), and that beat persistence on test RMSE at the scored horizon covering the
+  crossing (3.5 h ahead uses the 6 h score).
+- Crossing means the forecast central value leaves the ACCEPTABLE limit while the measured value
+  is still inside it, unflagged, with no water-quality alert active. pH and TDS only: relative
+  turbidity has no IS 10500 limit.
+- Never CRITICAL. The §9.3 cooldown applies. There is no recovery message: it is a prediction,
+  and the alert simply stops repeating.
+Rationale: Fewer false alarms to residents, and the rule is easy to defend in the viva.
+Consequences / follow-ups: No early alert is possible until HT-30 gives a model enough real data.

@@ -178,7 +178,32 @@ def report_content(
         lines = [t["wqi_none"].format(reason=w["reason"])]
     section4 = Section(t["headings"][3], (*lines, t["wqi_note"]))
 
-    # 5. Events (F11/F12) and forecasts (F14 not built).
+    # 5. Events (F11/F12) and forecasts (F14), all numbers from the display JSON.
+    forecast_fields = {"ph": "ph", "tds": "tds_ppm", "turbidity": "turb_rel"}
+    by_parameter: dict[str, list] = {}
+    for fc in p.get("forecasts", []):
+        by_parameter.setdefault(fc["parameter"], []).append(fc)
+    forecast_paragraphs = [
+        t["forecast_line"].format(
+            param=t["fields"][forecast_fields[name]],
+            version=rows[0]["model_version"],
+            items="; ".join(
+                t["forecast_item"].format(
+                    h=fc["hours_ahead"],
+                    value=fc["forecast"],
+                    low=fc["band_low"],
+                    high=fc["band_high"],
+                )
+                for fc in rows
+            ),
+        )
+        for name, rows in by_parameter.items()
+    ]
+    if forecast_paragraphs:
+        made = p["forecasts"][0]["made_at"]
+        forecast_paragraphs.append(t["forecast_note"].format(made=made))
+    else:
+        forecast_paragraphs = [t["forecasts"]]
     if p["events"]:
         events = [t["cols_events"]]
         for e in p["events"]:
@@ -196,9 +221,11 @@ def report_content(
                     CONFIDENCE_TEXT.get(lang, {}).get(confidence, confidence),
                 )
             )
-        section5 = Section(t["headings"][4], (), tuple(events), (t["events_note"], t["forecasts"]))
+        section5 = Section(
+            t["headings"][4], (), tuple(events), (t["events_note"], *forecast_paragraphs)
+        )
     else:
-        section5 = Section(t["headings"][4], (t["no_events"], t["forecasts"]))
+        section5 = Section(t["headings"][4], (t["no_events"], *forecast_paragraphs))
 
     # 6. Requires laboratory testing or additional sensors.
     section6 = Section(t["headings"][5], (t["lab_intro"], ", ".join(result.not_assessed)))

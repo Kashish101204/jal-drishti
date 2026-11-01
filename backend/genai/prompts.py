@@ -53,6 +53,8 @@ PARAMETER_NAME: dict[Parameter, str] = {
 
 # Decimal places shown to residents (the dashboard uses the same idea). Rounding happens here only.
 READING_DP: dict[str, int] = {"ph": 2, "tds_ppm": 0, "temp_c": 1, "turb_rel": 1, "turb_ntu_est": 1}
+# Forecasts (F14) use the reading precision; turbidity forecasts are relative (%).
+FORECAST_DP: dict[Parameter, int] = {Parameter.PH: 2, Parameter.TDS: 0, Parameter.TURBIDITY: 1}
 COMPLIANCE_DP: dict[Parameter, int] = {Parameter.PH: 2, Parameter.TDS: 0, Parameter.TURBIDITY: 1}
 DERIVED_DP: dict[DerivedName, int] = {
     DerivedName.EC: 0,
@@ -190,6 +192,19 @@ def prompt_payload(result: StructuredResult, area_name: str | None) -> dict[str,
         }
         for e in result.events
     ]
+    if result.forecasts:  # F14; only when there are any, so older inputs stay unchanged
+        payload["forecasts"] = [
+            {
+                "parameter": fc.parameter.value,
+                "made_at": ist_text(fc.made_at),
+                "hours_ahead": (fc.target_ts - fc.made_at) // 3600,
+                "forecast": shown(fc.yhat, FORECAST_DP[fc.parameter]),
+                "band_low": shown(fc.yhat_lower, FORECAST_DP[fc.parameter]),
+                "band_high": shown(fc.yhat_upper, FORECAST_DP[fc.parameter]),
+                "model_version": fc.model_version,
+            }
+            for fc in result.forecasts
+        ]
     payload["not_assessed"] = list(result.not_assessed)
     return payload
 
@@ -223,6 +238,8 @@ How to apply these rules:
   be written.
 - "key_points" and "advice" are lists of short sentences; "advice" gives practical next steps.
 - If you mention the WQI, say that it does not replace the verdict.
+- "forecasts" (when present) are model predictions, not measurements: if you mention one, say it
+  is a forecast; it never changes the verdict.
 - The standard disclaimer in {language} is: "{disclaimer}" End "limitations" with it.
 - Reply with the JSON object only."""
 

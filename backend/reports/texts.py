@@ -69,7 +69,12 @@ TEXT: dict[str, dict] = {
         "cols_events": ("From", "To", "Type", "Parameters", "Likely cause", "Confidence"),
         "events_note": "Likely causes come from the blueprint's signature table and are never a "
         "certain diagnosis.",
-        "forecasts": "Forecasts are not available yet.",
+        "forecasts": "Forecasts are not available (forecasting needs several weeks of logged "
+        "data).",
+        "forecast_line": "Forecast for {param} (model {version}): {items}.",
+        "forecast_item": "in {h} h {value} (band {low} to {high})",
+        "forecast_note": "Forecasts made {made} are model predictions, not measurements, and never "
+        "change the IS 10500 verdict.",
         "lab_intro": "These IS 10500:2012 parameters are not measured by this sensor node and need "
         "laboratory testing (or additional sensors):",
         "summary_llm": (
@@ -133,7 +138,11 @@ TEXT: dict[str, dict] = {
         "no_events": "इस अवधि में कोई घटना नहीं मिली।",
         "cols_events": ("से", "तक", "प्रकार", "मापदंड", "संभावित कारण", "भरोसा"),
         "events_note": "संभावित कारण ब्लूप्रिंट की संकेत तालिका से हैं और कभी पक्का निदान नहीं होते।",
-        "forecasts": "पूर्वानुमान अभी उपलब्ध नहीं हैं।",
+        "forecasts": "पूर्वानुमान उपलब्ध नहीं हैं (पूर्वानुमान के लिए कई हफ़्तों का डेटा चाहिए)।",
+        "forecast_line": "{param} का पूर्वानुमान (मॉडल {version}): {items}।",
+        "forecast_item": "{h} घंटे में {value} (दायरा {low} से {high})",
+        "forecast_note": "{made} पर बने पूर्वानुमान मॉडल के अनुमान हैं, माप नहीं; ये IS 10500 के "
+        "फ़ैसले को कभी नहीं बदलते।",
         "lab_intro": "IS 10500:2012 के ये मापदंड यह सेंसर नोड नहीं मापता; इनके लिए प्रयोगशाला "
         "जाँच (या अतिरिक्त सेंसर) ज़रूरी है:",
         "summary_llm": "{model} ने ऊपर के अंकों से लिखा और वैलिडेटर ने जाँचा।",
@@ -196,7 +205,11 @@ TEXT: dict[str, dict] = {
         "no_events": "ਇਸ ਸਮਾਂ-ਅਵਧੀ ਵਿੱਚ ਕੋਈ ਘਟਨਾ ਨਹੀਂ ਮਿਲੀ।",
         "cols_events": ("ਤੋਂ", "ਤੱਕ", "ਕਿਸਮ", "ਮਾਪਦੰਡ", "ਸੰਭਾਵਿਤ ਕਾਰਨ", "ਭਰੋਸਾ"),
         "events_note": "ਸੰਭਾਵਿਤ ਕਾਰਨ ਬਲੂਪ੍ਰਿੰਟ ਦੀ ਸੰਕੇਤ ਸਾਰਣੀ ਤੋਂ ਹਨ ਅਤੇ ਕਦੇ ਵੀ ਪੱਕਾ ਨਿਦਾਨ ਨਹੀਂ ਹੁੰਦੇ।",
-        "forecasts": "ਪੂਰਵ-ਅਨੁਮਾਨ ਅਜੇ ਉਪਲਬਧ ਨਹੀਂ ਹਨ।",
+        "forecasts": "ਪੂਰਵ-ਅਨੁਮਾਨ ਉਪਲਬਧ ਨਹੀਂ ਹਨ (ਪੂਰਵ-ਅਨੁਮਾਨ ਲਈ ਕਈ ਹਫ਼ਤਿਆਂ ਦਾ ਡੇਟਾ ਚਾਹੀਦਾ ਹੈ)।",
+        "forecast_line": "{param} ਦਾ ਪੂਰਵ-ਅਨੁਮਾਨ (ਮਾਡਲ {version}): {items}।",
+        "forecast_item": "{h} ਘੰਟਿਆਂ ਵਿੱਚ {value} (ਦਾਇਰਾ {low} ਤੋਂ {high})",
+        "forecast_note": "{made} ਨੂੰ ਬਣੇ ਪੂਰਵ-ਅਨੁਮਾਨ ਮਾਡਲ ਦੇ ਅਨੁਮਾਨ ਹਨ, ਮਾਪ ਨਹੀਂ; ਇਹ IS 10500 ਦੇ "
+        "ਫ਼ੈਸਲੇ ਨੂੰ ਕਦੇ ਨਹੀਂ ਬਦਲਦੇ।",
         "lab_intro": "IS 10500:2012 ਦੇ ਇਹ ਮਾਪਦੰਡ ਇਹ ਸੈਂਸਰ ਨੋਡ ਨਹੀਂ ਮਾਪਦਾ; ਇਹਨਾਂ ਲਈ ਪ੍ਰਯੋਗਸ਼ਾਲਾ "
         "ਜਾਂਚ (ਜਾਂ ਵਾਧੂ ਸੈਂਸਰ) ਜ਼ਰੂਰੀ ਹੈ:",
         "summary_llm": "{model} ਨੇ ਉੱਪਰਲੇ ਅੰਕਾਂ ਤੋਂ ਲਿਖਿਆ ਅਤੇ ਵੈਲੀਡੇਟਰ ਨੇ ਜਾਂਚਿਆ।",

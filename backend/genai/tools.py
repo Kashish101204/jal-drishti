@@ -4,7 +4,7 @@
     get_trend(parameter, hours)        summary stats and slope over a window
     check_compliance(device_id)        per-parameter IS 10500 table and not-assessed list
     get_events(hours)                  recent anomaly and change-point events (F11/F12)
-    get_forecast(parameter, horizon)   "not available" until F14
+    get_forecast(parameter, horizon)   the newest forecast with its band and model quality (F14)
     get_sensor_health()                per-sensor health score and flags
     search_guidelines(query)           "not available" until F19 (RAG)
 
@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
@@ -26,6 +27,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from backend import store
 from backend.genai.client import ToolCall, ToolResult, ToolSpec
 from backend.genai.prompts import READING_DP, ist_text, prompt_payload, shown
+from backend.ml.forecast.models import meta_for_version, model_dir_for, skill_horizon
+from backend.ml.forecast.settings import load_forecast_settings
 from backend.qc.flags import fault_flagged
 from backend.qc.health import daily_flagged_fraction
 from backend.qc.thresholds import Thresholds
@@ -49,6 +52,7 @@ class ToolContext:
     area: Area
     source: str
     thresholds: Thresholds
+    model_dir: Path | None = None  # forecast models (F14); default by source
 
 
 # --- argument models: anything else is refused ----------------------------------------------
@@ -256,8 +260,56 @@ def get_events(ctx: ToolContext, a: EventArgs) -> dict[str, Any]:
     }
 
 
+FORECAST_TARGET = {"ph": "ph", "tds_ppm": "tds", "turb_rel": "turbidity"}  # field -> forecast
+FORECAST_UNIT = {"ph": "", "tds": "mg/L", "turbidity": "% (relative)"}
+
+
 def get_forecast(ctx: ToolContext, a: ForecastArgs) -> dict[str, Any]:
-    return _not_available("forecasts are not available yet: forecasting (F14) is not built")
+    """F14 (§8.3 "model forecast with error bar and model version")."""
+    target = FORECAST_TARGET.get(a.parameter)
+    if target is None:
+        return _not_available("temperature is not forecast (only pH, TDS and turbidity are)")
+    latest = _latest_ts(ctx)
+    f = load_forecast_settings(ctx.thresholds)
+    sets = (
+        store.latest_forecasts(
+            ctx.conn, ctx.device_id, made_from=latest - f.fresh_s, made_to=latest + f.step_s
+        )
+        if latest is not None
+        else []
+    )
+    rows = [fc for fc in sets if fc.parameter.value == target]
+    if not rows:
+        return _not_available(
+            "no recent forecast: forecasts are not available until forecasting (F14) has "
+            "several weeks of logged data to learn from"
+        )
+    made_at = rows[0].made_at
+    longest = (rows[-1].target_ts - made_at) // 3600
+    if a.horizon_hours > longest:
+        return _not_available(f"forecasts go up to {longest} hours ahead")
+    row = next(fc for fc in rows if fc.target_ts - made_at == a.horizon_hours * 3600)
+    meta = meta_for_version(ctx.model_dir or model_dir_for(ctx.source), row.model_version)
+    h = skill_horizon(a.horizon_hours, f.horizons_h)
+    dp = READING_DP[a.parameter]
+    return {
+        "available": True,
+        "parameter": a.parameter,
+        "unit": FORECAST_UNIT[target],
+        "made_at": ist_text(made_at),
+        "hours_ahead": a.horizon_hours,
+        "for_time": ist_text(row.target_ts),
+        "forecast": shown(row.yhat, dp),
+        "band_low": shown(row.yhat_lower, dp),
+        "band_high": shown(row.yhat_upper, dp),
+        "model_version": row.model_version,
+        "days_of_training_data": meta["days"] if meta else None,
+        "preliminary": meta["preliminary"] if meta else None,
+        "beats_persistence_at_this_horizon": (
+            meta["beats_persistence"].get(str(h)) if meta and h is not None else None
+        ),
+        "note": "A model prediction, not a measurement; it never changes the IS 10500 verdict.",
+    }
 
 
 def get_sensor_health(ctx: ToolContext, a: NoArgs) -> dict[str, Any]:

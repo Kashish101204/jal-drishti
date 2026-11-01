@@ -17,6 +17,7 @@ import hashlib
 import sqlite3
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from backend import store
@@ -308,6 +309,7 @@ async def process_device(
     sleep: Sleep = asyncio.sleep,
     llm_client: LLMClient | None = None,
     kb: KnowledgeBase | None = None,
+    model_dir: Path | None = None,
 ) -> list[AlertDecision]:
     """Run the rules for one device and deliver what they decide (§9.5 process_result).
 
@@ -316,7 +318,14 @@ async def process_device(
     only), each logged in maintenance_log (F20).
     """
     decisions = evaluate(
-        conn, device_id, now_ts, settings=settings, thresholds=thresholds, limits=limits
+        conn,
+        device_id,
+        now_ts,
+        settings=settings,
+        thresholds=thresholds,
+        limits=limits,
+        source=source,
+        model_dir=model_dir,
     )
     if not decisions:
         return []

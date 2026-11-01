@@ -294,3 +294,73 @@ def test_analytics_page_explains_an_event(demo_db, monkeypatch):
     assert not at.exception
     assert any("Compared with the previous 24 hours" in i.value for i in at.info)
     assert any("Fixed template" in c.value for c in at.caption)
+
+
+# --- F14 forecast vs actual (Trends, §10.1) ------------------------------------------------------
+
+
+@pytest.fixture
+def forecast_db(tmp_path) -> tuple[Path, int]:
+    """SYNTHETIC readings and forecast rows: an older set and the newest."""
+    from backend.structured_result import Forecast
+    from tests.alert_helpers import run
+
+    path = tmp_path / "forecast.sqlite"
+    connection = store.connect(path)
+    last = run(connection, 120, tds=300.0)
+
+    def forecast_set(made_at):
+        return [
+            Forecast(
+                parameter="tds",
+                made_at=made_at,
+                target_ts=made_at + 600 * k,
+                yhat=300.0 + k,
+                yhat_lower=290.0 + k,
+                yhat_upper=310.0 + k,
+                model_version="lstm-tds-jd-node-01-20261031T0300",
+            )
+            for k in range(1, 37)
+        ]
+
+    store.save_forecasts(connection, DEVICE, forecast_set(last - 3600) + forecast_set(last))
+    connection.commit()
+    connection.close()
+    return path, last
+
+
+def test_forecast_data_functions(forecast_db):
+    path, last = forecast_db
+    connection = store.connect(path)
+    latest = data.latest_forecast_frame(connection, DEVICE, last, fresh_s=7200, step_s=600)
+    past = data.past_forecast_frame(connection, DEVICE, last - 7200, last, hours_ahead=1)
+    connection.close()
+    assert set(latest["parameter"]) == {"tds"} and len(latest) == 36
+    assert latest["yhat"].iloc[0] == 301.0 and latest["low"].iloc[0] == 291.0
+    assert str(latest["time"].dt.tz) == "UTC+05:30"
+    assert list(past["yhat"]) == [306.0]  # step 6 of the older set, made one hour before
+
+
+def test_old_forecasts_are_not_shown_as_current(forecast_db):
+    path, last = forecast_db
+    connection = store.connect(path)
+    later = last + 3 * 3600  # the newest set is now 3 h old, older than fresh_s
+    assert data.latest_forecast_frame(connection, DEVICE, later, 7200, 600).empty
+    connection.close()
+
+
+def test_trends_page_draws_forecast_vs_actual(forecast_db):
+    path, _ = forecast_db
+    at = run_page(path, "Trends")
+    specs = [chart.proto.spec for chart in at.get("plotly_chart")]
+    tds = next(s for s in specs if '"TDS"' in s)
+    assert '"forecast"' in tds and '"forecast made 1 h before"' in tds
+    assert not any('"forecast"' in s for s in specs if s != tds)  # only TDS has forecasts
+    captions = " ".join(c.value for c in at.caption)
+    assert "prediction" in captions and "lstm-tds-jd-node-01-20261031T0300" in captions
+
+
+def test_trends_page_says_when_there_are_no_forecasts(demo_db):
+    at = run_page(demo_db, "Trends")
+    captions = " ".join(c.value for c in at.caption)
+    assert "No recent forecasts" in captions and "not built" not in captions

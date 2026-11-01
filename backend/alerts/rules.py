@@ -8,6 +8,8 @@ stored, the quality flags (F05) and the alerts_log. Settings: `alerts:` in confi
     WARNING      a parameter PERMISSIBLE_ONLY (or worse) for 30 min; a sensor fault-flagged in
                  >= 20 % of today's readings ("sensor health degraded"); a fresh moderate/high
                  F11 change event ("moderate anomaly"), unless a water-quality alert is active
+    WARNING      (F14) a fresh forecast leaves the acceptable limit within 6 h ("early alert",
+                 §7.4: never CRITICAL), from a model that beat persistence (D-120)
     MAINTENANCE  no reading for 15 min (data gap); nothing assessable for 15 min  (admins only)
                  ; an F11 drift event (check the calibration)
     INFO         recovery: back inside the acceptable limit, with a margin, for 30 min
@@ -24,11 +26,16 @@ import json
 import sqlite3
 from dataclasses import dataclass, field
 from enum import StrEnum
+from pathlib import Path
 from typing import Any, Literal
 
+from backend import store
 from backend.alerts.log import last_sent_ts
 from backend.alerts.settings import ALERT_PARAMETERS, AlertSettings
 from backend.compliance.limits import Is10500Limits
+from backend.genai.prompts import READING_DP, shown
+from backend.ml.forecast.models import beats_persistence, meta_for_version, model_dir_for
+from backend.ml.forecast.settings import load_forecast_settings
 from backend.qc.flags import fault_flagged
 from backend.qc.health import daily_flagged_fraction
 from backend.qc.thresholds import Thresholds
@@ -37,6 +44,9 @@ from backend.structured_result import Verdict
 
 SECONDS_PER_DAY = 86_400
 ABOVE_ACCEPTABLE = (S.PERMISSIBLE_ONLY.value, S.EXCEEDED.value)
+# F14 early alerts: parameters with an IS 10500 limit that are forecast (relative turbidity has
+# no limit), and the reading field that sets their display precision.
+FORECAST_ALERT_FIELD = {"ph": "ph", "tds": "tds_ppm"}
 
 
 class Severity(StrEnum):
@@ -99,9 +109,14 @@ def _streak_start(history: list[_Point], ok, gap_limit_s: float) -> int | None:
 
 
 class _Rules:
-    def __init__(self, conn, device_id, now_ts, settings, thresholds, limits):
+    def __init__(
+        self, conn, device_id, now_ts, settings, thresholds, limits, source="real", model_dir=None
+    ):
         self.conn, self.device_id, self.now_ts = conn, device_id, now_ts
         self.s, self.limits = settings, limits
+        self.source = source
+        self.model_dir = Path(model_dir) if model_dir is not None else model_dir_for(source)
+        self.forecast = load_forecast_settings(thresholds) if thresholds.forecast else None
         self.gap_limit_s = thresholds.gaps.expected_interval_s * thresholds.gaps.gap_factor
         self.day_offset_s = thresholds.health_day_utc_offset_s
         self.decisions: list[AlertDecision] = []
@@ -223,6 +238,68 @@ class _Rules:
                     minutes=self.s.clear_after_s // 60,
                 )
 
+    def _water_alert_on(self, p: str) -> bool:
+        rules = (f"exceeded:{p}", f"permissible:{p}")
+        return any(d.rule_id in rules for d in self.decisions) or any(
+            self.active(rule, p) for rule in rules
+        )
+
+    def forecasts(self, history: list[_Point]) -> None:
+        """§7.4: "a forecast that crosses an IS 10500 limit within the horizon raises a
+        WARNING-level early alert, never a CRITICAL one". Only while the measured value is still
+        inside the acceptable limit and no water-quality alert covers it, and (D-120) only from a
+        model of this data, with enough of it, that beat persistence at that horizon."""
+        f = self.forecast
+        if f is None:
+            return
+        latest = history[-1]
+        sets = store.latest_forecasts(
+            self.conn, self.device_id, made_from=latest.ts - f.fresh_s, made_to=latest.ts + f.step_s
+        )
+        for p, field_name in FORECAST_ALERT_FIELD.items():
+            if (
+                latest.status.get(p) != S.ACCEPTABLE.value
+                or fault_flagged(latest.flag, p)
+                or self._water_alert_on(p)
+            ):
+                continue
+            limit = self.limits.parameters[p].acceptable
+            crossing = next(
+                (
+                    fc
+                    for fc in sets
+                    if fc.parameter.value == p
+                    and (
+                        (limit.min is not None and fc.yhat < limit.min)
+                        or (limit.max is not None and fc.yhat > limit.max)
+                    )
+                ),
+                None,
+            )
+            if crossing is None:
+                continue
+            hours = (crossing.target_ts - crossing.made_at) / 3600
+            if f.alert_requires_skill:
+                meta = meta_for_version(self.model_dir, crossing.model_version)
+                if not (
+                    meta
+                    and meta["source"] == self.source
+                    and not meta["preliminary"]
+                    and beats_persistence(meta, hours, f.horizons_h)
+                ):
+                    continue
+            self.alert(
+                f"forecast:{p}",
+                f"forecast:{p}",
+                Severity.WARNING,
+                p,
+                latest.ts,
+                hours=round(hours, 1),
+                value=shown(crossing.yhat, READING_DP[field_name]),
+                model_version=crossing.model_version,
+                target_ts=crossing.target_ts,
+            )
+
     # --- sensor rules ---
 
     def not_assessable(self, history: list[_Point]) -> None:
@@ -318,14 +395,17 @@ def evaluate(
     settings: AlertSettings,
     thresholds: Thresholds,
     limits: Is10500Limits,
+    source: str = "real",
+    model_dir: Path | None = None,
 ) -> list[AlertDecision]:
-    """The alerts to send now for one device (empty when there is nothing new)."""
+    """The alerts to send now for one device (empty when there is nothing new). `source` and
+    `model_dir` say which forecast models may raise early alerts (F14)."""
     latest_ts = conn.execute(
         "SELECT MAX(ts) FROM readings_clean WHERE device_id = ?", (device_id,)
     ).fetchone()[0]
     if latest_ts is None:
         return []
-    rules = _Rules(conn, device_id, now_ts, settings, thresholds, limits)
+    rules = _Rules(conn, device_id, now_ts, settings, thresholds, limits, source, model_dir)
 
     # A data gap is reported to admins, and old readings must not raise fresh water alerts.
     if now_ts - latest_ts >= settings.data_gap_s:
@@ -347,6 +427,7 @@ def evaluate(
     history = _history(conn, device_id, latest_ts - window_s - 2 * rules.gap_limit_s)
     if history:
         rules.water(history)
+        rules.forecasts(history)
         rules.not_assessable(history)
     rules.events(latest_ts)
     rules.sensor_health(latest_ts)

@@ -141,3 +141,8 @@ forecast:
   band_z: 1.96                      # PROVISIONAL: band = forecast +- 1.96 x validation RMSE
   run_every_s: 3600                 # PROVISIONAL: the worker makes new forecasts every hour
   retrain_every_days: 7             # §7.4 "retrain weekly by scheduled job"
+  fresh_s: 7200                     # PROVISIONAL: a forecast made more than 2 h before the latest
+                                    #   reading is not shown, given to the assistant or alerted on
+  alert_requires_skill: true        # PROVISIONAL (D-120): the §7.4 early WARNING only comes from a
+                                    #   model with >= min_days of real data that beat persistence
+                                    #   (test RMSE) at the horizon of the crossing

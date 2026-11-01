@@ -36,12 +36,15 @@ from backend import store
 from backend.genai.prompts import ist_text
 from backend.ml.forecast import baselines, prep
 from backend.ml.forecast.lstm import LSTMForecaster, predict, train_lstm
+from backend.ml.forecast.models import (
+    DEMO_MODEL_DIR,
+    MODEL_DIR,
+    REPO_ROOT,
+    latest_meta,
+)
 from backend.ml.forecast.settings import ForecastSettings, load_forecast_settings
 from backend.qc.thresholds import Thresholds, load_thresholds
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-MODEL_DIR = REPO_ROOT / "backend" / "ml" / "models"  # git-ignored model files
-DEMO_MODEL_DIR = REPO_ROOT / "data" / "synthetic" / "models"  # models of the SYNTHETIC demo
 EVALUATION = REPO_ROOT / "docs" / "evaluation.md"
 MODELS = ("persistence", "moving_average", "holt_winters", "lstm")
 LABEL = {"ph": "pH", "tds": "TDS (mg/L)", "turbidity": "relative turbidity (%)"}
@@ -229,15 +232,6 @@ def save_model(model: LSTMForecaster, meta: dict, model_dir: Path) -> Path:
         json.dumps(meta, indent=1), encoding="utf-8"
     )
     return path
-
-
-def latest_meta(model_dir: Path, device_id: str, target: str) -> dict | None:
-    """The metadata of the newest model for this device and target, or None."""
-    metas = [
-        json.loads(p.read_text(encoding="utf-8"))
-        for p in Path(model_dir).glob(f"lstm-{target}-{device_id}-*.json")
-    ]
-    return max(metas, key=lambda m: m["trained_at"]) if metas else None
 
 
 def load_latest(model_dir: Path, device_id: str, target: str) -> tuple[LSTMForecaster, dict] | None:

@@ -45,6 +45,8 @@ class ForecastSettings(_Strict):
     band_z: float = Field(gt=0)
     run_every_s: int = Field(gt=0)
     retrain_every_days: float = Field(gt=0)
+    fresh_s: int = Field(gt=0)  # older forecasts are not shown, used or alerted on
+    alert_requires_skill: bool  # D-120: early WARNINGs only from models that beat persistence
 
     @model_validator(mode="after")
     def _consistent(self) -> ForecastSettings:

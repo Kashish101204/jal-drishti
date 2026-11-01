@@ -58,6 +58,47 @@ def latest_ts(conn: sqlite3.Connection, device_id: str) -> int | None:
     ).fetchone()[0]
 
 
+def latest_forecast_frame(
+    conn: sqlite3.Connection, device_id: str, end_ts: int, fresh_s: int, step_s: int
+) -> pd.DataFrame:
+    """F14: each parameter's newest forecast set made within `fresh_s` before `end_ts`."""
+    rows = store.latest_forecasts(
+        conn, device_id, made_from=end_ts - fresh_s, made_to=end_ts + step_s
+    )
+    return pd.DataFrame(
+        [
+            {
+                "parameter": f.parameter.value,
+                "time": ist_datetime(f.target_ts),
+                "yhat": f.yhat,
+                "low": f.yhat_lower,
+                "high": f.yhat_upper,
+                "model_version": f.model_version,
+            }
+            for f in rows
+        ],
+        columns=["parameter", "time", "yhat", "low", "high", "model_version"],
+    )
+
+
+def past_forecast_frame(
+    conn: sqlite3.Connection, device_id: str, start_ts: int, end_ts: int, hours_ahead: int
+) -> pd.DataFrame:
+    """F14 "forecast vs actual" (§7.4): what was forecast `hours_ahead` before each time."""
+    rows = conn.execute(
+        "SELECT parameter, target_ts, yhat FROM forecasts WHERE device_id = ? AND target_ts >= ? "
+        "AND target_ts <= ? AND target_ts - made_at = ? ORDER BY parameter, target_ts",
+        (device_id, start_ts, end_ts, hours_ahead * 3600),
+    ).fetchall()
+    return pd.DataFrame(
+        [
+            {"parameter": r["parameter"], "time": ist_datetime(r["target_ts"]), "yhat": r["yhat"]}
+            for r in rows
+        ],
+        columns=["parameter", "time", "yhat"],
+    )
+
+
 def _clean_query(start_ts: int, end_ts: int) -> tuple[str, tuple]:
     sql = (
         f"SELECT {_CLEAN_COLUMNS}, "

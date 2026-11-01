@@ -40,6 +40,7 @@ MSG: dict[str, dict[str, Any]] = {
             "recovery": "Back to normal",
             "health": "Sensor check",
             "anomaly": "Unusual change",
+            "forecast": "Early warning (forecast)",
         },
         "area": "Area",
         "status": "Status",
@@ -71,6 +72,11 @@ MSG: dict[str, dict[str, Any]] = {
             "a certain diagnosis."
         ),
         "cause": "Likely cause: {cause} ({confidence} confidence).",
+        "forecast": (
+            "The forecast says {param} may go outside the IS 10500 acceptable limit "
+            "({limit}{unit}) within about {hours} hours (forecast {value}{unit}). This is a "
+            "prediction, not a measurement."
+        ),
         "no_cause": "No likely cause could be named.",
         "relative": "(relative)",
         "temperature": "temperature",
@@ -88,6 +94,7 @@ MSG: dict[str, dict[str, Any]] = {
             "recovery": "स्थिति सामान्य",
             "health": "सेंसर जाँच",
             "anomaly": "असामान्य बदलाव",
+            "forecast": "पूर्व चेतावनी (पूर्वानुमान)",
         },
         "area": "क्षेत्र",
         "status": "स्थिति",
@@ -114,6 +121,11 @@ MSG: dict[str, dict[str, Any]] = {
             "{since} से {params} में असामान्य बदलाव मिला है। {cause_sentence} " "यह पक्का निदान नहीं है।"
         ),
         "cause": "संभावित कारण: {cause} ({confidence} भरोसा)।",
+        "forecast": (
+            "पूर्वानुमान के अनुसार लगभग {hours} घंटों में {param} IS 10500 की स्वीकार्य सीमा "
+            "({limit}{unit}) से बाहर जा सकता है (पूर्वानुमान {value}{unit})। यह एक अनुमान है, माप "
+            "नहीं।"
+        ),
         "no_cause": "कोई संभावित कारण नहीं बताया जा सकता।",
         "relative": "(सापेक्ष)",
         "temperature": "तापमान",
@@ -131,6 +143,7 @@ MSG: dict[str, dict[str, Any]] = {
             "recovery": "ਹਾਲਤ ਆਮ",
             "health": "ਸੈਂਸਰ ਜਾਂਚ",
             "anomaly": "ਅਸਧਾਰਨ ਬਦਲਾਅ",
+            "forecast": "ਅਗੇਤੀ ਚੇਤਾਵਨੀ (ਪੂਰਵ-ਅਨੁਮਾਨ)",
         },
         "area": "ਖੇਤਰ",
         "status": "ਹਾਲਤ",
@@ -158,6 +171,11 @@ MSG: dict[str, dict[str, Any]] = {
             "{since} ਤੋਂ {params} ਵਿੱਚ ਅਸਧਾਰਨ ਬਦਲਾਅ ਮਿਲਿਆ ਹੈ। {cause_sentence} " "ਇਹ ਪੱਕਾ ਨਿਦਾਨ ਨਹੀਂ ਹੈ।"
         ),
         "cause": "ਸੰਭਾਵਿਤ ਕਾਰਨ: {cause} ({confidence} ਭਰੋਸਾ)।",
+        "forecast": (
+            "ਪੂਰਵ-ਅਨੁਮਾਨ ਅਨੁਸਾਰ ਲਗਭਗ {hours} ਘੰਟਿਆਂ ਵਿੱਚ {param} IS 10500 ਦੀ ਸਵੀਕਾਰਯੋਗ ਸੀਮਾ "
+            "({limit}{unit}) ਤੋਂ ਬਾਹਰ ਜਾ ਸਕਦਾ ਹੈ (ਪੂਰਵ-ਅਨੁਮਾਨ {value}{unit})। ਇਹ ਇੱਕ ਅਨੁਮਾਨ ਹੈ, "
+            "ਮਾਪ ਨਹੀਂ।"
+        ),
         "no_cause": "ਕੋਈ ਸੰਭਾਵਿਤ ਕਾਰਨ ਨਹੀਂ ਦੱਸਿਆ ਜਾ ਸਕਦਾ।",
         "relative": "(ਸਾਪੇਖ)",
         "temperature": "ਤਾਪਮਾਨ",
@@ -262,6 +280,15 @@ def _what_happened(
         return m["title"]["recovery"], m["recovered_now"].format(param=param)
     if d.rule_id == "anomaly":
         return m["title"]["anomaly"], _anomaly(d, lang, explanation)
+    if d.rule_id.startswith("forecast:"):  # F14 early alert (§7.4: WARNING only)
+        row = {r["parameter"]: r for r in payload["compliance"]}[_ROW_NAME[d.parameter]]
+        return m["title"]["forecast"], m["forecast"].format(
+            param=_label(d.parameter, lang),
+            limit=format_limit(row["acceptable_limit"], t),
+            unit=_unit(row),
+            hours=f"{d.detail.get('hours', '?'):g}",
+            value=d.detail.get("value", "?"),
+        )
     if d.rule_id.startswith("sensor_health:"):
         return m["title"]["health"], m["health"].format(
             sensor=_label(d.parameter, lang), percent=d.detail.get("percent", "?")

@@ -51,11 +51,12 @@ IS 10500 → WQI.
   - Answers may only use numbers the tools returned.
   - Tested with simulated LLM turns; the real tool-call measurement needs the key and approval
     (HT-28).
-- **F14 forecasting, pipeline (S-24):** pH, TDS and relative turbidity 1, 3 and 6 hours ahead
+- **F14 forecasting (S-24, S-25):** pH, TDS and relative turbidity 1, 3 and 6 hours ahead
   with an LSTM (PyTorch) and the three mandatory baselines, scored by MAE and RMSE per model
-  and horizon. The worker retrains weekly and stores forecasts hourly. There are no real
-  results yet: the real database has 3 readings, and §7.4 asks for several weeks (HT-30). Using
-  the forecasts (dashboard, early WARNING, assistant, report) is the next step.
+  and horizon. The worker retrains weekly and stores forecasts hourly. Forecasts appear on the
+  dashboard (forecast vs actual), in the assistant and in the PDF, and can raise a WARNING-only
+  early alert. There are no real results yet: the real database has 3 readings, and §7.4 asks
+  for several weeks (HT-30).
 - **F18 anomaly explainer (G3):** each anomaly or drift alert says, in one or two sentences
   in the reader's language, what the readings did and the rule-chosen likely cause, with its
   uncertainty. The LLM only words it; checks reject a changed cause, a missing "likely",
@@ -82,8 +83,7 @@ IS 10500 → WQI.
   MODE: everything goes only to the team's test group until the team switches it off. Not yet
   run against Telegram (needs the bot token and test group, HT-25 / HT-26).
 
-Not built yet: the forecast outputs (F14 part 2), the ML classifier (F13 ML part) and the
-GenAI features F19
+Not built yet: the ML classifier (F13 ML part) and the GenAI features F19
 and F21 (document search, voice). The SMS channel is a disabled stub
 (§9.1).
 
@@ -98,7 +98,7 @@ flowchart LR
   FW["ESP32 unified firmware (F01, built; not yet run on the board)"] --> SD["SD card CSV buffer"]
   FW --> FB["Firebase RTDB /readings + security rules (F02, built)"]
   FB --> ING["ingest worker -> SQLite readings_raw (F02, built)"] --> CAL["calibrate (F04, built)"] --> QC["QC -> readings_clean (F05, built)"] --> CHEM["chemistry: EC, salinity, DO saturation (F06, built)"]
-  CHEM --> COMP["IS 10500 compliance -> compliance table (F07, built)"] --> WQI["WQI -> wqi table (F08, built)"] --> AN["analytics / ML: F11-F13 built, F14 pipeline built, F15 not built"]
+  CHEM --> COMP["IS 10500 compliance -> compliance table (F07, built)"] --> WQI["WQI -> wqi table (F08, built)"] --> AN["analytics / ML: F11-F14 built, F15 not built"]
   AN --> SR[["STRUCTURED RESULT (F03, built: schema 1.0.0)"]]
   SR --> GEN["GenAI: G1 reports (F16), assistant (F17), anomaly explainer (F18), sensor-health checklist (F20) built; F19, F21 not built"]
   SR --> TG["Telegram bot + alerts (F10, built; test mode)"]
@@ -163,6 +163,7 @@ jal-drishti/
     ml/forecast/lstm.py           the PyTorch LSTM and its training with early stopping (F14)
     ml/forecast/train.py          train + score + versioned model files; command line (F14)
     ml/forecast/predict.py        hourly forecasts into the forecasts table (F14)
+    ml/forecast/models.py         model folders and metadata, without PyTorch (F14)
     ml/models/                    trained forecast models (git-ignored; made by the worker)
     genai/client.py               LLMClient protocol, ClaudeClient, GeminiClient, config loader (F16)
     genai/prompts.py              G1 system prompt (§8.2), display JSON input, output format (F16)
@@ -228,6 +229,7 @@ jal-drishti/
   tests/test_attribution.py  tests/test_injection.py  tests/test_reports_pdf.py
   tests/test_assistant_tools.py  tests/test_assistant.py  tests/test_assistant_eval.py
   tests/test_sensor_health.py  tests/test_anomaly_explainer.py  tests/test_forecast.py
+  tests/test_forecast_outputs.py
 ```
 
 ---
@@ -250,7 +252,7 @@ jal-drishti/
 | F11 | Anomaly and change-point detection | Should | PROTOTYPE (built and tested on crafted series; real-log evaluation HT-27 pending) |
 | F12 | Source attribution (rule-based) | Should | IMPLEMENTED (§7.3 table, P-23; every rule tested) |
 | F13 | Pollution classification | Should / If time | IMPLEMENTED (rule-based, P-22); ML part PLANNED (needs labelled real data) |
-| F14 | LSTM forecasting | If time | PROTOTYPE (pipeline built and tested on synthetic data; no real results: 3 real readings, several weeks needed, HT-30; dashboard, alerts and assistant use come next) |
+| F14 | LSTM forecasting | If time | PROTOTYPE (pipeline and all outputs built and tested on synthetic data; no real results: 3 real readings, several weeks needed, HT-30) |
 | F15 | COD proxy | If time (conditional) | FUTURE WORK (no lab COD data) |
 | F16 | LLM client and G1 reports | Must | PROTOTYPE (built and tested with simulated LLM answers; first real API run HT-24 and native-speaker review HT-23 pending) |
 | F17 | Conversational assistant (G2) | Should | PROTOTYPE (built and tested with simulated LLM turns; tool-call correctness run HT-28 pending) |
@@ -874,7 +876,9 @@ jal-drishti/
     the WQI with `WQI_NOTE` (P-14); today's sensor health; the disclaimer.
   - **Trends:** 24 h / 3 days / 7 days. IS 10500 limit lines (pH 6.5 / 8.5, TDS 500 / 2000, turbidity
     1 / 5 only when in NTU); QC-flagged points in red (fault bits only, not "TDS uncorrected"); the WQI
-    with its note. Events (F11) and forecasts (F14) are not available yet.
+    with its note. Detected events (F11) are shaded. The latest forecast with its band
+    and the forecasts made 1 h before are drawn against the actual line (F14), with each
+    model's quality in a caption.
   - **Compliance:** verdict, a table of value, status, limits and note, the limits version and its
     verification state, and the full "Requires laboratory testing" list grouped by IS 10500 table.
   - **Calibration:** the coefficients in force and the history (with operator).
@@ -1041,7 +1045,8 @@ jal-drishti/
     - after a recovery, a new episode is always sent (D-083).
   - The state comes from `alerts_log`, so it survives a restart and needs no extra table.
   - Anomaly WARNINGs and drift notices (F11, S-19) carry the G3 explanation of their event
-    (F18). Not yet: forecast-crossing WARNINGs (F14).
+    (F18).
+  - WARNING `forecast:<p>` (F14): see module 5.18. Never CRITICAL.
 - **Delivery (`engine.py`):**
   - Recipients follow the §9.3 table: CRITICAL to every subscriber in the area; WARNING to
     "WARNING and above" subscribers; admins get both; MAINTENANCE goes to admins only.
@@ -1373,7 +1378,8 @@ jal-drishti/
   - `get_latest`, `get_trend` (min / mean / max / slope of clean readings), `check_compliance`,
     `get_events` (F11/F12), `get_sensor_health` (today's health score per sensor, last
     calibration);
-  - `get_forecast` and `search_guidelines` answer "not available yet" (F14, F19).
+  - `get_forecast` (F14) gives the newest forecast with its band, model version and quality, or
+    says why there is none. `search_guidelines` answers "not available yet" (F19).
   - Every argument is validated. An unknown tool, a device outside the person's area, an unknown
     parameter, an extra argument (e.g. "sql") or an out-of-range number gives an error result,
     which goes back to the model.
@@ -1590,20 +1596,20 @@ jal-drishti/
   - Explanations are made when an event is shown to someone, so each run of the detector does
     not cost an AI call.
 
-### 5.18 LSTM forecasting (F14), the pipeline
+### 5.18 LSTM forecasting (F14)
 
 - **Purpose and status:** forecasts pH, TDS and relative turbidity 1, 3 and 6 hours ahead, and
   reports honestly whether the LSTM beats simple baselines (§7.4). PROTOTYPE:
   - the pipeline is built and tested on synthetic data;
   - there are no real results: the real database has 3 readings, and §7.4 needs "at least
-    several weeks of continuous, timestamped, QC-passed data" (HT-30);
-  - the dashboard view, the early WARNING, the assistant tool and the report use come in the
-    next step.
+    several weeks of continuous, timestamped, QC-passed data" (HT-30). Until a model exists,
+    every output says that no forecast is available.
 - **Inputs:** `readings_clean` (values without a fault flag on that sensor); `forecast:` in
   `config/thresholds.yaml`.
 - **Outputs:** versioned model files with metadata (`backend/ml/models/`, git-ignored); the
-  MAE / RMSE table (`docs/evaluation.md` with `--write`, real data only); `forecasts` rows.
-- **Key files:** `backend/ml/forecast/{settings,prep,baselines,lstm,train,predict}.py`;
+  MAE / RMSE table (`docs/evaluation.md` with `--write`, real data only); `forecasts` rows; the
+  uses listed below.
+- **Key files:** `backend/ml/forecast/{settings,prep,baselines,lstm,train,predict,models}.py`;
   `backend/ingest/worker.py` (`forecast_all`, `retrain_all`); `backend/store.py`
   (`save_forecasts`).
 - **Library:** PyTorch 2.14.1, CPU build (CLAUDE.md §6 leaves the choice to F14; D-113), and
@@ -1641,7 +1647,28 @@ jal-drishti/
     (stale data).
   - daily check: any model missing or older than 7 days is retrained (§7.4 "retrain weekly");
     "not enough data" is logged.
-- **Tests (`test_forecast.py`, 26; plus 1 worker test):**
+- **Where forecasts are used (S-25):**
+  - **Freshness:** a forecast made more than 2 h before the latest reading
+    (`forecast.fresh_s`) is not shown, used or alerted on.
+  - **Early alert (`rules.py`, §7.4, §9.3):** WARNING `forecast:<p>`, never CRITICAL, for pH
+    and TDS when a fresh forecast leaves the acceptable limit within 6 h. Relative turbidity
+    has no IS 10500 limit, so it never alerts. It fires only if:
+    - the measured value is still inside the limit, unflagged, and no water alert covers it;
+    - (D-120, `forecast.alert_requires_skill`) the model was trained on this kind of data,
+      is not PRELIMINARY, and beat persistence at the horizon covering the crossing (a
+      crossing 3.5 h ahead uses the 6 h score).
+    - The §9.3 cooldown applies. The message in EN/HI/PA says it is a prediction, not a
+      measurement.
+  - **Assistant (`get_forecast`, §8.3):** forecast, band, model version, days of data,
+    PRELIMINARY or not, and whether it beats persistence at that horizon. It says so when there
+    is no recent forecast, when the horizon is beyond 6 h, or for temperature.
+  - **Structured result (`forecasts`):** the newest fresh set at 1, 3 and 6 h. It also goes
+    into the G1 input (told to call it a forecast) and the PDF's section 5 (§10.2), so every
+    PDF number still traces to the result. The verdict never reads it.
+  - **Dashboard Trends (§10.1, §7.4 "forecast vs actual"):** the latest forecast with its
+    band, the forecasts made 1 h before against the actual line, and each model's quality.
+- **Tests (`test_forecast.py`, 26; `test_forecast_outputs.py`, 18; plus 1 worker test and 4
+  dashboard tests):**
   - settings follow §7.4; resampling (mean, end-labelled, empty steps); only short gaps are
     filled; fault-flagged values are not used; IST hour features; the chronological split; the
     scaler is fitted on the training part only; windows skip gaps and stay inside their part;
@@ -1653,7 +1680,15 @@ jal-drishti/
     give "not enough data" and no model; test windows only from the test part;
   - forecasts stored with bands and version, a rerun replaces them; none from old data or
     without a model; a synthetic model never forecasts real data; retraining only when due; the
-    command line never writes synthetic results to `docs/evaluation.md`.
+    command line never writes synthetic results to `docs/evaluation.md`;
+  - the early alert: WARNING at the right horizon and value; none from a model that loses to
+    persistence at that horizon, a preliminary or mismatched model, old forecasts, or no
+    crossing; a measured exceedance wins; both ends of the pH range; sent once with its text in
+    the recipient's language; turbidity never alerts;
+  - `get_forecast` values and each refusal; forecasts in the result and G1 input, old ones left
+    out; the PDF lists them in all three languages and every number traces back;
+  - dashboard: data functions, old forecasts not shown as current, the Trends traces and
+    captions, and the message when there are none.
 - **Checked by hand (2026-11-01, SYNTHETIC, not a result):**
   - On a 14-day synthetic database (built in a temporary folder) the whole pipeline ran in
     40 s for the three targets.
@@ -1662,10 +1697,13 @@ jal-drishti/
     and the table says so.
   - The forecast job then made 108 forecast points (3 × 36), and none for real data.
   - On the real database (3 readings) and the 3-day demo, the command reported "not enough data".
+  - A Punjabi PDF with synthetic forecasts was rendered and read: section 5 displays correctly.
 - **Known limitations:**
   - No real data yet.
   - One model per target, using only that target's history and the hour of day.
   - Relative turbidity has no IS 10500 limit, so its forecasts cannot raise an alert.
+  - With the D-120 rule, no early alert is possible until a model has 21 days of real data
+    and beats persistence.
   - The band comes from validation errors, not a probability model.
   - Training runs in the ingestion worker (tens of seconds weekly).
 - **Viva notes:**
@@ -1676,6 +1714,8 @@ jal-drishti/
   - Forecasts are predictions, kept apart from measurements; they can never change the
     IS 10500 verdict.
   - A model trained on synthetic data can never be used for the real node.
+  - A forecast can only ever raise a WARNING, and only from a model that has proven better
+    than "the value stays the same".
 
 ---
 
@@ -1731,7 +1771,8 @@ gains new tables without losing data. Notes:
 - `subscribers` (F10): `severity_min` is INFO (all, incl. the daily summary), WARNING (default) or
   CRITICAL; `blocked` is set after a Telegram 403. /stop deletes the row.
 - `alerts_log` (F10): one row per alert decision. `rule_id` is e.g. `exceeded:ph`,
-  `permissible:tds`, `recovered:ph`, `data_gap`, `sensor_health:ph:2026-10-31`, `daily_summary`,
+  `permissible:tds`, `forecast:tds`, `recovered:ph`, `data_gap`, `sensor_health:ph:2026-10-31`,
+  `daily_summary`,
   `report:daily` / `report:weekly` (PDFs, F22), `anomaly`, `drift`, `checklist:<sensor>` (the G5
   checklist sent after a sensor-health WARNING, F20), `broadcast`, or
   `quiet_mode:on` / `quiet_mode:off` (quiet mode). `failed` includes blocked
@@ -2085,7 +2126,10 @@ Open:
      sentences (e.g. "ਉੱਚਾ ਭਰੋਸੇ ਨਾਲ" should probably be "ਉੱਚੇ ਭਰੋਸੇ ਨਾਲ"). Check the
      template texts and the word lists (`TEMPLATE`, `CAUSE_WORDS`, `UNCERTAIN_WORDS`) in
      `backend/genai/anomaly_explainer.py`.
-  8. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
+  8. Forecasts (F14): the early-warning sentences in `backend/alerts/messages.py` and the
+     forecast lines in `backend/reports/texts.py` (e.g. "1 ਘੰਟਿਆਂ" should be singular after
+     1).
+  9. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
 - **HT-29 Review the sensor-health knowledge base (F20; about 1 hour, the whole team).**
   1. Open `config/maintenance_kb.yaml`. Claude Code wrote it as a DRAFT from the blueprint's
      example and the problems met while bringing up the node (pH module unplugged, hotspot on
@@ -2211,3 +2255,4 @@ Open:
 | 2026-10-31 | S-22 | F20 sensor-health assistant: deterministic diagnosis, draft knowledge base (HT-29), LLM ordering of knowledge-base checks only (validated, KB-order fallback), maintenance_log table (P-25, schema 2), checklists with admin MAINTENANCE alerts, dashboard Admin maintenance section; F09 PDF button (F22); PROTOTYPE |
 | 2026-11-01 | S-23 | F18 anomaly explainer (G3): event + nearby readings + flags + rule cause -> checked 1-2 sentence explanation in EN/HI/PA (cause kept, uncertainty said, numbers from input), template fallback; in anomaly and drift alerts, dashboard Analytics and a command line; PROTOTYPE |
 | 2026-11-01 | S-24 | F14 forecasting pipeline: PyTorch CPU LSTM + persistence, moving average, Holt-Winters; MAE/RMSE per model and horizon; versioned models; hourly forecasts and weekly retraining in the worker; synthetic models kept from real data; no real results yet (HT-30); PROTOTYPE |
+| 2026-11-01 | S-25 | F14 outputs: WARNING-only early alert (skilled models only, D-120), assistant get_forecast, forecasts in the structured result, G1 input and PDF, forecast vs actual on Trends; PROTOTYPE until HT-30 |

@@ -39,6 +39,8 @@ from backend.genai.sensor_health import (
 )
 from backend.genai.tools import ToolContext
 from backend.ml.classify.rules import CLASS_NOTE, classify_result
+from backend.ml.forecast.models import meta_for_version, model_dir_for
+from backend.ml.forecast.settings import load_forecast_settings
 from backend.qc.thresholds import Thresholds
 from backend.reports.pdf import PERIODS, build_report, report_filename
 from backend.results import Area, NoDataError, build_structured_result
@@ -177,8 +179,43 @@ def _trend_chart(
     limits: Is10500Limits,
     flagged: str | None,
     events: tuple = (),
+    forecast=None,
+    past_forecast=None,
 ) -> go.Figure:
     fig = go.Figure(go.Scatter(x=df["time"], y=df[field], mode="lines", name=title))
+    if past_forecast is not None and not past_forecast.empty:  # §7.4 "forecast vs actual"
+        fig.add_trace(
+            go.Scatter(
+                x=past_forecast["time"],
+                y=past_forecast["yhat"],
+                mode="lines",
+                name="forecast made 1 h before",
+                line={"dash": "dot"},
+            )
+        )
+    if forecast is not None and not forecast.empty:
+        for column, fill in (("high", None), ("low", "tonexty")):
+            fig.add_trace(
+                go.Scatter(
+                    x=forecast["time"],
+                    y=forecast[column],
+                    mode="lines",
+                    line={"width": 0},
+                    fill=fill,
+                    fillcolor="rgba(100, 100, 100, 0.2)",
+                    name=f"forecast band ({column})",
+                    showlegend=False,
+                )
+            )
+        fig.add_trace(
+            go.Scatter(
+                x=forecast["time"],
+                y=forecast["yhat"],
+                mode="lines",
+                name="forecast",
+                line={"dash": "dash"},
+            )
+        )
     for e in events:  # F11 events of this parameter, shaded (§10.1 "events overlay")
         if field in e.parameters:
             fig.add_vrect(
@@ -231,8 +268,24 @@ def trends(ctx: Context) -> None:
         ("temp_c", "Temperature", "°C", "temp_flagged"),
     ]
     events = tuple(store.events_between(ctx.conn, ctx.device_id, end - RANGES[span], end))
+    fs = load_forecast_settings(ctx.thresholds)
+    latest_fc = data.latest_forecast_frame(ctx.conn, ctx.device_id, end, fs.fresh_s, fs.step_s)
+    past_fc = data.past_forecast_frame(ctx.conn, ctx.device_id, end - RANGES[span], end, 1)
+    # Reading field -> forecast target. A forecast of relative turbidity never goes on an NTU chart.
+    targets = {column: target for target, column in fs.targets.items()}
     for field, title, unit, flagged in charts:
-        chart = _trend_chart(df, field, title, unit, ctx.limits, flagged, events)
+        target = targets.get(field)
+        chart = _trend_chart(
+            df,
+            field,
+            title,
+            unit,
+            ctx.limits,
+            flagged,
+            events,
+            latest_fc[latest_fc["parameter"] == target],
+            past_fc[past_fc["parameter"] == target],
+        )
         st.plotly_chart(chart, width="stretch")
     if df["wqi"].notna().any():
         st.plotly_chart(
@@ -242,8 +295,37 @@ def trends(ctx: Context) -> None:
         st.caption(WQI_NOTE)
     st.caption(
         "Shaded: detected events (F11; orange = change, red = sensor fault). Details on the "
-        "Analytics page. Forecasts (F14) are not built yet."
+        "Analytics page."
     )
+    _forecast_captions(ctx, latest_fc)
+
+
+def _forecast_captions(ctx: Context, latest_fc) -> None:
+    """F14: what each forecast is, and honestly how good its model is (§7.4)."""
+    if latest_fc.empty:
+        st.caption(
+            "No recent forecasts: forecasting (F14) needs several weeks of logged data before it "
+            "has a model."
+        )
+        return
+    st.caption(
+        "Dashed: the latest forecast with its error band. Dotted: what was forecast 1 hour before. "
+        "A forecast is a prediction, not a measurement, and never changes the IS 10500 verdict."
+    )
+    model_dir = model_dir_for(ctx.source)
+    for version in latest_fc["model_version"].unique():
+        meta = meta_for_version(model_dir, version)
+        if meta is None:
+            st.caption(f"Model {version}: details not found.")
+            continue
+        scores = ", ".join(
+            f"{h} h {'yes' if beats else 'no'}" for h, beats in meta["beats_persistence"].items()
+        )
+        label = "PRELIMINARY, " if meta["preliminary"] else ""
+        st.caption(
+            f"Model {version}: {label}{meta['days']} days of {meta['source']} data; beats "
+            f"persistence (last value): {scores}."
+        )
 
 
 # ---------------------------------------------------------------- Compliance

@@ -455,6 +455,31 @@ def save_forecasts(conn: sqlite3.Connection, device_id: str, forecasts: Iterable
     )
 
 
+def latest_forecasts(
+    conn: sqlite3.Connection, device_id: str, *, made_from: int, made_to: int
+) -> list[Forecast]:
+    """Each parameter's newest forecast set made in [made_from, made_to], by parameter and time."""
+    rows = conn.execute(
+        "SELECT f.* FROM forecasts f JOIN (SELECT parameter, MAX(made_at) AS made_at "
+        "FROM forecasts WHERE device_id = ? AND made_at >= ? AND made_at <= ? GROUP BY parameter) "
+        "n ON f.parameter = n.parameter AND f.made_at = n.made_at WHERE f.device_id = ? "
+        "ORDER BY f.parameter, f.target_ts",
+        (device_id, made_from, made_to, device_id),
+    ).fetchall()
+    return [
+        Forecast(
+            parameter=r["parameter"],
+            made_at=r["made_at"],
+            target_ts=r["target_ts"],
+            yhat=r["yhat"],
+            yhat_lower=r["yhat_lower"],
+            yhat_upper=r["yhat_upper"],
+            model_version=r["model_version"],
+        )
+        for r in rows
+    ]
+
+
 def event_by_id(conn: sqlite3.Connection, event_id: int) -> Event | None:
     """One stored event (F18 explains the event an alert is about)."""
     row = conn.execute("SELECT * FROM events WHERE id = ?", (event_id,)).fetchone()
