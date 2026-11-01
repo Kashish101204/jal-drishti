@@ -1,0 +1,112 @@
+{
+  "sources": [
+    {
+      "path": "guidelines/is10500/is.10500.2012.pdf",
+      "title": "IS 10500:2012 Drinking water - Specification (Second Revision)",
+      "publisher": "Bureau of Indian Standards",
+      "url": "https://law.resource.org/pub/in/bis/S06/is.10500.2012.pdf",
+      "sha256": "64260e66cbc1b44f7263ab9373dfb8064e81d12b1a280d24064f77675e77a80e",
+      "retrieved": "2026-11-01",
+      "licence": "BIS copyright; public copy made available by Public.Resource.Org. Do not redistribute.",
+      "official_copy": false,
+      "use": "F19",
+      "note": "Scan of the BIS publication hosted by Public.Resource.Org. It is the 2012 text; any later BIS amendments are not included (HT-31)."
+    },
+    {
+      "path": "guidelines/who/gdwq_ch10_acceptability.pdf",
+      "title": "Guidelines for drinking-water quality, 4th edition with addenda: chapter 10, Acceptability aspects",
+      "publisher": "World Health Organization",
+      "url": "https://cdn.who.int/media/docs/default-source/wash-documents/water-safety-and-quality/dwq-guidelines-4/gdwq_4ed_with_third-addenda_acceptability-aspects.pdf",
+      "sha256": "06beb4247fb5d1fe6eca400d7d6fa11e2e616e12d1421c280884ec8a10e35758",
+      "retrieved": "2026-11-01",
+      "licence": "WHO copyright; see the terms in the document.",
+      "official_copy": true,
+      "use": "F19",
+      "note": "A single chapter, not the whole book. The full-book link on iris.who.int returned a web page instead of a PDF to scripted downloads."
+    },
+    {
+      "path": "guidelines/who/who_tds_fact_sheet_2022.pdf",
+      "title": "Total dissolved solids: chemical fact sheet (2022)",
+      "publisher": "World Health Organization",
+      "url": "https://cdn.who.int/media/docs/default-source/wash-documents/water-safety-and-quality/chemical-fact-sheets-2022/total-dissolved-solids-fact-sheet-2022.pdf?sfvrsn=28fd63e6_2&download=true",
+      "sha256": "fc22be72ec58ab915371842ac82dabc17d84b7b8ea8fcb16ab7baf68653333b7",
+      "retrieved": "2026-11-01",
+      "licence": "WHO copyright; see the terms in the document.",
+      "official_copy": true,
+      "use": "F19",
+      "note": "Two pages cut from the book's chapter 12. The first page also has the toluene entry, so F19 must not treat the whole page as being about TDS."
+    },
+    {
+      "path": "guidelines/who/who_tds_background.pdf",
+      "title": "Total dissolved solids in drinking-water: background document (WHO/SDE/WSH/03.04/16)",
+      "publisher": "World Health Organization",
+      "url": "https://cdn.who.int/media/docs/default-source/wash-documents/wash-chemicals/tds.pdf",
+      "sha256": "eaa8dee086b989932a0222293961d483709bd3d4f7470671f0fa035d850bdbd4",
+      "retrieved": "2026-11-01",
+      "licence": "WHO copyright; see the terms in the document.",
+      "official_copy": true,
+      "use": "F19",
+      "note": ""
+    },
+    {
+      "path": "guidelines/who/who_ph_background.pdf",
+      "title": "pH in drinking-water: background document (WHO/SDE/WSH/07.01/1)",
+      "publisher": "World Health Organization",
+      "url": "https://cdn.who.int/media/docs/default-source/wash-documents/wash-chemicals/ph.pdf",
+      "sha256": "b12811765e4747fc55e2b7529eba36750c28e1d1a581fb14a3173894b97dbf3b",
+      "retrieved": "2026-11-01",
+      "licence": "WHO copyright; see the terms in the document.",
+      "official_copy": true,
+      "use": "F19",
+      "note": ""
+    },
+    {
+      "path": "guidelines/who/who_turbidity_review.pdf",
+      "title": "Water quality and health: review of turbidity (WHO/FWC/WSH/17.01)",
+      "publisher": "World Health Organization",
+      "url": "https://iris.who.int/server/api/core/bitstreams/938bdda2-b77c-480b-806c-1aa06e3126d0/content",
+      "sha256": "7ad7e053441aa667da4f0b34dac167ebb14368683c716ab275900e6dc3357c8a",
+      "retrieved": "2026-11-01",
+      "licence": "WHO copyright; see the terms in the document.",
+      "official_copy": true,
+      "use": "F19",
+      "note": ""
+    },
+    {
+      "path": "guidelines/cpcb/primary_water_quality_criteria_ielrc.pdf",
+      "title": "Primary Water Quality Criteria, 2011 (designated best use classes A to E)",
+      "publisher": "Central Pollution Control Board, as reproduced by the International Environmental Law Research Centre",
+      "url": "https://ielrc.org/content/e1135.pdf",
+      "sha256": "cff8d2fd7453bdd8492a9ef39fc586b76fe4011aea0f6781074d0cfaaf49c6c8",
+      "retrieved": "2026-11-01",
+      "licence": "Reproduced by IELRC for information. Do not redistribute.",
+      "official_copy": false,
+      "use": "F19",
+      "note": "NOT the official text: IELRC's cover page says it makes no claim as to accuracy. cpcb.nic.in did not respond from the machine used, so this copy must be compared with the CPCB page before it is cited (HT-31)."
+    },
+    {
+      "path": "datasets/potability/water_potability.csv",
+      "title": "Water potability dataset (3276 rows, 10 columns)",
+      "publisher": "Kaggle dataset by Aditya Kadiwal, copy in the MainakRepositor/Datasets GitHub repository",
+      "url": "https://raw.githubusercontent.com/MainakRepositor/Datasets/master/water_potability.csv",
+      "sha256": "904004bde729bfe3d2e195f46343bceead09e32a0eb95bb8184e7e20e029b2bf",
+      "retrieved": "2026-11-01",
+      "licence": "Not verified: Kaggle needs a login, so its licence page could not be read (HT-31).",
+      "official_copy": false,
+      "use": "prototyping only",
+      "note": "A third-party copy, because Kaggle needs a login. Row count, columns and missing-value counts match those published for the Kaggle file, but byte-for-byte identity with Kaggle is not verified. Origin and measurement method unknown: never use for claimed accuracy."
+    },
+    {
+      "path": "datasets/cpcb_nwmp_2024/stations_683.csv",
+      "title": "Processed CPCB-NWMP 2024 water quality dataset: 683 lake, pond and tank stations (DOI 10.17632/6rhkyn9phm.2)",
+      "publisher": "Neetha Alex and R Brindha, on Mendeley Data; derived from CPCB NWMP 2024",
+      "url": "https://data.mendeley.com/public-files/datasets/6rhkyn9phm/files/9cf9f408-0735-4a71-987b-344f3d588aeb/file_downloaded",
+      "sha256": "4cbc1954ea9ccaee095da76784d3e3b7cc8f466c11c0959e2c341cbda119c604",
+      "retrieved": "2026-11-01",
+      "licence": "CC BY (Mendeley Data record): credit the authors.",
+      "official_copy": false,
+      "use": "prototyping only",
+      "note": "Derived, not raw CPCB data: yearly minimum and maximum per station. The class column is the authors' own rule, not a CPCB or IS 10500 result. Has no TDS or turbidity; has temperature, DO, pH, EC, BOD, nitrate and coliforms. Raw CPCB data (cpcb.nic.in/nwmp-data) did not respond from the machine used."
+    }
+  ]
+}

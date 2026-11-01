@@ -203,6 +203,7 @@ jal-drishti/
   scripts/evaluate_detectors.py   F11 detector evaluation on real logs -> docs/evaluation.md
   scripts/evaluate_assistant.py   F17 tool-call correctness (paid; needs --yes) -> docs/evaluation.md
   scripts/telegram_chat_ids.py    team helper: lists chat IDs that messaged the bot, for .env (F10)
+  scripts/fetch_public_sources.py downloads and checks the files in data/public/SOURCES.json (S-26)
   config/README.md                config files added by later features
   config/database.rules.json      Firebase Realtime Database security rules (F02)
   config/thresholds.yaml          QC thresholds (F05) and alert-rule settings (F10), each with its source
@@ -212,6 +213,8 @@ jal-drishti/
   config/llm.yaml                 LLM model, effort, max tokens, timeout; G1, assistant, G3, G5 settings
   config/maintenance_kb.yaml      sensor-failure knowledge base for G5 (F20; DRAFT, team review HT-29)
   data/raw/legacy/  data/cleaned/  data/labelled/  data/public/  data/synthetic/
+  data/public/SOURCES.json  README.md   what was downloaded, from where, checksums, licence notes
+  data/public/guidelines/  data/public/datasets/   the downloads themselves (git-ignored)
   data/labelled/assistant_questions.json   21 questions with the expected tool (F17)
   docs/blueprint/README.md        blueprint PDF must be placed here
   docs/schema/                    JSON Schema, synthetic example, README (F03)
@@ -229,7 +232,7 @@ jal-drishti/
   tests/test_attribution.py  tests/test_injection.py  tests/test_reports_pdf.py
   tests/test_assistant_tools.py  tests/test_assistant.py  tests/test_assistant_eval.py
   tests/test_sensor_health.py  tests/test_anomaly_explainer.py  tests/test_forecast.py
-  tests/test_forecast_outputs.py
+  tests/test_forecast_outputs.py  tests/test_public_sources.py
 ```
 
 ---
@@ -257,7 +260,7 @@ jal-drishti/
 | F16 | LLM client and G1 reports | Must | PROTOTYPE (built and tested with simulated LLM answers; first real API run HT-24 and native-speaker review HT-23 pending) |
 | F17 | Conversational assistant (G2) | Should | PROTOTYPE (built and tested with simulated LLM turns; tool-call correctness run HT-28 pending) |
 | F18 | Anomaly explainer (G3) | Should | PROTOTYPE (built and tested with simulated LLM answers; no real LLM run yet, HT-24; Hindi and Punjabi texts and word lists in review, HT-23) |
-| F19 | RAG guidance (G4) | Should | PLANNED |
+| F19 | RAG guidance (G4) | Should | PLANNED (source documents fetched in S-26; the CPCB copy is unofficial and the curated notes are not written yet, HT-31) |
 | F20 | Sensor-health assistant (G5) | Should | PROTOTYPE (built and tested with crafted faults and simulated LLM answers; knowledge base is a draft until the team reviews it, HT-29; no real LLM run yet, HT-24) |
 | F21 | Voice notes (G6) | If time | PLANNED |
 | F22 | PDF reports (EN / HI / PA) | Should | PROTOTYPE (built; numbers tested; rendering checked by Claude Code; native-speaker check HT-23 and Telegram delivery HT-26 pending) |
@@ -1856,7 +1859,8 @@ Git-ignored secret patterns: `.env`, `.env.*` (except the example), `**/config.h
 | `data/raw/legacy/` | Legacy data from the mid-sem system | `firebase_WaterMonitoring_export_2026-10-30.json`: the old Firebase sketch's single latest-values snapshot (pH, TDS, Temperature, Turbidity; no timestamps), copied unchanged (D-064). No `water_data.csv` exists. |
 | `data/cleaned/` | QC-passed data | empty |
 | `data/labelled/` | Labelled data for ML | empty |
-| `data/public/` | Kaggle / CPCB / India-WRIS — prototyping only | empty |
+| `data/public/guidelines/` | IS 10500:2012, WHO documents, CPCB criteria, for F19. Not measurements | fetched (S-26), git-ignored, listed in `data/public/SOURCES.json` |
+| `data/public/datasets/` | Kaggle potability (3,276 rows; third-party copy), processed CPCB NWMP 2024 (683 stations) — prototyping only, never claimed accuracy | fetched (S-26), git-ignored, listed in `data/public/SOURCES.json`. Not used by any code yet |
 | `data/synthetic/` | Synthetic data for pipeline tests only, never for claimed accuracy | empty |
 
 ---
@@ -1951,6 +1955,10 @@ weekly) and makes forecasts every hour. By hand: `python -m backend.ml.forecast.
 **Anomaly detection (F11):** the ingestion worker runs it every 15 min. By hand:
 `python -m backend.ml.anomaly.events --device jd-node-01`. Detector evaluation on real logs
 (needs 48 h or more): `python -m scripts.evaluate_detectors --device jd-node-01 [--write]`.
+
+**Public documents and datasets:** `python -m scripts.fetch_public_sources` downloads what is
+missing into `data/public/` and rejects any file whose checksum differs; `--check` only checks
+what is on disk (no network).
 
 **Bot (F10):** after HT-25, run the ingestion worker and, in a second terminal,
 `python -m bot.main`. While `alerts.test_mode` is true in `config/thresholds.yaml`, alerts,
@@ -2158,6 +2166,21 @@ Open:
   3. Tell Claude Code when 3 days are done. Claude Code then runs
      `python -m scripts.evaluate_detectors --write`, compares the events it finds with your
      notes, and reports the numbers.
+- **HT-31 Check the fetched documents and datasets (S-26; about 30 minutes; no hardware).**
+  Claude Code downloaded them; `data/public/SOURCES.json` lists each one. Then:
+  1. CPCB (needed before F19 cites it): open https://cpcb.nic.in/water-quality-criteria/ in a
+     browser (it did not respond from this machine's scripts) and compare the table with
+     `data/public/guidelines/cpcb/primary_water_quality_criteria_ielrc.pdf`. That file is an
+     unofficial copy. If the page offers a PDF, put it in the same folder and tell Claude Code.
+  2. IS 10500: ask the mentor or check the BIS site for amendments to IS 10500:2012. The file
+     is the 2012 text and any later amendment is not in it. HT-18 can use this file.
+  3. Kaggle dataset: log in at kaggle.com, open the "Water Potability" dataset by Aditya
+     Kadiwal, and note its licence. If possible, download the CSV and compare it with
+     `data/public/datasets/potability/water_potability.csv`. Report the licence and whether
+     they match.
+  4. Curated notes (blueprint §8.5, the fourth F19 source): decide whether to write them
+     yourselves or have Claude Code draft them for your correction.
+  5. Report what you found.
 - **HT-30 Several weeks of continuous logging for forecasting (F14; mostly waiting).**
   1. As HT-27, but for at least 3 weeks (`forecast.min_days` is 21): node on, ingestion
      worker running, notes of anything done to the water or the probes.
@@ -2256,3 +2279,4 @@ Open:
 | 2026-11-01 | S-23 | F18 anomaly explainer (G3): event + nearby readings + flags + rule cause -> checked 1-2 sentence explanation in EN/HI/PA (cause kept, uncertainty said, numbers from input), template fallback; in anomaly and drift alerts, dashboard Analytics and a command line; PROTOTYPE |
 | 2026-11-01 | S-24 | F14 forecasting pipeline: PyTorch CPU LSTM + persistence, moving average, Holt-Winters; MAE/RMSE per model and horizon; versioned models; hourly forecasts and weekly retraining in the worker; synthetic models kept from real data; no real results yet (HT-30); PROTOTYPE |
 | 2026-11-01 | S-25 | F14 outputs: WARNING-only early alert (skilled models only, D-120), assistant get_forecast, forecasts in the structured result, G1 input and PDF, forecast vs actual on Trends; PROTOTYPE until HT-30 |
+| 2026-11-01 | S-26 | Fetched the F19 source documents and public datasets into data/public (git-ignored), with a checksum manifest and a fetch script; checks raised as HT-31 |

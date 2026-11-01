@@ -2787,3 +2787,82 @@ Decision:
   and the alert simply stops repeating.
 Rationale: Fewer false alarms to residents, and the rule is easy to defend in the viva.
 Consequences / follow-ups: No early alert is possible until HT-30 gives a model enough real data.
+
+---
+
+## Step S-26 — Fetching the public documents and datasets   (2026-11-01)
+Feature(s): prerequisite of F19 (RAG guidance, G4) and of the F13 ML part
+Blueprint sections: §8.5 (corpus), §7.6 (public data for prototyping only), CLAUDE.md §8 (labelling)
+Goal: The team asked Claude Code to fetch the required documents and dataset itself (2026-11-01:
+"fetch the required documents and datset yourself"). This replaces the "team prerequisite" of
+collecting them, except for the checks listed in HT-31.
+What was done:
+- Downloaded nine files into `data/public/`, each with its source, date and SHA-256 in
+  `data/public/SOURCES.json`:
+  - IS 10500:2012 (Public.Resource.Org copy of the BIS publication);
+  - WHO: Guidelines chapter 10, TDS fact sheet 2022, TDS and pH background documents, turbidity
+    review;
+  - CPCB Primary Water Quality Criteria (IELRC copy, not official);
+  - Kaggle water potability CSV (third-party GitHub copy);
+  - processed CPCB NWMP 2024 CSV (Mendeley Data, CC BY).
+- Checked:
+  - Every PDF was opened by rendering pages to images and reading them: IS 10500 (cover and
+    Table 1), the CPCB copy (cover and classes page) and the first page of each WHO document.
+    The pages were checked for identity, not read in full. The TDS fact sheet's first page
+    also holds the toluene entry, which F19's chunking must allow for.
+  - The potability CSV has 3,276 rows, 10 columns, and the missing-value counts published for the
+    Kaggle file (2,785 / 2,495 / 3,114).
+  - The NWMP CSV matches the SHA-256 Mendeley lists, with 683 rows and 20 columns.
+  - All nine files were re-downloaded by the script into a temporary folder and matched.
+- IS 10500 Table 1 shows pH 6.5-8.5, turbidity 1 / 5 NTU and TDS 500 / 2000 mg/L, which are the
+  values in `config/limits_is10500.json`. This is only those three rows, so HT-18 stays open.
+- Not obtained:
+  - cpcb.nic.in did not respond from this machine, so there is no official CPCB copy or raw NWMP
+    data.
+  - Kaggle needs a login, so the file came from a third-party copy.
+  - The full WHO book's link returned a web page to scripted downloads; this was not worked
+    around. §8.5 asks for summaries, and chapter 10 and the fact sheets cover them.
+  - The curated notes (§8.5's fourth source) still have to be written.
+- No code uses these files yet. F19 is not built.
+Files created / changed:
+- Created: data/public/SOURCES.json, README.md; scripts/fetch_public_sources.py;
+  tests/test_public_sources.py.
+- Changed: .gitignore; architecture.md; decisions.md.
+- Not in git: `data/public/guidelines/`, `data/public/datasets/`.
+Tests run (Python 3.11.9, `.venv`, Windows):
+- `pytest tests/test_public_sources.py` → 14 passed.
+- `python -m scripts.fetch_public_sources --check` → 9 ok; without `--check`, into an empty folder
+  → 9 downloaded.
+- `REQUIRE_EMULATOR=1 pytest -q` → 837 passed, 0 failed, 0 skipped (823 before; +14).
+- `ruff check .` → All checks passed; `black --check .` → clean.
+HUMAN TASKS raised: HT-31 (compare the CPCB copy, IS 10500 amendments, Kaggle licence, curated
+notes).
+Status: PARTIAL. Files are on disk and checked as far as possible from here; HT-31 remains.
+
+### D-121 — Where public sources live, and keeping them out of git
+Type: IN-SCOPE (uses the §12.1 `data/public/` folder; CLAUDE.md §8)
+Decision:
+- `data/public/guidelines/` for documents and `data/public/datasets/` for data, inside the existing
+  folder, so the layout does not change.
+- The files are git-ignored, because some (IS 10500, the CPCB copy) are not ours to redistribute.
+  `SOURCES.json` and `scripts/fetch_public_sources.py` are committed, so a fresh clone can
+  rebuild the folder.
+- A file is only kept if its SHA-256 matches the manifest. Downloads are data: nothing in them is
+  executed.
+Rationale: Traceable citations (F19 must cite source and clause), no redistribution, and a tampered
+or changed copy cannot silently become a source.
+Consequences / follow-ups: If a publisher replaces a file, the script reports a checksum mismatch;
+a person then reviews it and updates the manifest.
+
+### D-122 — Which copies, and how they are labelled
+Type: IN-SCOPE (§8.5 names the corpus; CLAUDE.md §8 labelling; requested by the team, 2026-11-01)
+Decision:
+- Each entry says `official_copy` true or false. Unofficial: IS 10500 (hosted by
+  Public.Resource.Org), CPCB (IELRC), and both datasets.
+- The CPCB copy must not be cited until compared with CPCB's page (HT-31), because IELRC itself
+  disclaims its accuracy.
+- Both datasets are "prototyping only". The NWMP file's `class` column is its authors' own rule,
+  not an IS 10500 or CPCB result, and the file has no TDS or turbidity. Neither may back a claimed
+  accuracy for this project.
+- WHO: the specific summaries, not the whole book.
+Rationale: Honest provenance; the viva and the report can say exactly what each source is.

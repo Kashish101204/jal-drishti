@@ -45,6 +45,9 @@ data/reports/
 backend/ml/models/*.pt
 backend/ml/models/*.json
 data/synthetic/models/
+# Downloaded public documents and datasets (listed in data/public/SOURCES.json; S-26)
+data/public/guidelines/
+data/public/datasets/
 
 # ---------------------------------------------------------------
 # PlatformIO / firmware build output
