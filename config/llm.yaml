@@ -26,9 +26,10 @@ providers:
     # turn it off; the fixed template is used after a refusal either way.
     server_fallback: true
   gemini:
-    # Not used (the team chose Claude). Set the current Gemini model name from ai.google.dev
-    # before switching LLM_PROVIDER to gemini; the client refuses to run while this is null.
-    model: null
+    # Listed with a free tier on ai.google.dev/gemini-api/docs/pricing (checked 2026-11-02); not yet
+    # run with a real key. Free-tier limits vary, and Google says free content may be used to improve
+    # its products. Other free models on that page can be used here instead.
+    model: gemini-3.5-flash-lite
     temperature: 0.2 # §8.1: 0 to 0.3
     max_tokens: 4096
     timeout_s: 120

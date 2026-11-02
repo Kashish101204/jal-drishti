@@ -3045,3 +3045,35 @@ feature; this is the team's own instruction.
 Decision: FUTURE WORK: F13 ML classifier, F15 COD proxy, F21 voice notes, the SMS adapter demo, OTA updates.
 "Should" features stay, as they are built.
 Consequences / follow-ups: The Analytics page and docs say so; the disabled SMS stub remains.
+
+---
+
+## Step S-29 — Fresh-clone check; free AI option   (2026-11-02)
+Feature(s): F24; F16; F09
+Blueprint sections: §8.1, §13.2
+Goal: Prove the project runs from a fresh clone, and let the team use a free AI key.
+What was done:
+- Fresh clone of c7d5619 in an empty folder, following only the README, with no `.env`: install clean,
+  `pip check` clean, 900 tests passed, ruff clean, index built, demo data made, dashboard health "ok".
+  The potability download failed with a connection reset. A rerun of the script got it.
+- The team asked for a free key source. `config/llm.yaml` now names a Gemini free-tier model.
+- Found while writing the steps: the dashboard read `.env` only in Live mode, so the AI stayed off in the
+  demo. `load_dotenv` now runs first in `main()`. This entry point has no automated test; the page tests call
+  `render` directly.
+- No real AI call has been made by Claude Code. The team adds the key and runs the test command.
+Files created / changed: config/llm.yaml; dashboard/app.py; tests/test_genai_client.py; README.md;
+docs/final_checklist.md; architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 901 passed, 0 failed, 0 skipped; `ruff check .` → All
+checks passed.
+HUMAN TASKS raised: HT-24 may now use Gemini: `LLM_PROVIDER=gemini` and `GEMINI_API_KEY`.
+Status: DONE for the check and the configuration. The real Gemini connection remains untested until the
+team adds a key.
+
+### D-131 — Gemini free tier as an option
+Type: IN-SCOPE (§8.1 and CLAUDE.md §6 name the Gemini API behind `LLMClient`; requested by the team,
+2026-11-02). Changes the default of D-074 only if the team sets `LLM_PROVIDER=gemini`.
+Decision: `providers.gemini.model: gemini-3.5-flash-lite`, listed as free on Google's pricing page on
+2026-11-02. A test that relied on the model being blank now blanks it itself; a new test checks one is set.
+Consequences / follow-ups: Google says free-tier content may be used to improve its products, so this is
+stated to the team and belongs in the report. Free limits are low and can change; the code falls back to
+fixed text if they are hit. Grok and Groq were discussed: neither is supported, and they would need a proposal.

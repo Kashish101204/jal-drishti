@@ -1931,6 +1931,8 @@ downloaded once from Hugging Face into the user's cache; no token is needed.
 Forecasting settings: `forecast:` in `config/thresholds.yaml`. The PyTorch CPU build is
 installed from PyTorch's own package index (`--extra-index-url` in `requirements.txt`).
 
+Gemini (free tier) and Claude (paid) are both configured; `LLM_PROVIDER` chooses (D-131).
+
 Non-secret LLM settings (model, effort, max tokens, timeout, G1 retry, assistant limits, G3
 sentences and retry, G5 reason length and retry): `config/llm.yaml`. The G5 knowledge base: `config/maintenance_kb.yaml`.
 
@@ -2358,3 +2360,4 @@ Open:
 | 2026-11-01 | S-26 | Fetched the F19 source documents and public datasets into data/public (git-ignored), with a checksum manifest and a fetch script; checks raised as HT-31 |
 | 2026-11-01 | S-27 | F19 document search: pypdf (P-26), multilingual embeddings, ChromaDB, re-ranking, citation check and fixed refusal; hit rate 79 % measured; draft notes; groundedness sheet; PROTOTYPE until HT-24/HT-31/HT-32/HT-33 |
 | 2026-11-02 | S-28 | Handover: F14 evaluated on public Indian river data, Holt-Winters fitting bug fixed, official CPCB table, documents approved and optional features dropped by the team, final checklist, demo script, README |
+| 2026-11-02 | S-29 | Fresh-clone check passed; Gemini free-tier model configured (not yet run with a real key); dashboard reads .env in demo mode too |

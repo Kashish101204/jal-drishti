@@ -69,6 +69,9 @@ def render(db_path: str, source: str, page: str, device_id: str | None = None) -
 
 
 def main() -> None:
+    from dotenv import load_dotenv
+
+    load_dotenv(REPO_ROOT / ".env")  # the AI key is needed on the synthetic demo too
     st.set_page_config(page_title="JAL-DRISHTI", layout="wide")
     st.sidebar.title("JAL-DRISHTI")
     choice = st.sidebar.radio("Data", ["Live database", "Synthetic demo"])
@@ -78,9 +81,6 @@ def main() -> None:
             return
         db_path, source = str(DEMO_PATH), "synthetic"
     else:
-        from dotenv import load_dotenv
-
-        load_dotenv(REPO_ROOT / ".env")
         url = os.environ.get("DATABASE_URL")
         if not url:
             st.warning("DATABASE_URL is not set in .env.")

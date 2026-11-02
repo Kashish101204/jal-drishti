@@ -253,9 +253,16 @@ def test_claude_provider(monkeypatch):
 
 
 def test_gemini_provider_refuses_without_a_model_name(monkeypatch):
-    monkeypatch.setenv("LLM_PROVIDER", "gemini")  # config/llm.yaml has model: null
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    config = load_llm_config()
+    gemini = config.providers["gemini"].model_copy(update={"model": None})
+    no_model = config.model_copy(update={"providers": {**config.providers, "gemini": gemini}})
     with pytest.raises(ValueError, match="model"):
-        client_from_env()
+        client_from_env(no_model)
+
+
+def test_gemini_has_a_model_name_configured():
+    assert load_llm_config().providers["gemini"].model
 
 
 def test_unknown_provider_is_an_error(monkeypatch):

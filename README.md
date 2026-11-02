@@ -21,7 +21,7 @@ pip install -r requirements-dev.txt
 pytest                                   # the emulator tests skip without Java and the Firebase CLI
 ruff check .
 
-python -m scripts.fetch_public_sources   # documents and public data (git-ignored)
+python -m scripts.fetch_public_sources   # documents and public data (git-ignored); rerun if a download fails
 python -m backend.genai.rag.index        # search index; first run downloads about 470 MB
 python -m scripts.make_demo_data         # SYNTHETIC demo database
 streamlit run dashboard/app.py           # in the sidebar, choose "Synthetic demo"
@@ -35,5 +35,6 @@ Copy `.env.example` to `.env` and `firmware/include/config.example.h` to `config
 yourselves (never commit them, or paste them anywhere). Then see `architecture.md` section 10:
 
 - the node and `python -m backend.ingest.worker` for real readings;
-- `ANTHROPIC_API_KEY` and `LLM_PROVIDER=claude` for AI-written text;
+- for AI-written text, either `LLM_PROVIDER=gemini` and `GEMINI_API_KEY` (free key from Google AI Studio;
+  free limits are low and content may be used by Google), or `LLM_PROVIDER=claude` and `ANTHROPIC_API_KEY` (paid);
 - `TELEGRAM_TOKEN` and the chat IDs, then `python -m bot.main`, for alerts.

@@ -30,10 +30,11 @@ account, people, or physical work that Claude Code cannot do, and it has not bee
 |---|---|
 | IMPLEMENTED | F00, F02, F03, F05, F08, F09, F12, F13 (rule-based) |
 | PROTOTYPE: built and tested, real-world check pending | F01, F04, F06, F07, F10, F11, F14, F16, F17, F18, F19, F20, F22 |
-| PARTIAL | F23 (tests done; team ratings and live results pending), F24 (this handover; fresh-clone check below) |
+| PARTIAL | F23 (tests done; team ratings and live results pending), F24 (handover and fresh-clone check done; team items above remain) |
 | FUTURE WORK: dropped by the team, 2026-11-02 | F13 ML classifier, F15 COD proxy, F21 voice notes, SMS adapter demo, OTA updates |
 
 ## Fresh-clone check
 
-See the last step in `decisions.md`: the repository was cloned into an empty folder and set up
-using only the README.
+Done on 2026-11-02 with commit c7d5619, in an empty folder, following only the README and with no `.env`:
+install clean, 900 tests passed, ruff clean, search index built (84 chunks), demo data made, dashboard
+health "ok". One download failed with a network reset: the potability CSV, which no code uses. A rerun of the script got it.
