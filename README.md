@@ -23,7 +23,7 @@ ruff check .
 
 python -m scripts.fetch_public_sources   # documents and public data (git-ignored); rerun if a download fails
 python -m backend.genai.rag.index        # search index; first run downloads about 470 MB
-python -m scripts.make_demo_data         # SYNTHETIC demo database
+python -m scripts.make_demo_data --days 30 --with-forecasts   # SYNTHETIC demo with real LSTM forecasts (about 2 minutes)
 streamlit run dashboard/app.py           # in the sidebar, choose "Synthetic demo"
 ```
 

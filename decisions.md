@@ -3099,3 +3099,102 @@ HUMAN TASKS raised: none. HT-24 closed.
 Status: DONE.
 
 No new decisions; implemented as specified in §8.1.
+
+---
+
+## Step S-31 — Dashboard redesign for the formal evaluation   (2026-11-02)
+Feature(s): F09 (Dashboard); touches F14 (demo forecasts), F22 (report wording)
+Blueprint sections: §10.1, §7.4, §10.2
+Goal: The team's brief: make the website presentation-worthy for the evaluation, in the existing code,
+keeping every feature and changing no calculation.
+What was done:
+- Inspected the frontend: Streamlit + Plotly, no separate web app, no REST API. Kept that stack.
+- Design system (`dashboard/ui.py`), one chart style (`dashboard/charts.py`), three languages
+  (`dashboard/i18n.py`), grouped navigation with real page addresses, and twelve pages.
+- New: Overview, Forecasting, Document Intelligence, Reports (replaces Data & export, with a preview).
+- Unchanged: sensor reading, calibration, QC, IS 10500 engine, WQI calculation, anomaly detection, forecast
+  models, Firebase and Telegram code, and all backend functions. Additions there: `public_text` and the
+  wording changes in D-135, and the new `--with-forecasts` demo option.
+- Checked in a real browser (headless Edge, driven by a throwaway script, on the SYNTHETIC demo): all 12
+  pages at 1440 px with no exception and no horizontal overflow; Hindi at 1366 and 1024 px, Punjabi at 1366
+  and 820 px, read by eye from screenshots by Claude Code, which is not a language review. Clicked through:
+  opening by link in Hindi, language and data kept across pages, PDF made, cited search results, a trend
+  filter. Found and fixed this way: a status pill breaking mid-word, a clipped link, cramped columns at
+  tablet width, placeholder and internal text on the page. Browser console: only Streamlit's own 404s on
+  `/<page>/_stcore/health` and `host-config`, from its base-path probing on deep links.
+- Not checked: the AI assistant in a real browser with the real model, to save the free-tier quota (its page
+  is covered by AppTest with no model); a phone; a real device, so "Online" has been seen only in tests.
+Files created / changed: dashboard/app.py, views.py, data.py; dashboard/ui.py, charts.py, i18n.py,
+assets/logo.svg (new); .streamlit/config.toml (new); scripts/make_demo_data.py; backend/reports/texts.py,
+pdf.py; config/areas.json; pyproject.toml; tests/test_dashboard.py; tests/test_dashboard_ui.py (new);
+README.md; docs/demo_script.md; architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 981 passed, 0 failed, 0 skipped; `ruff check .` → All
+checks passed; `black --check dashboard` → clean.
+HUMAN TASKS raised: HT-23 extended with the dashboard labels. HT-22 stays open: the area now reads "Pilot
+location" until the team gives the real name.
+Status: DONE for the redesign. Committed locally, not pushed (CLAUDE.md §5: push only when the team asks), so
+CI has not run on it.
+
+### D-132 — The redesign stays on Streamlit + Plotly
+Type: IN-SCOPE (CLAUDE.md §6: "Dashboard: Streamlit + Plotly")
+Context: The brief asks for Lucide icons "if already available" and for a polished interface. Lucide is not
+installed; a React app would be a new framework and needs a proposal.
+Decision: Custom CSS and HTML inside Streamlit, and the Material Symbols font that Streamlit already ships.
+No new library, so no proposal.
+Consequences / follow-ups: Some Streamlit internals are styled by their test ids, which can change between
+versions; streamlit is pinned. `.streamlit/config.toml` applies when run from the repository root.
+
+### D-133 — Interface translations
+Type: IN-SCOPE (team's brief; F09)
+Decision: New `dashboard/i18n.py`. Existing sentences (verdict meanings, WQI note, lab introduction,
+disclaimer) come from the alert and report tables, so one fact has one wording. Verdict words and engine text
+stay in English, as in the alerts and PDFs.
+Consequences / follow-ups: About 300 labels written by Claude Code per language, unreviewed: HT-23. Tests
+check that keys and placeholders match and that a translation adds no digit.
+
+### D-134 — Device status comes from timestamps
+Type: IN-SCOPE (brief §7: "no fake device statuses"; CLAUDE.md §8)
+Decision: `data.link_state`: online when the newest record is within `alerts.data_gap_s`, the limit the alert
+engine already uses, so no new threshold. A demo database reports "Demo dataset", never "Online".
+Consequences / follow-ups: "Firebase sync" is the time the backend last stored a record, not a live check of
+Firebase. Stated in architecture.md.
+
+### D-135 — What the public site leaves out, and what it keeps
+Type: APPROVED (the team's brief §9, 2026-11-02). Partly supersedes D-119 (each model's quality in a Trends
+caption).
+Context: The brief forbids showing model performance limitations and internal notes on the website, and also
+says never misrepresent results. CLAUDE.md §8 says ML results are always reported against baselines and
+negative results plainly.
+Decision: Off the website: the "beats persistence" caption, HT and decision numbers, commands and file names,
+"blueprint" references (`public_text`; the report's cause note reworded in all three languages), and the
+"future work" caption. Still reported in full: `docs/evaluation.md`, where the LSTM's losses to its baselines
+stay, and the report. The assistant still receives each model's skill, and D-120 still limits early warnings
+to models that beat persistence. Kept on the website because they are accuracy, not weaknesses: verdict before
+WQI, the WQI note, the lab list, the synthetic banner, "relative" turbidity, the "prediction, not a
+measurement" note, the PRELIMINARY label, the training-data source of each model, the disclaimer.
+Consequences / follow-ups: An examiner reading only the website does not see the baseline comparison; the team
+should show `docs/evaluation.md` when asked about forecast quality. Engine strings are unchanged, because
+other code uses them.
+
+### D-136 — A presentation demo with real forecasts
+Type: IN-SCOPE (CLAUDE.md §8 allows labelled synthetic data; brief: "actual model outputs")
+Context: The 3-day demo cannot train a model, so the Forecasting page would be empty.
+Options considered: leave it empty; write forecast rows by hand (fabrication, rejected); train the real model.
+Decision: `--days 30 --with-forecasts`: the real LSTM trains on all but the last day, then forecasts hourly
+through it. Models go to the demo's own folder and are labelled synthetic. Builds of 3 days or fewer are as
+before.
+Rationale: The first version placed all events near the end, so training never saw a salt event and the model
+missed the level completely. The events now recur through the history. The model and its settings were not
+touched. It now follows the held-out day closely, misses the onset of the new event as expected, and at the
+last reading expects the salt episode to end, because the scripted ones last 10 hours. That output is shown as
+it is.
+Consequences / follow-ups: This shows the pipeline, not accuracy, and is never quoted as accuracy.
+
+### D-137 — Test changes, and contributions
+Type: IN-SCOPE
+Decision: Two tests in `test_dashboard.py` now open the page the feature moved to (Data & export → Reports;
+guideline search → Documents), with the same checks; none was deleted, skipped or weakened. WQI contributions
+are `data.wqi_contributions`, display only, built from F08's public functions; a test checks they add up to
+`compute_wqi`. The gauge with a missing reading is now empty, where it used to show a zero, which was a bug.
+Ruff's line length is off for `dashboard/i18n.py` and `dashboard/ui.py` (translated sentences and CSS).
+Rationale: Page names change with the design; what the tests protect does not.

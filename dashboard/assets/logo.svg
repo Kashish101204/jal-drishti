@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 230 44" role="img" aria-label="JAL-DRISHTI">
+  <path d="M21 3 C21 3 7 18 7 28 a14 14 0 0 0 28 0 C35 18 21 3 21 3 Z" fill="#14a098"/>
+  <circle cx="21" cy="28" r="6.4" fill="#0b1f33"/>
+  <circle cx="21" cy="28" r="2.6" fill="#7fe3d8"/>
+  <text x="46" y="24" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="700" fill="#ffffff" letter-spacing="0.4">JAL-DRISHTI</text>
+  <text x="46" y="39" font-family="Segoe UI, Arial, sans-serif" font-size="10.5" fill="#9fd9d2" letter-spacing="0.3">Water Quality Intelligence</text>
+</svg>

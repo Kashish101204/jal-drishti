@@ -34,7 +34,7 @@ from backend.genai.g1_report import G1Outcome, generate_g1_report, render_text
 from backend.genai.prompts import LANGUAGES, ist_text, prompt_payload
 from backend.genai.templates import TEXT as G1_TEXT
 from backend.genai.templates import VERDICT_MEANING, format_limit
-from backend.reports.texts import TEXT
+from backend.reports.texts import TEXT, public_text
 from backend.results import Area, area_for_device, build_structured_result, load_areas
 from backend.structured_result import DataSource, StructuredResult
 
@@ -133,7 +133,7 @@ def report_content(
     )
 
     # 2. Derived chemistry with the basis of each value (§5.3).
-    basis = {d.name.value: d.basis for d in result.derived}
+    basis = {d.name.value: public_text(d.basis) for d in result.derived}
     derived = [t["cols_derived"]]
     for d in p["derived"]:
         derived.append(

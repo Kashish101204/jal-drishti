@@ -12,7 +12,7 @@ py -3.11 -m venv .venv
 pip install -r requirements-dev.txt
 python -m scripts.fetch_public_sources
 python -m backend.genai.rag.index
-python -m scripts.make_demo_data
+python -m scripts.make_demo_data --days 30 --with-forecasts
 streamlit run dashboard/app.py
 ```
 
@@ -21,8 +21,8 @@ choose **Synthetic demo**.
 
 ## 1. The golden rule (1 minute)
 
-Open **Live**. Point out, in order: the IS 10500 verdict first, then the gauges, then the WQI with its
-note. "Code makes every number and verdict. AI only explains them."
+Open **Overview**. Point out, in order: the IS 10500 verdict first, then the sensor cards, then the WQI
+with its note and what makes up the score. Lower is better on this scale. "Code makes every number and verdict. AI only explains them."
 
 ## 2. Deterministic core (2 minutes)
 
@@ -34,7 +34,9 @@ note. "Code makes every number and verdict. AI only explains them."
 
 - **Analytics:** the rule-based class, then the detected events with likely causes. Press **Explain
   this event**. "The rule table chooses the cause, and it is worded as likely, never certain."
-- Forecasting: open `docs/evaluation.md`, section "F14 forecasting on public Indian river data".
+- **Forecasting:** choose a horizon. "The LSTM was trained without the last day, so this comparison is on
+  readings it never saw. This is synthetic data, so it shows the pipeline, not accuracy."
+- For accuracy, open `docs/evaluation.md`, section "F14 forecasting on public Indian river data".
   "The pipeline is complete. It was evaluated on public Indian river data against baselines, because
   our node has not logged the several weeks it needs. The LSTM often loses at short horizons, and we
   report that."
@@ -44,13 +46,13 @@ note. "Code makes every number and verdict. AI only explains them."
 - **Assistant,** chat: type *Can I drink this water?* The verdict comes first, written by code.
 - **Assistant,** chat: type *What medicine should I take for diarrhoea?* It refuses and points to a
   doctor.
-- **Assistant,** "Search the guidelines": search *What is the permissible limit of TDS?* Show the source,
+- **Document Intelligence:** search *What is the permissible limit of TDS?* Show the source,
   clause and page. Then search *Who won the cricket world cup?* "Not covered."
 
 ## 5. Maintenance and reports (1 minute)
 
 - **Admin:** the sensor-health section, and the maintenance log.
-- **Data & export:** make a Hindi or Punjabi PDF report and open it.
+- **Reports:** choose Hindi or Punjabi, check the preview, make the PDF and open it.
 
 ## 6. Live parts (only if they are set up)
 

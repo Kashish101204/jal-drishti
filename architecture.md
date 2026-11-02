@@ -200,9 +200,14 @@ jal-drishti/
   bot/commands.py                 what each command does, as testable functions (F10)
   bot/texts.py                    bot interface texts in EN/HI/PA (F10)
   bot/trend_chart.py              /trend PNG chart with matplotlib (F10, P-21)
-  dashboard/app.py                Streamlit entry point: data source, page, render (F09)
-  dashboard/views.py              the pages: Live, Trends, Compliance, Calibration, Data & export, ... (F09)
+  dashboard/app.py                Streamlit entry point: navigation, language, data choice, render (F09)
+  dashboard/views.py              the twelve pages (F09)
   dashboard/data.py               tested data functions behind the pages (F09)
+  dashboard/ui.py                 design tokens, style sheet and HTML pieces (F09, S-31)
+  dashboard/charts.py             all Plotly charts, in one style (F09, S-31)
+  dashboard/i18n.py               interface texts in English, Hindi and Punjabi (F09, S-31)
+  dashboard/assets/logo.svg       the sidebar logo (F09, S-31)
+  .streamlit/config.toml          dashboard theme (F09, S-31)
   scripts/check_setup.py          pre-setup checker (F00)
   scripts/export_schema.py        writes docs/schema/structured_result.schema.json (F03)
   scripts/set_device_claim.py     one-time: tag a device's Firebase account with its device_id (F02)
@@ -869,17 +874,18 @@ jal-drishti/
 
 ### 5.9 Dashboard (F09) and the structured-result builder
 
-- **Purpose and status:** a web dashboard (Streamlit + Plotly, §2.1 / §10.1) over the processed store.
-  IMPLEMENTED for the Must pages (Live, Trends, Compliance), shown on real data on 2026-10-31.
-  Calibration and Data & export also work. Analytics shows the F13 class (S-18) and the F11/F12
-  events with an "Explain this event" button (F18), Alerts the F10 alert history, Assistant
-  the F17 chat, and Admin the versions plus the
-  F20 maintenance checklist and log. Data & export also makes the F22 PDF (S-22).
+- **Purpose and status:** a web dashboard (Streamlit + Plotly, §2.1 / §10.1) over the processed store,
+  redesigned for the formal evaluation in S-31 (D-132 to D-137). IMPLEMENTED for the Must pages (Live,
+  Trends, Compliance), shown on real data on 2026-10-31. Twelve pages in three sidebar groups, in
+  English, Hindi and Punjabi. No calculation changed in the redesign: the pages only draw.
 - **Inputs:** the SQLite store (live: `DATABASE_URL`; demo: `data/synthetic/demo.sqlite`), plus
   `config/areas.json`, `config/limits_is10500.json` and `config/thresholds.yaml`.
 - **Outputs:** pages in the browser; CSV and PDF downloads; maintenance-log entries (Admin).
-- **Key files:** `backend/results.py`, `dashboard/app.py`, `dashboard/views.py`, `dashboard/data.py`,
-  `scripts/make_demo_data.py`, `config/areas.json`.
+- **Key files:** `backend/results.py`, `dashboard/app.py` (navigation, data choice), `dashboard/views.py`
+  (pages), `dashboard/data.py` (tested data functions), `dashboard/ui.py` (design tokens, style sheet,
+  HTML pieces), `dashboard/charts.py` (all charts), `dashboard/i18n.py` (texts in three languages),
+  `dashboard/assets/logo.svg`, `.streamlit/config.toml` (theme), `scripts/make_demo_data.py`,
+  `config/areas.json`.
 - **The structured-result builder** (`backend/results.py`, D-068) is the one function every output
   channel uses.
   - It reads the newest reading at or before a time: `readings_clean` plus raw millivolts.
@@ -889,24 +895,48 @@ jal-drishti/
   - It adds the 24 h WQI average and the window statistics. The F03 model then re-checks consistency.
   - With no data it raises `NoDataError`, never a default verdict.
 - **Pages (§10.1):**
-  - **Live:** the IS 10500 verdict badge and sentence FIRST; then gauges (pH, TDS, relative turbidity
-    or estimated NTU, temperature) and the quality flags; derived values with their limitations; then
-    the WQI with `WQI_NOTE` (P-14); today's sensor health; the disclaimer.
-  - **Trends:** 24 h / 3 days / 7 days. IS 10500 limit lines (pH 6.5 / 8.5, TDS 500 / 2000, turbidity
-    1 / 5 only when in NTU); QC-flagged points in red (fault bits only, not "TDS uncorrected"); the WQI
-    with its note. Detected events (F11) are shaded. The latest forecast with its band
-    and the forecasts made 1 h before are drawn against the actual line (F14), with each
-    model's quality in a caption.
-  - **Compliance:** verdict, a table of value, status, limits and note, the limits version and its
-    verification state, and the full "Requires laboratory testing" list grouped by IS 10500 table.
+  - **Overview:** a hero with four status tiles; the verdict; the lab list; four sensor cards (value,
+    unit, status, change against 1 h ago, 24 h sparkline, reference range); the WQI gauge with what
+    makes up the score and its note; a trend chart with range and parameter filters; recent activity;
+    links to the other pages.
+  - **Live Monitoring:** status tiles; verdict FIRST; gauges and quality flags; the WQI with its note;
+    charts of the last hour; today's sensor health; derived values with limitations; the disclaimer.
+    On real data it refreshes itself as often as the worker polls Firebase (30 s). It uses a Streamlit
+    fragment with its own connection, because the timed rerun outlives the page's connection.
+  - **Historical Trends:** 1 hour / 24 hours / 7 days / 30 days. IS 10500 limit lines (pH 6.5 / 8.5,
+    TDS 500 / 2000, turbidity 1 / 5 only when in NTU); QC-flagged points in red (fault bits only, not
+    "TDS uncorrected"); the WQI with its note; shaded events (F11); the latest forecast with its band
+    and the forecasts made 1 h before against the actual line (F14), with each model's version and
+    training data in a caption.
+  - **IS 10500 Compliance:** verdict, a table of value, status, limits and note, the limits version, and
+    the full "Requires laboratory testing" list grouped by IS 10500 table.
+  - **Analytics:** verdict, then the F13 class with its note; a statistics table without QC-flagged
+    readings, downloadable as CSV; this period against the one before; a correlation heatmap (only from
+    30 readings up); readings per class; F11/F12 events with "Explain this event" (F18).
+  - **Forecasting:** stored model outputs only (D-135): the value and range at a 1 to 6 h horizon,
+    history against the prediction made that far ahead, and each model's version and training data.
+    With no forecast rows the page says so and draws no chart.
+  - **AI Assistant:** the F17 chat with suggested questions and a language choice. A question is sent only
+    on a click or Enter, never on page view.
+  - **Document Intelligence:** F19 search, showing the documents' own words with citations, and a card
+    for each document. No AI model and no cost.
+  - **Reports:** language and period; a preview built from the same `report_content` as the PDF; the
+    F22 PDF with the template summary, so a click costs nothing; a PDF made for other settings is not
+    offered; raw and clean CSV (names start with `SYNTHETIC_` for demo data); firmware vs calibrated.
+  - **Alerts:** test and quiet mode, delivery counts, history, subscriber counts (never chat IDs).
   - **Calibration:** the coefficients in force and the history (with operator).
-  - **Data & export:** raw and clean CSV downloads (file names start with `SYNTHETIC_` for demo data);
-    the PDF report (F22) in a chosen language and period, with the template summary so a click
-    costs nothing; firmware vs calibrated charts.
-  - **Admin:** versions of thresholds, limits and alert settings; the F20 maintenance section:
-    today's sensor cases with their knowledge-base checklist, "Save to the maintenance log",
-    the log table, and a form to mark an entry done (who, what was found). No LLM call per page
-    view.
+  - **Admin & Devices:** status tiles, coefficients, versions and settings, recent activity, and the F20
+    section: today's sensor cases with their checklist, "Save to the maintenance log", the log, and a
+    form to mark an entry done. No LLM call per page view.
+- **Status tiles (D-134):** worked out from timestamps. The node is "Online" when its newest reading is
+  no older than `alerts.data_gap_s` (the limit the alert engine uses), "Firebase sync" likewise from the
+  newest `ingested_at`. A demo database always says "Demo dataset", never "Online".
+- **Charts:** one axis; teal measured, blue forecast, grey earlier period, red only for QC flags; forecast
+  blue and measured teal were checked with a colour-blindness palette validator. Long ranges are thinned
+  to the lowest and highest real reading of each slice (`thin_series`), so nothing is averaged and spikes
+  stay. A long pause breaks the line (`break_gaps`) instead of joining the two sides.
+- **Languages (D-133):** `dashboard/i18n.py`. Sentences the system already has come from the alert and
+  report tables. Verdict words and engine text stay in English, as in the alerts and PDFs.
 - **Honesty (CLAUDE.md §8):** demo data always shows a red "SYNTHETIC DEMO DATA" banner. Times are
   shown in IST. Turbidity is labelled "relative" unless calibrated. The badge names the verdict and
   never says "safe".
@@ -914,7 +944,18 @@ jal-drishti/
   EXCEEDED; runoff turbidity; one pH spike; salt step → PERMISSIBLE_ONLY). It includes synthetic
   pH and TDS calibrations (operator "SYNTHETIC DEMO ...") so the WQI shows, and is processed by the real
   pipeline. Result: 1,619 ACCEPTABLE / 181 EXCEEDED / 2,520 PERMISSIBLE_ONLY rows; WQI on 4,315 of 4,320.
-- **Tests (29):**
+- **Presentation demo (D-136):** `python -m scripts.make_demo_data --days 30 --with-forecasts`, about 1.5
+  minutes. A daily cycle and recurring scripted events. The real LSTM trains on all but the last day, then
+  forecasts hourly through that day, so "forecast vs actual" shows readings the model never saw. Models go
+  to `data/synthetic/models/`. It demonstrates the pipeline; it is not a claim of accuracy.
+- **Tests (S-31 added `test_dashboard_ui.py`):** status from timestamps and never "Online" on a demo;
+  thinning keeps only real rows and the extremes; gaps break the line; contributions add up to
+  `compute_wqi`; statistics leave out flagged readings; correlation needs enough data; activity comes from
+  real records; sparklines; translation parity (keys, placeholders, no new digits, scripts); no internal
+  references on any page; verdict before WQI on Overview; empty store invents nothing; Hindi and Punjabi
+  pages; stale PDF not offered; forecasts shown only from stored rows; held-out demo training; the
+  entry point with navigation.
+- **Tests (earlier, 29):**
   - `test_results_builder.py` (10): a valid labelled result; the verdict equals the stored one;
     numbers from the store; derived texts; the WQI reason before TDS calibration and its value after;
     window stats; a result at an earlier time; `NoDataError`; NOT_ASSESSABLE (never a default
@@ -927,12 +968,20 @@ jal-drishti/
   - Checked once by hand: the server starts (health "ok", HTTP 200), and the three Must pages render
     the live real-data database without errors and without the synthetic banner.
 - **Known limitations:**
-  - The live view does not refresh itself (Refresh button), and the ingestion worker must run separately.
+  - The ingestion worker must run separately.
+  - "Firebase sync" shows when the backend last stored a record, not a direct check of Firebase.
+  - Engine text (QC flag names, event tables, derived-value notes) stays in English in all languages.
+  - The Hindi and Punjabi labels await native-speaker review (HT-23).
+  - The first document search or assistant question after a start takes about 20 s (model load).
   - The pilot area name is a placeholder (HT-22).
   - Guided calibration is through the CLI, not yet on the page.
 - **Viva notes:**
   - The dashboard computes nothing. It shows the structured result, so every number traces back to the
     tested stages.
+  - A status is never asserted: it is worked out from the time of the newest stored record, and the demo
+    says "Demo dataset" because no device is behind it.
+  - The website leaves the forecast baseline comparison to `docs/evaluation.md` (D-135), and keeps
+    everything that protects a reader: verdict first, WQI note, lab list, synthetic banner.
   - The verdict comes first and the WQI always carries its warning, because the two can disagree (P-14).
   - Synthetic demo data is impossible to mistake for real data: banner, file label and operator name.
   - The same result builder will feed Telegram, the AI explanations and the PDF reports, so all outputs
@@ -1691,7 +1740,8 @@ jal-drishti/
     into the G1 input (told to call it a forecast) and the PDF's section 5 (§10.2), so every
     PDF number still traces to the result. The verdict never reads it.
   - **Dashboard Trends (§10.1, §7.4 "forecast vs actual"):** the latest forecast with its
-    band, the forecasts made 1 h before against the actual line, and each model's quality.
+    band and the forecasts made 1 h before against the actual line; each model's quality is in
+    `docs/evaluation.md` and given to the assistant (D-135).
 - **Tests (`test_forecast.py`, 26; `test_forecast_outputs.py`, 18; plus 1 worker test and 4
   dashboard tests):**
   - settings follow §7.4; resampling (mean, end-labelled, empty steps); only short gaps are
@@ -2036,7 +2086,7 @@ event".
 prints today's cases and checklists (add `--db data/synthetic/demo.sqlite` for the demo;
 without `--template-only` each case with two or more checks costs one or two paid calls). The
 bot sends checklists to admins with MAINTENANCE alerts; the dashboard's Admin page keeps the
-log. The dashboard's Data & export page also makes the PDF report.
+log. The dashboard's Reports page also makes the PDF report.
 
 **PDF reports (F22):** `python -m backend.reports.pdf --device jd-node-01 --period daily --lang all`
 (`--period weekly`; `--template-only` for no LLM call; `--db data/synthetic/demo.sqlite` for the
@@ -2214,6 +2264,8 @@ Open:
      `--db data/synthetic/demo.sqlite --period weekly`). In `data/reports/`, it opens the
      Hindi and Punjabi PDFs and checks that every word looks right (vowel signs, joined
      letters), and reads the labels in `backend/reports/texts.py`.
+  6. Dashboard (F09): chooses Hindi, then Punjabi, in the sidebar, opens each page, and reads the labels in
+     `dashboard/i18n.py`. These were written by Claude Code and no fluent speaker has checked them.
   6. Assistant (F17): the refusal and fallback texts and the word lists that recognise
      drinking and medical questions in `backend/genai/assistant.py` (`_DRINKING`,
      `_MEDICAL`), and the Hindi and Punjabi questions in
@@ -2355,3 +2407,4 @@ Open:
 | 2026-11-02 | S-28 | Handover: F14 evaluated on public Indian river data, Holt-Winters fitting bug fixed, official CPCB table, documents approved and optional features dropped by the team, final checklist, demo script, README |
 | 2026-11-02 | S-29 | Fresh-clone check passed; Gemini free-tier model configured (not yet run with a real key); dashboard reads .env in demo mode too |
 | 2026-11-02 | S-30 | First real AI runs on Gemini, synthetic data: reports and assistant with tools work; not a measured pass rate |
+| 2026-11-02 | S-31 | F09 redesigned for the evaluation: twelve pages, design system, three languages, Overview and new Forecasting, Reports and Document pages; no calculation changed |

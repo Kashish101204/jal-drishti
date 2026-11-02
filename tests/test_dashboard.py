@@ -145,7 +145,18 @@ def test_trends_page_draws_charts(demo_db):
 
 
 @pytest.mark.parametrize(
-    "page", ["Calibration", "Data & export", "Analytics", "Assistant", "Alerts", "Admin"]
+    "page",
+    [
+        "Overview",
+        "Calibration",
+        "Reports",
+        "Analytics",
+        "Forecasting",
+        "Assistant",
+        "Documents",
+        "Alerts",
+        "Admin",
+    ],
 )
 def test_other_pages_render(demo_db, page):
     run_page(demo_db, page)
@@ -272,7 +283,7 @@ def test_admin_page_saves_a_checklist_and_closes_it(faulty_db):
 
 
 def test_export_page_makes_a_pdf_report(demo_db):
-    at = run_page(demo_db, "Data & export")
+    at = run_page(demo_db, "Reports")  # S-31: the export page became Reports; same checks
     at.selectbox(key="pdf_lang").set_value("hi")
     next(b for b in at.button if b.label == "Make PDF report").click().run(timeout=60)
     assert not at.exception
@@ -383,7 +394,7 @@ def test_assistant_page_searches_the_guidelines_with_citations(demo_db, monkeypa
             return SimpleNamespace(found=found, passages=(passage,) if found else ())
 
     monkeypatch.setattr(index, "default_search", lambda: FakeSearch())
-    at = run_page(demo_db, "Assistant")
+    at = run_page(demo_db, "Documents")  # S-31: search moved to its own page; same checks
     at.text_input(key="guideline_query").input("What is the pH limit?")
     at.button(key="guideline_search").click().run(timeout=60)
     assert not at.exception

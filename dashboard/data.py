@@ -5,8 +5,10 @@ their own. Times are stored as UTC epoch seconds and shown in IST (CLAUDE.md §6
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 
+import numpy as np
 import pandas as pd
 
 from backend import store
@@ -14,10 +16,24 @@ from backend.compliance.limits import Is10500Limits
 from backend.ml.classify.rules import class_counts, class_series
 from backend.qc.flags import fault_flagged
 from backend.qc.health import DailyHealth, daily_flagged_fraction
-from backend.structured_result import Verdict
+from backend.structured_result import Parameter, Verdict
+from backend.wqi.index import IDEAL_VALUE, standard_value, sub_index
 
 IST = timezone(timedelta(hours=5, minutes=30))
 SECONDS_PER_DAY = 86_400
+
+# Display settings only; none of these touches a measurement or a verdict.
+CHART_MAX_POINTS = 1500  # a browser draws this many smoothly; 30 days of minutes would be 43 200
+GAP_BREAK_STEPS = 5  # a pause this many times the usual step breaks the chart line
+ACTIVITY_LIMIT = 12  # lines in the recent-activity list
+ACTIVITY_WINDOW_S = 7 * SECONDS_PER_DAY  # how far back it looks for verdict changes and events
+SUMMARY_FIELDS = {  # field -> its QC flag column (set by load_series)
+    "ph": "ph_flagged",
+    "tds_ppm": "tds_flagged",
+    "turb_ntu_est": "turb_flagged",
+    "turb_rel": "turb_flagged",
+    "temp_c": "temp_flagged",
+}
 
 # Colour and label for the verdict badge. Never green-for-"safe": the badge names the verdict only.
 VERDICT_STYLE: dict[Verdict, tuple[str, str]] = {
@@ -74,10 +90,21 @@ def latest_forecast_frame(
                 "low": f.yhat_lower,
                 "high": f.yhat_upper,
                 "model_version": f.model_version,
+                "made_at": f.made_at,
+                "target_ts": f.target_ts,
             }
             for f in rows
         ],
-        columns=["parameter", "time", "yhat", "low", "high", "model_version"],
+        columns=[
+            "parameter",
+            "time",
+            "yhat",
+            "low",
+            "high",
+            "model_version",
+            "made_at",
+            "target_ts",
+        ],
     )
 
 
@@ -97,6 +124,192 @@ def past_forecast_frame(
         ],
         columns=["parameter", "time", "yhat"],
     )
+
+
+def link_state(last_ts: int | None, now_ts: int, gap_s: int, source: str) -> str:
+    """Status of a link, from a timestamp only: "demo", "no_data", "online" or "offline".
+
+    A demo database has no device behind it, so it never reports one as connected. `gap_s` is the
+    same limit the alert engine uses for a data gap (`alerts.data_gap_s`)."""
+    if source != "real":
+        return "demo"
+    if last_ts is None:
+        return "no_data"
+    return "online" if now_ts - last_ts <= gap_s else "offline"
+
+
+@dataclass(frozen=True)
+class DeviceLink:
+    last_reading_ts: int | None  # when the node took its newest reading
+    last_ingested_ts: int | None  # when the backend last stored a record from Firebase
+    readings: int
+
+
+def device_link(conn: sqlite3.Connection, device_id: str) -> DeviceLink:
+    row = conn.execute(
+        "SELECT MAX(ts), MAX(ingested_at), COUNT(*) FROM readings_raw WHERE device_id = ?",
+        (device_id,),
+    ).fetchone()
+    return DeviceLink(row[0], row[1], row[2])
+
+
+def thin_series(df: pd.DataFrame, field: str, max_points: int = CHART_MAX_POINTS) -> pd.DataFrame:
+    """At most `max_points` rows for drawing: the lowest and highest real reading of each equal
+    slice. Nothing is averaged, so every point on a chart was measured and spikes stay visible."""
+    if len(df) <= max_points:
+        return df
+    slices = np.arange(len(df)) * (max_points // 2) // len(df)
+    values = df[field].reset_index(drop=True)
+    grouped = values.dropna().groupby(slices[values.notna().to_numpy()])
+    keep = sorted(set(grouped.idxmin()) | set(grouped.idxmax()))
+    return df.iloc[keep]
+
+
+def break_gaps(df: pd.DataFrame, field: str) -> pd.DataFrame:
+    """Put an empty row in each long gap, so a chart breaks its line there instead of joining the
+    two sides as if readings had been taken in between."""
+    if len(df) < 3:
+        return df
+    steps = df["ts"].diff()
+    limit = steps.median() * GAP_BREAK_STEPS
+    at = df.index[steps > limit]
+    if len(at) == 0:
+        return df
+    breaks = df.loc[at].copy()
+    breaks[field] = np.nan
+    breaks["ts"] = breaks["ts"] - 1  # sorts just before the reading after the gap
+    breaks["time"] = breaks["time"] - pd.Timedelta(seconds=1)
+    return pd.concat([df, breaks]).sort_values("ts")
+
+
+def change_since(df: pd.DataFrame, field: str, window_s: int) -> float | None:
+    """Newest value minus the newest value at least `window_s` older, or None without both."""
+    known = df.dropna(subset=[field])
+    if known.empty:
+        return None
+    newest = known.iloc[-1]
+    earlier = known[known["ts"] <= newest["ts"] - window_s]
+    if earlier.empty:
+        return None
+    return float(newest[field] - earlier.iloc[-1][field])
+
+
+@dataclass(frozen=True)
+class Contribution:
+    parameter: Parameter
+    value: float
+    sub_index: float  # Qi
+    weight: float  # Wi
+    points: float  # Qi x Wi / sum(Wi): this parameter's share of the WQI value
+
+
+def wqi_contributions(
+    values: dict[Parameter, float | None],
+    used: tuple[Parameter, ...],
+    limits: Is10500Limits,
+) -> list[Contribution]:
+    """How each parameter makes up the WQI, for display only. Built from the F08 functions and the
+    §6.2 formula; the WQI itself is still computed only by `compute_wqi` (a test checks they agree).
+    """
+    if not used:
+        return []
+    si = {p: standard_value(p, limits) for p in used}
+    k = 1.0 / sum(1.0 / s for s in si.values())
+    rows = []
+    for p in used:
+        q = sub_index(values[p], IDEAL_VALUE[p], si[p])
+        w = k / si[p]
+        rows.append(Contribution(p, values[p], q, w, q * w))
+    return rows
+
+
+def parameter_summary(df: pd.DataFrame) -> pd.DataFrame:
+    """Min, mean, max and spread per parameter, leaving out readings flagged by QC (§5.2)."""
+    rows = []
+    for field, flag in SUMMARY_FIELDS.items():
+        if df.empty or df[field].notna().sum() == 0:
+            continue
+        flagged = df[flag]
+        good = df.loc[~flagged, field].dropna()
+        if good.empty:
+            continue
+        rows.append(
+            {
+                "parameter": field,
+                "readings": len(good),
+                "flagged": int(flagged.sum()),
+                "min": good.min(),
+                "mean": good.mean(),
+                "max": good.max(),
+                "std": good.std() if len(good) > 1 else 0.0,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def correlation_matrix(df: pd.DataFrame, fields: list[str], min_points: int) -> pd.DataFrame:
+    """Pearson correlation of the fields that have data; empty below `min_points` readings."""
+    usable = [f for f in fields if df[f].notna().sum() >= min_points and df[f].std() > 0]
+    if len(usable) < 2:
+        return pd.DataFrame()
+    return df[usable].corr()
+
+
+@dataclass(frozen=True)
+class Activity:
+    ts: int
+    kind: str  # reading | verdict | event | alert | stored | calibration | maintenance
+    detail: str
+
+
+def recent_activity(
+    conn: sqlite3.Connection, device_id: str, end_ts: int, limit: int = ACTIVITY_LIMIT
+) -> list[Activity]:
+    """Real records of what happened, newest first. Nothing here is written for display only."""
+    items: list[Activity] = []
+    latest = conn.execute(
+        "SELECT ts, overall_verdict FROM compliance WHERE device_id = ? ORDER BY ts DESC LIMIT 1",
+        (device_id,),
+    ).fetchone()
+    if latest:
+        items.append(Activity(latest[0], "reading", latest[1]))
+    # Only when the verdict changed: one line per reading would hide everything else.
+    changes = conn.execute(
+        "SELECT ts, v FROM (SELECT ts, overall_verdict AS v, "
+        "LAG(overall_verdict) OVER (ORDER BY ts) AS before FROM "
+        "(SELECT ts, overall_verdict FROM compliance WHERE device_id = ? AND ts > ? GROUP BY ts)) "
+        "WHERE before IS NOT NULL AND v <> before ORDER BY ts DESC LIMIT ?",
+        (device_id, end_ts - ACTIVITY_WINDOW_S, limit),
+    ).fetchall()
+    items += [Activity(r[0], "verdict", r[1]) for r in changes]
+    for e in store.events_between(conn, device_id, end_ts - ACTIVITY_WINDOW_S, end_ts, limit=limit):
+        items.append(Activity(e.ts_start, "event", ", ".join(e.parameters)))
+    alerts = conn.execute(
+        "SELECT ts, severity, rule_id FROM alerts_log WHERE device_id = ? "
+        "ORDER BY ts DESC LIMIT ?",
+        (device_id, limit),
+    ).fetchall()
+    items += [Activity(r[0], "alert", f"{r[1]}: {r[2]}") for r in alerts]
+    stored = conn.execute(
+        "SELECT ingested_at, COUNT(*) FROM readings_raw WHERE device_id = ? "
+        "GROUP BY ingested_at ORDER BY ingested_at DESC LIMIT ?",
+        (device_id, limit),
+    ).fetchall()
+    items += [Activity(r[0], "stored", str(r[1])) for r in stored]
+    calibrations = conn.execute(
+        "SELECT ts, parameter FROM calibration_history WHERE device_id = ? ORDER BY ts DESC "
+        "LIMIT ?",
+        (device_id, limit),
+    ).fetchall()
+    items += [Activity(r[0], "calibration", r[1]) for r in calibrations]
+    maintenance = conn.execute(
+        "SELECT ts, sensor, status FROM maintenance_log WHERE device_id = ? ORDER BY ts DESC "
+        "LIMIT ?",
+        (device_id, limit),
+    ).fetchall()
+    items += [Activity(r[0], "maintenance", f"{r[1]}: {r[2]}") for r in maintenance]
+    items.sort(key=lambda a: a.ts, reverse=True)
+    return items[:limit]
 
 
 def _clean_query(start_ts: int, end_ts: int) -> tuple[str, tuple]:

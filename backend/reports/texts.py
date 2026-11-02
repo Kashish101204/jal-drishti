@@ -9,7 +9,18 @@ every number traces back to the structured result stays exact.
 
 from __future__ import annotations
 
+import re
+
 from backend.wqi.index import WQI_NOTE
+
+_BLUEPRINT_REFERENCE = re.compile(r"\s*\(blueprint §[^)]*\)")
+
+
+def public_text(text: str) -> str:
+    """Engine text without the project's own section references: the code comments and viva notes
+    keep those, a resident reading a report does not need them. The formula itself stays."""
+    return _BLUEPRINT_REFERENCE.sub("", text)
+
 
 TEXT: dict[str, dict] = {
     "en": {
@@ -67,7 +78,7 @@ TEXT: dict[str, dict] = {
         "wqi_note": WQI_NOTE,
         "no_events": "No events detected in this period.",
         "cols_events": ("From", "To", "Type", "Parameters", "Likely cause", "Confidence"),
-        "events_note": "Likely causes come from the blueprint's signature table and are never a "
+        "events_note": "Likely causes come from a fixed signature table and are never a "
         "certain diagnosis.",
         "forecasts": "Forecasts are not available (forecasting needs several weeks of logged "
         "data).",
@@ -137,7 +148,7 @@ TEXT: dict[str, dict] = {
         "नहीं लेता; निर्णय पहले दिखाया गया है।",
         "no_events": "इस अवधि में कोई घटना नहीं मिली।",
         "cols_events": ("से", "तक", "प्रकार", "मापदंड", "संभावित कारण", "भरोसा"),
-        "events_note": "संभावित कारण ब्लूप्रिंट की संकेत तालिका से हैं और कभी पक्का निदान नहीं होते।",
+        "events_note": "संभावित कारण एक निश्चित संकेत तालिका से हैं और कभी पक्का निदान नहीं होते।",
         "forecasts": "पूर्वानुमान उपलब्ध नहीं हैं (पूर्वानुमान के लिए कई हफ़्तों का डेटा चाहिए)।",
         "forecast_line": "{param} का पूर्वानुमान (मॉडल {version}): {items}।",
         "forecast_item": "{h} घंटे में {value} (दायरा {low} से {high})",
@@ -204,7 +215,7 @@ TEXT: dict[str, dict] = {
         "ਲੈਂਦਾ; ਫ਼ੈਸਲਾ ਪਹਿਲਾਂ ਦਿਖਾਇਆ ਗਿਆ ਹੈ।",
         "no_events": "ਇਸ ਸਮਾਂ-ਅਵਧੀ ਵਿੱਚ ਕੋਈ ਘਟਨਾ ਨਹੀਂ ਮਿਲੀ।",
         "cols_events": ("ਤੋਂ", "ਤੱਕ", "ਕਿਸਮ", "ਮਾਪਦੰਡ", "ਸੰਭਾਵਿਤ ਕਾਰਨ", "ਭਰੋਸਾ"),
-        "events_note": "ਸੰਭਾਵਿਤ ਕਾਰਨ ਬਲੂਪ੍ਰਿੰਟ ਦੀ ਸੰਕੇਤ ਸਾਰਣੀ ਤੋਂ ਹਨ ਅਤੇ ਕਦੇ ਵੀ ਪੱਕਾ ਨਿਦਾਨ ਨਹੀਂ ਹੁੰਦੇ।",
+        "events_note": "ਸੰਭਾਵਿਤ ਕਾਰਨ ਇੱਕ ਨਿਸ਼ਚਿਤ ਸੰਕੇਤ ਸਾਰਣੀ ਤੋਂ ਹਨ ਅਤੇ ਕਦੇ ਵੀ ਪੱਕਾ ਨਿਦਾਨ ਨਹੀਂ ਹੁੰਦੇ।",
         "forecasts": "ਪੂਰਵ-ਅਨੁਮਾਨ ਉਪਲਬਧ ਨਹੀਂ ਹਨ (ਪੂਰਵ-ਅਨੁਮਾਨ ਲਈ ਕਈ ਹਫ਼ਤਿਆਂ ਦਾ ਡੇਟਾ ਚਾਹੀਦਾ ਹੈ)।",
         "forecast_line": "{param} ਦਾ ਪੂਰਵ-ਅਨੁਮਾਨ (ਮਾਡਲ {version}): {items}।",
         "forecast_item": "{h} ਘੰਟਿਆਂ ਵਿੱਚ {value} (ਦਾਇਰਾ {low} ਤੋਂ {high})",

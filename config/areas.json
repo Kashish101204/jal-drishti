@@ -3,7 +3,7 @@
   "areas": [
     {
       "area_id": "area-01",
-      "name": "Pilot location (name to be set by the team)",
+      "name": "Pilot location",
       "devices": ["jd-node-01"]
     }
   ]
