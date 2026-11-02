@@ -3077,3 +3077,25 @@ Decision: `providers.gemini.model: gemini-3.5-flash-lite`, listed as free on Goo
 Consequences / follow-ups: Google says free-tier content may be used to improve its products, so this is
 stated to the team and belongs in the report. Free limits are low and can change; the code falls back to
 fixed text if they are hit. Grok and Groq were discussed: neither is supported, and they would need a proposal.
+
+---
+
+## Step S-30 — First real AI runs   (2026-11-02)
+Feature(s): F16, F17, F19 (HT-24)
+Blueprint sections: §8.1, §8.2, §8.3, §8.5
+Goal: Confirm the real model works, now that the team has added a Gemini key to `.env`.
+What was done (on the SYNTHETIC demo database; the key was read by the code and never shown):
+- `python -m backend.genai.g1_report --lang all --db data/synthetic/demo.sqlite`: English and Punjabi written by
+  gemini-3.5-flash-lite and passed the validator; Hindi failed it twice and fell back to the template. Its
+  errors were not captured. A second Hindi run passed first time, so the failure is intermittent; cause unknown.
+- Assistant, 4 questions (a throwaway script): "What does high TDS mean?" used search_guidelines and cited a
+  WHO document; "Can I drink this water?" showed the verdict first; "What is the latest pH?" used get_latest and
+  matched the data; a Hindi TDS-limit question used search_guidelines and gave 500 and 2000, matching IS 10500
+  Table 1. All passed the checks. 13 requests in total, by llm_log.
+- This is a smoke test, not a measurement: no pass rate, and the answers were read only by Claude Code.
+Files created / changed: architecture.md; docs/final_checklist.md; decisions.md. No code changed.
+Tests run: none; documents only. Last full run: 901 passed, 0 failed, 0 skipped (S-29).
+HUMAN TASKS raised: none. HT-24 closed.
+Status: DONE.
+
+No new decisions; implemented as specified in §8.1.

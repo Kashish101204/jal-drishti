@@ -272,10 +272,10 @@ jal-drishti/
 | F13 | Pollution classification | Should / If time | IMPLEMENTED (rule-based, P-22); ML part FUTURE WORK (dropped by the team, D-130) |
 | F14 | LSTM forecasting | If time | PROTOTYPE (pipeline and outputs built; evaluated on public Indian river data against baselines; no results on this node, which needs several weeks of logging, HT-30) |
 | F15 | COD proxy | If time (conditional) | FUTURE WORK (dropped by the team, D-130; no lab COD data) |
-| F16 | LLM client and G1 reports | Must | PROTOTYPE (built and tested with simulated LLM answers; first real API run HT-24 and native-speaker review HT-23 pending) |
-| F17 | Conversational assistant (G2) | Should | PROTOTYPE (built and tested with simulated LLM turns; tool-call correctness run HT-28 pending) |
+| F16 | LLM client and G1 reports | Must | PROTOTYPE (first real runs done with Gemini on synthetic data, 2026-11-02; validator pass rate and native-speaker review HT-23 pending) |
+| F17 | Conversational assistant (G2) | Should | PROTOTYPE (real tool calls worked on Gemini in a 4-question check, 2026-11-02; tool-call correctness run HT-28 pending) |
 | F18 | Anomaly explainer (G3) | Should | PROTOTYPE (built and tested with simulated LLM answers; no real LLM run yet, HT-24; Hindi and Punjabi texts and word lists in review, HT-23) |
-| F19 | RAG guidance (G4) | Should | PROTOTYPE (built; retrieval hit rate measured, 81 %; groundedness sheet exists; real LLM run HT-24 and manual check HT-33 pending) |
+| F19 | RAG guidance (G4) | Should | PROTOTYPE (built; retrieval hit rate measured, 81 %; real cited answers seen on Gemini; manual check HT-33 pending) |
 | F20 | Sensor-health assistant (G5) | Should | PROTOTYPE (built and tested with crafted faults and simulated LLM answers; knowledge base approved by the team, D-129; no real LLM run yet, HT-24) |
 | F21 | Voice notes (G6) | If time | FUTURE WORK (dropped by the team, D-130) |
 | F22 | PDF reports (EN / HI / PA) | Should | PROTOTYPE (built; numbers tested; rendering checked by Claude Code; native-speaker check HT-23 and Telegram delivery HT-26 pending) |
@@ -2096,7 +2096,7 @@ summaries and broadcasts go only to `TELEGRAM_TEST_GROUP_ID`. Chat IDs for `.env
 Closed in S-28, by the team's instruction of 2026-11-02 ("consider all documents to be approved",
 D-129): HT-18 (limits, checked by Claude Code against the text), HT-29 (knowledge base), HT-31
 (sources), HT-32 (notes). These were accepted without the team's line-by-line review. HT-05 closed:
-the blueprint PDF is in `docs/blueprint/`. Summary of what is left: `docs/final_checklist.md`.
+the blueprint PDF is in `docs/blueprint/`. HT-24 closed: key added, first real runs done (S-30). Summary of what is left: `docs/final_checklist.md`.
 
 Closed in S-01 (done by Claude Code at the team's request): HT-01 Python 3.11, HT-02 PlatformIO and
 firmware build, HT-03 Firebase CLI and Java installs, HT-06 legacy files (confirmed not available).
@@ -2200,13 +2200,6 @@ Open:
 - **HT-14 Repeatability and drift.** On three different days, measure buffer 6.86 for 5 minutes and
   run `window-stats` (SD = repeatability) and `validate`. Report the outputs; the drift per day is then
   computed and recorded.
-- **HT-24 First real G1 run (F16; about 15 minutes; costs a few cents).**
-  1. In the Anthropic Console, create an API key for this project and set a monthly spending
-     limit (for example USD 5).
-  2. In `.env` (never in chat), set `LLM_PROVIDER=claude` and `ANTHROPIC_API_KEY=<the key>`.
-  3. Run `python -m backend.genai.g1_report --device jd-node-01 --lang all` (at most 6 paid calls).
-  4. Tell Claude Code the three status lines (e.g. `[hi] written by ..., passed the validator`)
-     and whether each report reads correctly. The printed reports contain no secrets.
 - **HT-23 Native-speaker review of the Hindi and Punjabi texts (F16; about 30 minutes).** For each
   language, one fluent team member:
   1. Runs `python -m backend.genai.g1_report --lang hi --template-only` (then `--lang pa`) and
@@ -2361,3 +2354,4 @@ Open:
 | 2026-11-01 | S-27 | F19 document search: pypdf (P-26), multilingual embeddings, ChromaDB, re-ranking, citation check and fixed refusal; hit rate 79 % measured; draft notes; groundedness sheet; PROTOTYPE until HT-24/HT-31/HT-32/HT-33 |
 | 2026-11-02 | S-28 | Handover: F14 evaluated on public Indian river data, Holt-Winters fitting bug fixed, official CPCB table, documents approved and optional features dropped by the team, final checklist, demo script, README |
 | 2026-11-02 | S-29 | Fresh-clone check passed; Gemini free-tier model configured (not yet run with a real key); dashboard reads .env in demo mode too |
+| 2026-11-02 | S-30 | First real AI runs on Gemini, synthetic data: reports and assistant with tools work; not a measured pass rate |

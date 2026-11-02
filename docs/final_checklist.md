@@ -10,7 +10,7 @@ account, people, or physical work that Claude Code cannot do, and it has not bee
 | Every number in every output traces to the structured result | Done | Tests for G1, the PDF, alerts and the assistant (`test_reports_pdf.py`, `test_genai_report.py`, `test_assistant.py`). |
 | Verdicts come only from the IS 10500 engine; laboratory list always shown | Done | `test_compliance.py`, `test_dashboard.py`; ML and AI code never writes a verdict. |
 | ML results reported against baselines, including negative results | Part | Forecasting on public Indian river data, against 3 baselines, with the LSTM's losses reported (`docs/evaluation.md`). **Team:** detectors on real logs (HT-27); forecasting on this node (HT-30). |
-| GenAI validator pass rate, translation ratings and RAG groundedness measured | Part | Retrieval hit rate measured. **Team:** API key and paid runs (HT-24, HT-28), native-speaker ratings (HT-23), groundedness check (HT-33). |
+| GenAI validator pass rate, translation ratings and RAG groundedness measured | Part | Retrieval hit rate measured; first real AI runs done on Gemini, no pass rate measured yet. **Team:** evaluation runs (HT-28), native-speaker ratings (HT-23), groundedness check (HT-33). |
 | Telegram alerts demonstrated live, with cooldown, recovery and delivery log | Not yet | Built and tested with a fake channel. **Team:** bot and test group (HT-25, HT-26). |
 | Report updated: each feature marked; public and synthetic data labelled | Part | `architecture.md` section 4 is the source for those labels, and the data is labelled throughout. **Team:** the project report itself. |
 | Demo video recorded as a fallback | Not yet | `docs/demo_script.md` is ready; most of it runs without hardware or accounts. **Team:** record it. |
