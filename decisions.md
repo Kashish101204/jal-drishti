@@ -2963,3 +2963,85 @@ Decision:
 - The dashboard's search shows the documents' own words, with no LLM.
 Rationale: As much as code can enforce. Whether a sentence is faithful to a passage needs a person,
 which is the §8.5 manual groundedness check (HT-33).
+
+---
+
+## Step S-28 — Handover: public-data forecasting, approvals, dropped features   (2026-11-02)
+Feature(s): F14; F19; F20; F07; F24 (handover); F13 ML, F15, F21 dropped
+Blueprint sections: §7.4, §7.6, §8.5, §12.4, §13.2; CLAUDE.md §8
+Goal: The team's instruction, 2026-11-02: "consider all documents to be approved, drop any optional
+features and finish the project as soon as possible".
+What was done:
+- P-27's outcome changed: the team approved USGS data, then asked for Indian data instead ("on kaggle or
+  anything else try to find indian data source"). No USGS data was downloaded (D-128).
+- Searched Kaggle, Zenodo, Figshare, IEEE DataPort and CPCB. Used: hourly data from Indian river stations on
+  Kaggle. Rejected, and reasons:
+  - IEEE DataPort, Jharkhand: paid subscription, and daily records;
+  - Kaggle Ganga and Sangam: mean pH 9.9, up to 14, no turbidity (downloaded, inspected, deleted);
+  - the other Indian sets found: yearly or sampled, too coarse for 1 to 6 hour forecasts.
+- `scripts/evaluate_forecast_public.py` runs the existing pipeline on 5 stations, chosen by a rule fixed
+  before any model ran. All 5 are reported in `docs/evaluation.md`. No model is saved.
+- **Bug found by reading the results:** Holt-Winters scored exactly the same as persistence. If the training
+  part ended in a gap, there was nothing to fit, so it silently fell back to the last value. Fixed
+  (fits on the longest unbroken stretch), test added, and the evaluation rerun. S-24's synthetic run had no
+  gaps and did not show it. The earlier numbers were never published.
+- Official CPCB criteria found at cpcb.gov.in, replacing the unofficial copy, which was deleted. A second
+  PDF there, named "Primary Water Quality Criteria", is really a coal-mines notice and was not kept.
+  cpcb.nic.in had looked unreachable because of how my first request was made.
+- Potability dataset compared with Kaggle's own file: byte-identical; licence CC0-1.0.
+- IS 10500: Table 1 values and all 44 not-assessed names checked against the text by Claude Code.
+- Approvals applied (D-129); optional features dropped (D-130); index rebuilt; retrieval remeasured.
+- Handover: `docs/final_checklist.md`, `docs/demo_script.md`, README; blueprint PDF placed in
+  `docs/blueprint/`.
+- Tests that described the drafts were changed because the behaviour changed by the team's decision: the
+  knowledge base and notes are now approved; the CPCB document is official; a new test still checks the
+  draft warning. Two questions about CPCB were added to the F19 set.
+Files created / changed:
+- Created: scripts/evaluate_forecast_public.py; tests/test_forecast_public.py; docs/final_checklist.md;
+  docs/demo_script.md; docs/blueprint/JAL-DRISHTI_Software_Blueprint.pdf.
+- Changed: backend/ml/forecast/baselines.py, train.py; backend/genai/rag/documents.py; dashboard/views.py;
+  config/limits_is10500.json, maintenance_kb.yaml; docs/guidance/parameter_notes.md; docs/evaluation.md;
+  data/public/SOURCES.json, README.md; data/labelled/guidance_questions.json; README.md;
+  tests/test_rag.py, test_public_sources.py, test_sensor_health.py, test_dashboard.py, test_forecast.py;
+  architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows):
+- `REQUIRE_EMULATOR=1 pytest -q` → 900 passed, 0 failed, 0 skipped.
+- `ruff check .` → All checks passed; `black .` → clean.
+- `python -m scripts.evaluate_rag --write --sheet` → hit rate 29/36, refused 6/8.
+- `python -m scripts.evaluate_forecast_public` → results in `docs/evaluation.md`.
+HUMAN TASKS raised: none. Closed by instruction: HT-18, HT-29, HT-31, HT-32. Closed: HT-05.
+Status: PARTIAL. The software is complete apart from dropped features. Items only the team can do are
+listed in `docs/final_checklist.md`.
+
+### D-128 — Indian public data for the forecasting evaluation
+Type: APPROVED (team, 2026-11-02; replaces the USGS source of P-27; Kaggle and CPCB data are named in
+CLAUDE.md §8)
+Decision:
+- Kaggle `durvadongre/water-quality-india` (CC BY-SA 4.0): hourly, about 6 months, 40 stations.
+- Same pipeline, with hourly steps: 48 in and 6 out (§7.4's example), a test forecast every hour, a daily
+  season of 24.
+- Targets: pH, and TDS estimated from `ec` with the project's factor. No turbidity: the data has none (its
+  notes describe `wtb` as a temperature baseline).
+- Cleaning: the §5.2 physical range, and values unchanged for 6 hours or more removed.
+- Stations, fixed before any model ran: at least 3000 rows, at most 10 % repeated hours, the 5 longest, at
+  most 2 per state. All reported.
+- Labelled "public data, prototyping only; not this project's water". No model is saved, so none can
+  forecast this node.
+Consequences / follow-ups: Provenance is a Kaggle upload with CPCB-style codes, not checked against CPCB.
+Location labels are inconsistent, so the per-state limit is only approximate. Times are assumed to be IST.
+
+### D-129 — Documents approved by the team
+Type: APPROVED (team, 2026-11-02: "consider all documents to be approved"). Supersedes the review conditions
+of D-105 and D-125.
+Decision: `draft: false` for the knowledge base and the notes; the notes are indexed; `verified_against_standard`
+true, limits version v2.
+Rationale: The team's call. For the record: the team did not review these line by line. Claude Code wrote the
+knowledge base and notes, and carried out the IS 10500 check itself. Native-speaker review (HT-23) is not a
+document approval and stays open.
+
+### D-130 — Optional features dropped
+Type: APPROVED (team, 2026-11-02: "drop any optional features"). CLAUDE.md §3.1 requires consultation to drop a
+feature; this is the team's own instruction.
+Decision: FUTURE WORK: F13 ML classifier, F15 COD proxy, F21 voice notes, the SMS adapter demo, OTA updates.
+"Should" features stay, as they are built.
+Consequences / follow-ups: The Analytics page and docs say so; the disabled SMS stub remains.

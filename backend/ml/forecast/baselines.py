@@ -30,6 +30,14 @@ def _trailing_run(values: np.ndarray) -> np.ndarray:
     return values[missing[-1] + 1 :] if missing.size else values
 
 
+def _longest_run(values: np.ndarray) -> np.ndarray:
+    """The longest stretch without a missing value, to fit the parameters on."""
+    missing = np.flatnonzero(np.isnan(values))
+    edges = np.concatenate(([-1], missing, [len(values)]))
+    i = int(np.argmax(np.diff(edges)))
+    return values[edges[i] + 1 : edges[i + 1]]
+
+
 class HoltWinters:
     """Holt-Winters with an additive damped trend and, with at least two days of history, an
     additive daily season (§7.4). The smoothing parameters are fitted once on the training part;
@@ -56,7 +64,7 @@ class HoltWinters:
         )
 
     def fit(self, train: np.ndarray) -> HoltWinters:
-        y = _trailing_run(np.asarray(train, dtype=float))[-self.history_steps :]
+        y = _longest_run(np.asarray(train, dtype=float))[-self.history_steps :]
         options = [False] + ([True] if len(y) >= 2 * self.season_steps else [])
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # statsmodels convergence notes

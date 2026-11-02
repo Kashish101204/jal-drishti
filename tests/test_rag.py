@@ -305,17 +305,17 @@ def test_a_reviewed_notes_file_is_loaded_and_a_missing_pdf_is_reported(tmp_path)
     assert any("missing" in s for s in skipped)
 
 
-def test_the_cpcb_copy_stays_out_until_checked():
+def test_the_cpcb_document_is_the_official_one():
     from scripts.fetch_public_sources import MANIFEST
 
     cpcb = next(s for s in load_manifest(MANIFEST) if "cpcb/" in s.path)
-    assert cpcb.blocked_until == "HT-31"
+    assert cpcb.official_copy and "cpcb.gov.in" in cpcb.url and not cpcb.blocked_until
     assert all(s.short_name for s in load_manifest(MANIFEST) if s.use == "F19")
 
 
-def test_the_draft_notes_are_marked_and_sourced():
+def test_the_notes_are_approved_and_sourced():
     notes = read_notes(NOTES_PATH)
-    assert notes.draft is True  # not cited until the team reviews them
+    assert notes.draft is False  # approved by the team's instruction, D-129
     assert {"pH", "TDS", "Turbidity", "Temperature"} <= set(notes.sections)
     for name, body in notes.sections.items():
         assert "Source:" in body, name

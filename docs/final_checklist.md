@@ -1,0 +1,39 @@
+# Final checklist (blueprint §13.2)
+
+Status on 2026-11-02. "Done" means it was checked and the evidence is named. "Team" means it needs hardware, an
+account, people, or physical work that Claude Code cannot do, and it has not been reported as done.
+
+| §13.2 item | Status | Evidence, or what is left |
+|---|---|---|
+| Firmware passes the offline test; credentials out of the repository | Part | Builds and host tests run in CI; secrets scan runs in CI; `config.h` and `.env` are git-ignored. **Team:** the §3.4 acceptance tests (HT-21). |
+| Calibration coefficients and reference data stored and documented | Part | Calculations, storage and tools are built and tested. **Team:** real buffer and reference-solution measurements (HT-15, HT-11, HT-12, HT-14). |
+| Every number in every output traces to the structured result | Done | Tests for G1, the PDF, alerts and the assistant (`test_reports_pdf.py`, `test_genai_report.py`, `test_assistant.py`). |
+| Verdicts come only from the IS 10500 engine; laboratory list always shown | Done | `test_compliance.py`, `test_dashboard.py`; ML and AI code never writes a verdict. |
+| ML results reported against baselines, including negative results | Part | Forecasting on public Indian river data, against 3 baselines, with the LSTM's losses reported (`docs/evaluation.md`). **Team:** detectors on real logs (HT-27); forecasting on this node (HT-30). |
+| GenAI validator pass rate, translation ratings and RAG groundedness measured | Part | Retrieval hit rate measured. **Team:** API key and paid runs (HT-24, HT-28), native-speaker ratings (HT-23), groundedness check (HT-33). |
+| Telegram alerts demonstrated live, with cooldown, recovery and delivery log | Not yet | Built and tested with a fake channel. **Team:** bot and test group (HT-25, HT-26). |
+| Report updated: each feature marked; public and synthetic data labelled | Part | `architecture.md` section 4 is the source for those labels, and the data is labelled throughout. **Team:** the project report itself. |
+| Demo video recorded as a fallback | Not yet | `docs/demo_script.md` is ready; most of it runs without hardware or accounts. **Team:** record it. |
+
+## Standards and limits (§13.2)
+
+| Check | Status |
+|---|---|
+| IS 10500:2012 values | Table 1 limits and the not-assessed names were checked against the text; accepted by the team. Any later BIS amendments are not included. |
+| WQI class boundaries | Not checked against a primary source. |
+| Benson-Krause coefficients | Not checked against a primary source (HT-17). |
+| API free-tier and pricing terms | Not checked. |
+
+## Features
+
+| Status | Features |
+|---|---|
+| IMPLEMENTED | F00, F02, F03, F05, F08, F09, F12, F13 (rule-based) |
+| PROTOTYPE: built and tested, real-world check pending | F01, F04, F06, F07, F10, F11, F14, F16, F17, F18, F19, F20, F22 |
+| PARTIAL | F23 (tests done; team ratings and live results pending), F24 (this handover; fresh-clone check below) |
+| FUTURE WORK: dropped by the team, 2026-11-02 | F13 ML classifier, F15 COD proxy, F21 voice notes, SMS adapter demo, OTA updates |
+
+## Fresh-clone check
+
+See the last step in `decisions.md`: the repository was cloned into an empty folder and set up
+using only the README.

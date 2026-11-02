@@ -255,7 +255,6 @@ def test_admin_page_saves_a_checklist_and_closes_it(faulty_db):
     at = run_page(faulty_db, "Admin")
     shown = " ".join(t.value for t in at.text)
     assert "Sensor check: TDS" in shown and "TDS probe out of the water or dry" in shown
-    assert any("DRAFT" in w.value for w in at.warning)  # HT-29
     at.button(key="save-tds").click().run(timeout=60)
     assert any("entry #1" in s.value for s in at.success)
 
@@ -393,3 +392,12 @@ def test_assistant_page_searches_the_guidelines_with_citations(demo_db, monkeypa
     at.text_input(key="guideline_query").input("zebra")
     at.button(key="guideline_search").click().run(timeout=60)
     assert any("Not covered" in i.value for i in at.info)
+
+
+def test_admin_page_warns_about_a_draft_knowledge_base(faulty_db, monkeypatch):
+    from backend.genai.sensor_health import load_kb
+    from dashboard import views
+
+    monkeypatch.setattr(views, "load_kb", lambda: load_kb().model_copy(update={"draft": True}))
+    at = run_page(faulty_db, "Admin")
+    assert any("DRAFT" in w.value for w in at.warning)

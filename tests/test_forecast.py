@@ -159,6 +159,18 @@ def test_holt_winters_follows_a_daily_cycle():
     assert np.abs(forecast - actual).mean() < np.abs(persistence - actual).mean()
 
 
+def test_holt_winters_is_fitted_even_if_the_training_part_ends_in_a_gap():
+    """Found on real data: a gap at the end left nothing to fit, so "Holt-Winters" silently became
+    persistence and its scores were identical."""
+    values = 300 + 40 * np.sin(2 * np.pi * np.arange(144 * 5) * STEP / 86_400)
+    train = values[: 144 * 4].copy()
+    train[-3:] = np.nan
+    hw = baselines.HoltWinters(season_steps=144, history_steps=1008).fit(train)
+    assert hw.seasonal
+    forecast = hw.forecast(values[: 144 * 4], 36)
+    assert not np.allclose(forecast, forecast[0])  # not "the last value, repeated"
+
+
 def test_holt_winters_without_enough_history_uses_the_last_value():
     hw = baselines.HoltWinters(season_steps=144, history_steps=1008).fit(np.arange(200.0))
     assert hw.forecast(np.array([np.nan, 5.0, 6.0]), 4).tolist() == [6.0] * 4

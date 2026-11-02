@@ -69,8 +69,8 @@ def case_for(cases, sensor):
 # --- the knowledge base ------------------------------------------------------------------------
 
 
-def test_knowledge_base_is_valid_and_marked_as_a_draft_for_the_team():
-    assert KB.draft is True  # HT-29: the team reviews it
+def test_knowledge_base_is_valid_and_approved():
+    assert KB.draft is False  # approved by the team's instruction, D-129
     assert len({e.id for e in KB.entries}) == len(KB.entries)
     tds_zero = {e.id for e in KB.entries if {"flatline", "reads_zero"} <= set(e.symptoms)}
     assert {"tds_probe_dry", "tds_signal_wire", "tds_module_power"} <= tds_zero  # §8.6 example

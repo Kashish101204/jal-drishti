@@ -30,6 +30,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import torch
 
 from backend import store
@@ -99,6 +100,13 @@ def load_prepared(
             or 0
         )
     raw = prep.load_values(conn, device_id, s.targets[target], target, 0, end_ts)
+    return prepare_series(raw, device_id, target, s, thresholds.health_day_utc_offset_s)
+
+
+def prepare_series(
+    raw: pd.Series, device_id: str, target: str, s: ForecastSettings, utc_offset_s: int
+) -> Prepared:
+    """Steps, short gaps, split, scaler and windows, from readings by UTC time. NaN = not usable."""
     readings = int(raw.notna().sum())
     days = float(raw.dropna().index.max() - raw.dropna().index.min()) / 86_400 if readings else 0.0
     series = prep.fill_short_gaps(prep.resample(raw, s.step_s), s.max_gap_steps)
@@ -106,7 +114,7 @@ def load_prepared(
     split = prep.chronological_split(len(values), s.train_fraction, s.validation_fraction)
     scaler = prep.Scaler.fit(values[split.train]) if split.train.stop else prep.Scaler(0.0, 1.0)
     scaled = scaler.transform(values)
-    feats = prep.hour_features(times, thresholds.health_day_utc_offset_s)
+    feats = prep.hour_features(times, utc_offset_s)
 
     def windows(part: slice, stride: int) -> Windows:
         return prep.make_windows(
@@ -343,18 +351,27 @@ def retrain_if_due(
     return summary
 
 
-def evaluation_markdown(results: dict[str, Evaluation | str], device_id: str, source: str) -> str:
+def evaluation_markdown(
+    results: dict[str, Evaluation | str],
+    device_id: str,
+    source: str,
+    labels: dict[str, str] | None = None,
+) -> str:
     """The results table for docs/evaluation.md (§7.4: "Report MAE and RMSE for every model and
     horizon; an LSTM that does not beat persistence should be reported as such")."""
-    label = "real data" if source == "real" else "SYNTHETIC test data, not a result"
+    label = {
+        "real": "real data",
+        "public": "public data, prototyping only; not this project's water",
+    }.get(source, "SYNTHETIC test data, not a result")
+    names = {**LABEL, **(labels or {})}
     lines = [f"### F14 forecasting: {device_id} ({label})", ""]
     for target, r in results.items():
         if isinstance(r, str):
-            lines += [f"**{LABEL[target]}:** {r}.", ""]
+            lines += [f"**{names[target]}:** {r}.", ""]
             continue
         dp = SHOWN_DP[target]
         lines.append(
-            f"**{LABEL[target]}:** {r.readings} readings over {r.days:.1f} days "
+            f"**{names[target]}:** {r.readings} readings over {r.days:.1f} days "
             f"({ist_text(r.data_start)} to {ist_text(r.data_end)}); {r.n_train} training, "
             f"{r.n_validation} validation and {r.n_test} test windows; LSTM trained for "
             f"{r.epochs} epochs."

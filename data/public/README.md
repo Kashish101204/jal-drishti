@@ -11,5 +11,5 @@ some are not ours to redistribute. To get them on a fresh clone:
 - `datasets/`: public data, **prototyping only** (CLAUDE.md §8, blueprint §7.6). They say nothing
   about this project's water or sensors and are never used for claimed accuracy.
 
-Open checks are in `architecture.md` section 11 (HT-31). In particular, the CPCB document is not
-the official text, and must be compared with the CPCB page before it is cited.
+`datasets/kaggle_india_hourly/` is what the forecasting evaluation uses
+(`python -m scripts.evaluate_forecast_public`). The other two datasets are not used by any code.

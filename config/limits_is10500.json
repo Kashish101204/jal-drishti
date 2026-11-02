@@ -1,8 +1,8 @@
 {
-  "_comment": "IS 10500:2012 drinking-water limits used by the compliance engine (F07, blueprint §6.1). Values are from blueprint §6.1; the not_assessed list is built from the IS 10500:2012 tables (P-12, decisions.md D-045). verified_against_standard stays false until the team has checked every entry against the IS 10500:2012 text (HUMAN TASK HT-18). Bump `version` whenever anything here changes.",
-  "version": "is10500-2012-v1",
+  "_comment": "IS 10500:2012 drinking-water limits used by the compliance engine (F07, blueprint §6.1). Values are from blueprint §6.1; the not_assessed list is built from the IS 10500:2012 tables (P-12, decisions.md D-045). verified_against_standard: Table 1 values and the not_assessed names were checked against the IS 10500:2012 text by Claude Code, and the team accepted this on 2026-11-02 (decisions.md D-129); later BIS amendments are not included. Bump `version` whenever anything here changes.",
+  "version": "is10500-2012-v2",
   "standard": "IS 10500:2012",
-  "verified_against_standard": false,
+  "verified_against_standard": true,
   "parameters": {
     "ph": {
       "is_table": "Table 1",

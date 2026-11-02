@@ -1,13 +1,13 @@
 ---
-draft: true # DRAFT by Claude Code: not indexed or cited until the team reviews it (HT-32) and sets false
-version: notes-2026-11-01
+draft: false # written by Claude Code from the fetched documents; approved by the team's instruction, 2026-11-02
+version: notes-2026-11-02
 ---
 
 Short notes on what each measured parameter means and what households can do (blueprint §8.5, the
 curated part of the document search). Everything below comes only from the documents listed in
 `data/public/SOURCES.json`; each section names its sources.
 
-**Gaps for the team (HT-32).** The fetched documents do not cover these, so they are deliberately
+**Known gaps.** The fetched documents do not cover these, so they are deliberately
 NOT stated below. Add them only with a source you can cite:
 
 - what household treatment does and does not do for TDS (the blueprint's own example of advice that

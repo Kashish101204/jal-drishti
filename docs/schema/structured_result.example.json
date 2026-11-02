@@ -60,7 +60,7 @@
     }
   ],
   "standard": "IS 10500:2012",
-  "limits_version": "is10500-2012-v1",
+  "limits_version": "is10500-2012-v2",
   "compliance": [
     {
       "parameter": "ph",

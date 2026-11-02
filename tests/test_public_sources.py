@@ -50,14 +50,15 @@ def test_the_manifest_covers_what_the_blueprint_names():
     assert any(p.startswith("datasets/potability/") for p in paths)  # CLAUDE.md §8 Kaggle
     for item in items:
         assert item.url.startswith("https://") and len(item.sha256) == 64
-        assert item.licence and item.publisher and item.retrieved == "2026-11-01"
+        assert item.licence and item.publisher and item.retrieved.startswith("2026-11-")
 
 
 def test_copies_that_are_not_official_say_so():
     unofficial = [i for i in load_manifest(MANIFEST) if not i.official_copy]
     names = {i.path for i in unofficial}
-    assert "guidelines/cpcb/primary_water_quality_criteria_ielrc.pdf" in names
+    assert "guidelines/is10500/is.10500.2012.pdf" in names
     assert "datasets/potability/water_potability.csv" in names
+    assert "datasets/kaggle_india_hourly/source.zip" in names
     assert all(i.note for i in unofficial)
 
 

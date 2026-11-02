@@ -39,3 +39,231 @@ script once at least 48 h of real logs exist.
 - Missed: en05, en23, hi01, hi02, hi04, pa01, pa02.
 - Answered although not covered: no05, no06.
 - Limits: Claude Code wrote the questions and expected pages, and chose the threshold on this same set, so this is optimistic. Hit rate is retrieval only; answer groundedness needs the team's manual check.
+
+## F19 guidance search: retrieval (2026-11-02)
+
+- Corpus: 84 chunks; embedding model `intfloat/multilingual-e5-small`; top 4, minimum similarity 0.8.
+- Retrieval hit rate: 29/36 = 81% (en 24/26, hi 3/6, pa 2/4).
+- Refused when not covered: 6/8.
+- Missed: en05, en23, hi01, hi02, hi04, pa01, pa02.
+- Answered although not covered: no05, no06.
+- Limits: Claude Code wrote the questions and expected pages, and chose the threshold on this same set, so this is optimistic. Hit rate is retrieval only; answer groundedness needs the team's manual check.
+
+## F14 forecasting on public Indian river data (2026-11-02)
+
+Public hourly data from Indian river stations (Kaggle `durvadongre/water-quality-india`, CC BY-SA 4.0, with CPCB-style station codes; not checked against CPCB). Prototyping only: it says nothing about this project's sensors or water. Stations were chosen by a rule fixed before any model ran: at least 3000 rows, at most 10% repeated hours, the 5 longest, at most 2 per state. All are reported.
+
+| target | horizon | LSTM beat persistence | beat moving average | beat Holt-Winters |
+|---|---|---|---|---|
+| pH | 1 h | 0 of 5 | 4 of 5 | 1 of 5 |
+| pH | 3 h | 2 of 5 | 3 of 5 | 2 of 5 |
+| pH | 6 h | 3 of 5 | 3 of 5 | 3 of 5 |
+| TDS estimated from conductivity (mg/L) | 1 h | 0 of 5 | 1 of 5 | 0 of 5 |
+| TDS estimated from conductivity (mg/L) | 3 h | 1 of 5 | 3 of 5 | 2 of 5 |
+| TDS estimated from conductivity (mg/L) | 6 h | 3 of 5 | 3 of 5 | 4 of 5 |
+
+### F14 forecasting: JH/11812 (JH82_Birsa Pool, Damodar River Bank,Pathardih) (public data, prototyping only; not this project's water)
+
+**pH:** 3749 readings over 179.8 days (16 Sep 2025, 21:30 IST to 15 Mar 2026, 17:30 IST); 2744 training, 594 validation and 185 test windows; LSTM trained for 41 epochs.
+
+| model | horizon | MAE | RMSE | forecasts |
+|---|---|---|---|---|
+| persistence | 1 h | 0.071 | 0.105 | 185 |
+| persistence | 3 h | 0.159 | 0.221 | 185 |
+| persistence | 6 h | 0.255 | 0.346 | 185 |
+| moving_average | 1 h | 0.157 | 0.217 | 185 |
+| moving_average | 3 h | 0.224 | 0.307 | 185 |
+| moving_average | 6 h | 0.292 | 0.398 | 185 |
+| holt_winters | 1 h | 0.086 | 0.115 | 185 |
+| holt_winters | 3 h | 0.143 | 0.193 | 185 |
+| holt_winters | 6 h | 0.204 | 0.263 | 185 |
+| lstm | 1 h | 0.099 | 0.133 | 185 |
+| lstm | 3 h | 0.158 | 0.207 | 185 |
+| lstm | 6 h | 0.216 | 0.261 | 185 |
+
+LSTM beats persistence (lower test RMSE): 1 h no, 3 h yes, 6 h yes.
+
+**TDS estimated from conductivity (mg/L):** 3749 readings over 179.8 days (16 Sep 2025, 21:30 IST to 15 Mar 2026, 17:30 IST); 2744 training, 594 validation and 185 test windows; LSTM trained for 57 epochs.
+
+| model | horizon | MAE | RMSE | forecasts |
+|---|---|---|---|---|
+| persistence | 1 h | 1.6 | 2.2 | 185 |
+| persistence | 3 h | 2.5 | 3.3 | 185 |
+| persistence | 6 h | 3.0 | 3.8 | 185 |
+| moving_average | 1 h | 2.4 | 2.9 | 185 |
+| moving_average | 3 h | 2.9 | 3.6 | 185 |
+| moving_average | 6 h | 3.2 | 4.1 | 185 |
+| holt_winters | 1 h | 1.7 | 2.4 | 185 |
+| holt_winters | 3 h | 2.5 | 3.4 | 185 |
+| holt_winters | 6 h | 2.9 | 4.0 | 185 |
+| lstm | 1 h | 3.0 | 3.6 | 185 |
+| lstm | 3 h | 3.0 | 3.7 | 185 |
+| lstm | 6 h | 2.8 | 3.7 | 185 |
+
+LSTM beats persistence (lower test RMSE): 1 h no, 3 h no, 6 h yes.
+
+
+### F14 forecasting: JH/11813 (JH83_Sahebganj) (public data, prototyping only; not this project's water)
+
+**pH:** 3733 readings over 179.8 days (16 Sep 2025, 21:30 IST to 15 Mar 2026, 17:30 IST); 2811 training, 594 validation and 185 test windows; LSTM trained for 14 epochs.
+
+| model | horizon | MAE | RMSE | forecasts |
+|---|---|---|---|---|
+| persistence | 1 h | 0.021 | 0.025 | 185 |
+| persistence | 3 h | 0.028 | 0.037 | 185 |
+| persistence | 6 h | 0.030 | 0.039 | 185 |
+| moving_average | 1 h | 0.023 | 0.031 | 185 |
+| moving_average | 3 h | 0.027 | 0.035 | 185 |
+| moving_average | 6 h | 0.028 | 0.035 | 185 |
+| holt_winters | 1 h | 0.025 | 0.033 | 185 |
+| holt_winters | 3 h | 0.033 | 0.044 | 185 |
+| holt_winters | 6 h | 0.037 | 0.049 | 185 |
+| lstm | 1 h | 0.023 | 0.030 | 185 |
+| lstm | 3 h | 0.027 | 0.035 | 185 |
+| lstm | 6 h | 0.028 | 0.036 | 185 |
+
+LSTM beats persistence (lower test RMSE): 1 h no, 3 h yes, 6 h yes.
+
+**TDS estimated from conductivity (mg/L):** 3733 readings over 179.8 days (16 Sep 2025, 21:30 IST to 15 Mar 2026, 17:30 IST); 2811 training, 594 validation and 185 test windows; LSTM trained for 29 epochs.
+
+| model | horizon | MAE | RMSE | forecasts |
+|---|---|---|---|---|
+| persistence | 1 h | 1.5 | 1.8 | 185 |
+| persistence | 3 h | 1.8 | 2.3 | 185 |
+| persistence | 6 h | 1.8 | 2.4 | 185 |
+| moving_average | 1 h | 1.4 | 1.7 | 185 |
+| moving_average | 3 h | 1.5 | 1.9 | 185 |
+| moving_average | 6 h | 1.6 | 2.1 | 185 |
+| holt_winters | 1 h | 1.8 | 2.4 | 185 |
+| holt_winters | 3 h | 2.1 | 2.8 | 185 |
+| holt_winters | 6 h | 2.2 | 2.9 | 185 |
+| lstm | 1 h | 5.6 | 6.8 | 185 |
+| lstm | 3 h | 6.0 | 7.2 | 185 |
+| lstm | 6 h | 6.2 | 7.5 | 185 |
+
+LSTM beats persistence (lower test RMSE): 1 h no, 3 h no, 6 h no.
+
+
+### F14 forecasting: BR/11819 (BH72_River Ganga at Chausa, U/s of Buxar ) (public data, prototyping only; not this project's water)
+
+**pH:** 3722 readings over 179.8 days (16 Sep 2025, 21:30 IST to 15 Mar 2026, 17:30 IST); 2304 training, 362 validation and 174 test windows; LSTM trained for 36 epochs.
+
+| model | horizon | MAE | RMSE | forecasts |
+|---|---|---|---|---|
+| persistence | 1 h | 0.059 | 0.105 | 174 |
+| persistence | 3 h | 0.119 | 0.189 | 174 |
+| persistence | 6 h | 0.154 | 0.221 | 174 |
+| moving_average | 1 h | 0.102 | 0.155 | 174 |
+| moving_average | 3 h | 0.127 | 0.187 | 174 |
+| moving_average | 6 h | 0.152 | 0.212 | 174 |
+| holt_winters | 1 h | 0.094 | 0.136 | 174 |
+| holt_winters | 3 h | 0.164 | 0.223 | 174 |
+| holt_winters | 6 h | 0.212 | 0.276 | 174 |
+| lstm | 1 h | 0.100 | 0.143 | 174 |
+| lstm | 3 h | 0.137 | 0.207 | 174 |
+| lstm | 6 h | 0.140 | 0.205 | 174 |
+
+LSTM beats persistence (lower test RMSE): 1 h no, 3 h no, 6 h yes.
+
+**TDS estimated from conductivity (mg/L):** 3722 readings over 179.8 days (16 Sep 2025, 21:30 IST to 15 Mar 2026, 17:30 IST); 2304 training, 362 validation and 174 test windows; LSTM trained for 16 epochs.
+
+| model | horizon | MAE | RMSE | forecasts |
+|---|---|---|---|---|
+| persistence | 1 h | 2.9 | 5.6 | 174 |
+| persistence | 3 h | 6.7 | 11.1 | 174 |
+| persistence | 6 h | 9.2 | 13.6 | 174 |
+| moving_average | 1 h | 6.3 | 9.3 | 174 |
+| moving_average | 3 h | 8.3 | 11.9 | 174 |
+| moving_average | 6 h | 9.1 | 12.3 | 174 |
+| holt_winters | 1 h | 4.1 | 6.9 | 174 |
+| holt_winters | 3 h | 7.3 | 11.3 | 174 |
+| holt_winters | 6 h | 8.9 | 12.7 | 174 |
+| lstm | 1 h | 8.4 | 10.8 | 174 |
+| lstm | 3 h | 8.6 | 11.3 | 174 |
+| lstm | 6 h | 8.8 | 11.4 | 174 |
+
+LSTM beats persistence (lower test RMSE): 1 h no, 3 h no, 6 h yes.
+
+
+### F14 forecasting: BR/11804 (BH73_Bridge on Ghagra near Manjhi, Chappra) (public data, prototyping only; not this project's water)
+
+**pH:** 3663 readings over 179.8 days (16 Sep 2025, 21:30 IST to 15 Mar 2026, 17:30 IST); 2135 training, 535 validation and 166 test windows; LSTM trained for 40 epochs.
+
+| model | horizon | MAE | RMSE | forecasts |
+|---|---|---|---|---|
+| persistence | 1 h | 0.099 | 0.142 | 166 |
+| persistence | 3 h | 0.215 | 0.263 | 166 |
+| persistence | 6 h | 0.362 | 0.437 | 166 |
+| moving_average | 1 h | 0.231 | 0.274 | 166 |
+| moving_average | 3 h | 0.328 | 0.392 | 166 |
+| moving_average | 6 h | 0.435 | 0.537 | 166 |
+| holt_winters | 1 h | 0.099 | 0.149 | 166 |
+| holt_winters | 3 h | 0.180 | 0.250 | 166 |
+| holt_winters | 6 h | 0.307 | 0.419 | 166 |
+| lstm | 1 h | 0.128 | 0.175 | 166 |
+| lstm | 3 h | 0.223 | 0.283 | 166 |
+| lstm | 6 h | 0.381 | 0.461 | 166 |
+
+LSTM beats persistence (lower test RMSE): 1 h no, 3 h no, 6 h no.
+
+**TDS estimated from conductivity (mg/L):** 3669 readings over 179.8 days (16 Sep 2025, 21:30 IST to 15 Mar 2026, 17:30 IST); 2194 training, 535 validation and 166 test windows; LSTM trained for 81 epochs.
+
+| model | horizon | MAE | RMSE | forecasts |
+|---|---|---|---|---|
+| persistence | 1 h | 1.4 | 5.7 | 166 |
+| persistence | 3 h | 3.4 | 10.2 | 166 |
+| persistence | 6 h | 6.0 | 14.7 | 166 |
+| moving_average | 1 h | 3.6 | 9.5 | 166 |
+| moving_average | 3 h | 5.4 | 12.8 | 166 |
+| moving_average | 6 h | 7.7 | 16.6 | 166 |
+| holt_winters | 1 h | 4.4 | 9.4 | 166 |
+| holt_winters | 3 h | 6.5 | 12.9 | 166 |
+| holt_winters | 6 h | 9.6 | 17.5 | 166 |
+| lstm | 1 h | 5.5 | 10.6 | 166 |
+| lstm | 3 h | 6.5 | 11.9 | 166 |
+| lstm | 6 h | 7.5 | 13.4 | 166 |
+
+LSTM beats persistence (lower test RMSE): 1 h no, 3 h no, 6 h yes.
+
+
+### F14 forecasting: UK/11811 (BH81_Road Bridge on Gandak, Hajipur) (public data, prototyping only; not this project's water)
+
+**pH:** 3656 readings over 179.8 days (16 Sep 2025, 21:30 IST to 15 Mar 2026, 17:30 IST); 1964 training, 462 validation and 164 test windows; LSTM trained for 11 epochs.
+
+| model | horizon | MAE | RMSE | forecasts |
+|---|---|---|---|---|
+| persistence | 1 h | 0.033 | 0.044 | 164 |
+| persistence | 3 h | 0.051 | 0.067 | 164 |
+| persistence | 6 h | 0.059 | 0.074 | 164 |
+| moving_average | 1 h | 0.043 | 0.054 | 164 |
+| moving_average | 3 h | 0.049 | 0.063 | 164 |
+| moving_average | 6 h | 0.054 | 0.070 | 164 |
+| holt_winters | 1 h | 0.041 | 0.062 | 164 |
+| holt_winters | 3 h | 0.057 | 0.080 | 164 |
+| holt_winters | 6 h | 0.061 | 0.087 | 164 |
+| lstm | 1 h | 0.090 | 0.103 | 164 |
+| lstm | 3 h | 0.099 | 0.112 | 164 |
+| lstm | 6 h | 0.098 | 0.113 | 164 |
+
+LSTM beats persistence (lower test RMSE): 1 h no, 3 h no, 6 h no.
+
+**TDS estimated from conductivity (mg/L):** 3623 readings over 179.8 days (16 Sep 2025, 21:30 IST to 15 Mar 2026, 17:30 IST); 1807 training, 399 validation and 164 test windows; LSTM trained for 31 epochs.
+
+| model | horizon | MAE | RMSE | forecasts |
+|---|---|---|---|---|
+| persistence | 1 h | 0.4 | 0.5 | 164 |
+| persistence | 3 h | 0.7 | 0.9 | 164 |
+| persistence | 6 h | 0.9 | 1.1 | 164 |
+| moving_average | 1 h | 0.6 | 0.8 | 164 |
+| moving_average | 3 h | 0.8 | 0.9 | 164 |
+| moving_average | 6 h | 1.0 | 1.1 | 164 |
+| holt_winters | 1 h | 0.3 | 0.5 | 164 |
+| holt_winters | 3 h | 0.6 | 1.1 | 164 |
+| holt_winters | 6 h | 0.9 | 1.6 | 164 |
+| lstm | 1 h | 0.4 | 0.6 | 164 |
+| lstm | 3 h | 0.6 | 0.8 | 164 |
+| lstm | 6 h | 1.0 | 1.2 | 164 |
+
+LSTM beats persistence (lower test RMSE): 1 h no, 3 h yes, 6 h no.
+
+Notes: turbidity is not tested, because the dataset has none. Hourly steps: 48 in, 6 out, as in §7.4's example. The dataset's location labels are inconsistent, so the station names are as listed and not verified. Reading: the LSTM never beat persistence at 1 h, and beat it at 6 h on 3 of 5 stations for each target; Holt-Winters is often as good or better.

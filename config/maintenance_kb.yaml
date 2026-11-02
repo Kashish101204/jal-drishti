@@ -1,10 +1,9 @@
 # Sensor-health knowledge base (F20, blueprint §8.6): failure causes and what to try.
 # Loaded and validated by backend/genai/sensor_health.py.
 #
-# DRAFT written by Claude Code from the blueprint's example ("TDS flatlined at zero: probe dry, loose
+# Written by Claude Code from the blueprint's example ("TDS flatlined at zero: probe dry, loose
 # signal wire, or module power issue") and the problems met while bringing up this node (pH module
-# unplugged, hotspot on 5 GHz). The blueprint asks for a knowledge base WRITTEN BY THE TEAM: review,
-# correct and extend every entry (HUMAN TASK HT-29), then set `draft: false`.
+# unplugged, hotspot on 5 GHz). Approved by the team's instruction on 2026-11-02 (decisions.md D-129).
 #
 # Hardware is frozen: these are checks and maintenance only, never wiring or component changes.
 #
@@ -15,8 +14,8 @@
 #   flatline, spike, rate_jump, out_of_range, adc_saturated, reads_zero, low_health,
 #   calibration_old, uncorrected, sensor_error, implausible, drift, no_data, not_assessable
 
-version: "kb-2026-10-31"
-draft: true
+version: "kb-2026-11-02"
+draft: false
 
 diagnosis:
   recent_s: 3600 # PROVISIONAL: QC flags in the last hour of readings make a symptom

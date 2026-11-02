@@ -55,8 +55,8 @@ IS 10500 → WQI.
   with an LSTM (PyTorch) and the three mandatory baselines, scored by MAE and RMSE per model
   and horizon. The worker retrains weekly and stores forecasts hourly. Forecasts appear on the
   dashboard (forecast vs actual), in the assistant and in the PDF, and can raise a WARNING-only
-  early alert. There are no real results yet: the real database has 3 readings, and §7.4 asks
-  for several weeks (HT-30).
+  early alert. Evaluated on public Indian river data (`docs/evaluation.md`). There are no results
+  from this node: it has 3 readings, and §7.4 asks for several weeks (HT-30).
 - **F18 anomaly explainer (G3):** each anomaly or drift alert says, in one or two sentences
   in the reader's language, what the readings did and the rule-chosen likely cause, with its
   uncertainty. The LLM only words it; checks reject a changed cause, a missing "likely",
@@ -64,12 +64,12 @@ IS 10500 → WQI.
   dashboard's Analytics page.
 - **F19 document search (G4):** questions about what a parameter means or what its limits are
   are answered from IS 10500:2012 and WHO documents, with the source and clause cited. Low
-  confidence gets "not covered in the guidelines I have". Retrieval is measured (79 % on 34
+  confidence gets "not covered in the guidelines I have". Retrieval is measured (81 % on 36
   questions; Hindi and Punjabi weaker). Tested with simulated LLM answers; the real model and
   the team's groundedness check are pending (HT-24, HT-33).
 - **F20 sensor-health assistant (G5):** code finds each sensor's symptoms (QC flags, today's
   health score, calibration age, drift, missing data). The checks come only from the team's
-  knowledge base (`config/maintenance_kb.yaml`, a DRAFT until HT-29); the LLM may only reorder
+  knowledge base (`config/maintenance_kb.yaml`, approved by the team); the LLM may only reorder
   them and give reasons, which are validated. The checklist goes to admins with the
   MAINTENANCE alert and into a maintenance log (P-25), shown on the dashboard's Admin page.
 - **F22 PDF reports:** daily and weekly reports in English, Hindi and Punjabi with the seven §10.2
@@ -88,7 +88,8 @@ IS 10500 → WQI.
   MODE: everything goes only to the team's test group until the team switches it off. Not yet
   run against Telegram (needs the bot token and test group, HT-25 / HT-26).
 
-Not built yet: the ML classifier (F13 ML part) and voice notes (F21). The SMS channel is a disabled stub
+Dropped by the team as future work (D-130): the ML classifier (F13 ML part), the COD proxy (F15) and
+voice notes (F21). The SMS channel is a disabled stub
 (§9.1).
 
 ---
@@ -102,9 +103,9 @@ flowchart LR
   FW["ESP32 unified firmware (F01, built; not yet run on the board)"] --> SD["SD card CSV buffer"]
   FW --> FB["Firebase RTDB /readings + security rules (F02, built)"]
   FB --> ING["ingest worker -> SQLite readings_raw (F02, built)"] --> CAL["calibrate (F04, built)"] --> QC["QC -> readings_clean (F05, built)"] --> CHEM["chemistry: EC, salinity, DO saturation (F06, built)"]
-  CHEM --> COMP["IS 10500 compliance -> compliance table (F07, built)"] --> WQI["WQI -> wqi table (F08, built)"] --> AN["analytics / ML: F11-F14 built, F15 not built"]
+  CHEM --> COMP["IS 10500 compliance -> compliance table (F07, built)"] --> WQI["WQI -> wqi table (F08, built)"] --> AN["analytics / ML: F11-F14 built, F15 future work"]
   AN --> SR[["STRUCTURED RESULT (F03, built: schema 1.0.0)"]]
-  SR --> GEN["GenAI: G1 reports (F16), assistant (F17), anomaly explainer (F18), document search (F19), sensor-health checklist (F20) built; F21 not built"]
+  SR --> GEN["GenAI: G1 reports (F16), assistant (F17), anomaly explainer (F18), document search (F19), sensor-health checklist (F20) built; F21 future work"]
   SR --> TG["Telegram bot + alerts (F10, built; test mode)"]
   SR --> DB["Dashboard (F09, built)"]
   SR --> PDF["PDF reports EN/HI/PA (F22, built)"]
@@ -212,6 +213,7 @@ jal-drishti/
   scripts/telegram_chat_ids.py    team helper: lists chat IDs that messaged the bot, for .env (F10)
   scripts/fetch_public_sources.py downloads and checks the files in data/public/SOURCES.json (S-26)
   scripts/evaluate_rag.py         F19 hit rate and refusals; groundedness sheet -> docs/evaluation.md
+  scripts/evaluate_forecast_public.py  F14 on public Indian river data -> docs/evaluation.md
   config/README.md                config files added by later features
   config/database.rules.json      Firebase Realtime Database security rules (F02)
   config/thresholds.yaml          QC thresholds (F05) and alert-rule settings (F10), each with its source
@@ -219,11 +221,12 @@ jal-drishti/
   config/limits_is10500.json      IS 10500:2012 limits + not-assessed list, versioned (F07)
   config/areas.json               areas and their devices; the pilot area name is a placeholder (F09)
   config/llm.yaml                 LLM model, effort, max tokens, timeout; G1, assistant, G3, G5 settings
-  config/maintenance_kb.yaml      sensor-failure knowledge base for G5 (F20; DRAFT, team review HT-29)
+  config/maintenance_kb.yaml      sensor-failure knowledge base for G5 (F20)
   data/raw/legacy/  data/cleaned/  data/labelled/  data/public/  data/synthetic/
   data/labelled/guidance_questions.json   42 questions with expected source and page (F19)
   data/chroma/                    the search index (git-ignored; made by backend.genai.rag.index)
-  docs/guidance/parameter_notes.md   DRAFT notes per parameter; not indexed until HT-32
+  docs/guidance/parameter_notes.md   notes per parameter, indexed (F19)
+  docs/final_checklist.md  docs/demo_script.md   handover (F24)
   data/public/SOURCES.json  README.md   what was downloaded, from where, checksums, licence notes
   data/public/guidelines/  data/public/datasets/   the downloads themselves (git-ignored)
   data/labelled/assistant_questions.json   21 questions with the expected tool (F17)
@@ -244,6 +247,7 @@ jal-drishti/
   tests/test_assistant_tools.py  tests/test_assistant.py  tests/test_assistant_eval.py
   tests/test_sensor_health.py  tests/test_anomaly_explainer.py  tests/test_forecast.py
   tests/test_forecast_outputs.py  tests/test_public_sources.py  tests/test_rag.py
+  tests/test_forecast_public.py
 ```
 
 ---
@@ -252,31 +256,31 @@ jal-drishti/
 
 | F-ID | Feature | Priority | Status |
 |---|---|---|---|
-| F00 | Project setup | Must | IMPLEMENTED (CI green on GitHub; blueprint PDF still to be placed, HT-05) |
+| F00 | Project setup | Must | IMPLEMENTED (CI green on GitHub; blueprint PDF in docs/blueprint) |
 | F01 | Unified firmware | Must | PROTOTYPE (running on the board; uploads real data; §3.4 acceptance tests HT-21 open) |
 | F02 | Cloud data layer | Must | IMPLEMENTED (real readings flow board → Firebase → SQLite, S-13) |
-| F03 | Structured result schema | Must | IMPLEMENTED (schema 1.0.0) |
+| F03 | Structured result schema | Must | IMPLEMENTED (schema 1.1.0) |
 | F04 | Calibration service | Must | PROTOTYPE (maths + tools tested; real calibration = HT-11..HT-15, blocked on F01) |
 | F05 | Quality-control pipeline | Must | IMPLEMENTED (thresholds partly PROVISIONAL: tune on real data) |
 | F06 | Derived chemistry | Must | PROTOTYPE (built + tested; DO table values to verify, HT-17) |
-| F07 | IS 10500 compliance engine | Must | PROTOTYPE (built + tested incl. §6.1 example; limits/list to verify, HT-18) |
+| F07 | IS 10500 compliance engine | Must | PROTOTYPE (built + tested incl. §6.1 example; limits checked against the IS 10500:2012 text and accepted by the team, D-129) |
 | F08 | Water Quality Index | Must | IMPLEMENTED (P-14 fixes; not computable until TDS is calibrated, P-15) |
-| F09 | Dashboard | Must / Should | IMPLEMENTED (Must pages on real data; Analytics shows the F13 class, Alerts the F10 history, Assistant the F17 chat) |
+| F09 | Dashboard | Must / Should | IMPLEMENTED (all pages; Must pages shown on real data) |
 | F10 | Telegram bot and alert engine | Must | PROTOTYPE (built and tested offline; test mode on; live Telegram checks HT-25 / HT-26 pending) |
 | F11 | Anomaly and change-point detection | Should | PROTOTYPE (built and tested on crafted series; real-log evaluation HT-27 pending) |
 | F12 | Source attribution (rule-based) | Should | IMPLEMENTED (§7.3 table, P-23; every rule tested) |
-| F13 | Pollution classification | Should / If time | IMPLEMENTED (rule-based, P-22); ML part PLANNED (needs labelled real data) |
-| F14 | LSTM forecasting | If time | PROTOTYPE (pipeline and all outputs built and tested on synthetic data; no real results: 3 real readings, several weeks needed, HT-30) |
-| F15 | COD proxy | If time (conditional) | FUTURE WORK (no lab COD data) |
+| F13 | Pollution classification | Should / If time | IMPLEMENTED (rule-based, P-22); ML part FUTURE WORK (dropped by the team, D-130) |
+| F14 | LSTM forecasting | If time | PROTOTYPE (pipeline and outputs built; evaluated on public Indian river data against baselines; no results on this node, which needs several weeks of logging, HT-30) |
+| F15 | COD proxy | If time (conditional) | FUTURE WORK (dropped by the team, D-130; no lab COD data) |
 | F16 | LLM client and G1 reports | Must | PROTOTYPE (built and tested with simulated LLM answers; first real API run HT-24 and native-speaker review HT-23 pending) |
 | F17 | Conversational assistant (G2) | Should | PROTOTYPE (built and tested with simulated LLM turns; tool-call correctness run HT-28 pending) |
 | F18 | Anomaly explainer (G3) | Should | PROTOTYPE (built and tested with simulated LLM answers; no real LLM run yet, HT-24; Hindi and Punjabi texts and word lists in review, HT-23) |
-| F19 | RAG guidance (G4) | Should | PROTOTYPE (built; retrieval hit rate measured, 79 %; groundedness sheet exists; real LLM run HT-24, manual check HT-33, CPCB HT-31 and notes HT-32 pending) |
-| F20 | Sensor-health assistant (G5) | Should | PROTOTYPE (built and tested with crafted faults and simulated LLM answers; knowledge base is a draft until the team reviews it, HT-29; no real LLM run yet, HT-24) |
-| F21 | Voice notes (G6) | If time | PLANNED |
+| F19 | RAG guidance (G4) | Should | PROTOTYPE (built; retrieval hit rate measured, 81 %; groundedness sheet exists; real LLM run HT-24 and manual check HT-33 pending) |
+| F20 | Sensor-health assistant (G5) | Should | PROTOTYPE (built and tested with crafted faults and simulated LLM answers; knowledge base approved by the team, D-129; no real LLM run yet, HT-24) |
+| F21 | Voice notes (G6) | If time | FUTURE WORK (dropped by the team, D-130) |
 | F22 | PDF reports (EN / HI / PA) | Should | PROTOTYPE (built; numbers tested; rendering checked by Claude Code; native-speaker check HT-23 and Telegram delivery HT-26 pending) |
-| F23 | Testing and evaluation | Must (ongoing) | PLANNED |
-| F24 | Hardening and handover | Must | PLANNED |
+| F23 | Testing and evaluation | Must (ongoing) | PARTIAL (all automated tests pass; measured results in `docs/evaluation.md`; team ratings, live and real-log results pending) |
+| F24 | Hardening and handover | Must | PARTIAL (handover docs and fresh-clone check done; items needing the team are listed in `docs/final_checklist.md`) |
 
 ---
 
@@ -676,7 +680,7 @@ jal-drishti/
   TDS and turbidity against versioned limits and gives an overall verdict. Every result carries the
   list of parameters that require laboratory testing.
   - PROTOTYPE: built and tested, including the §6.1 worked example. The blueprint requires the
-    limits and the list to be re-verified against the standard text (HT-18).
+    limits and the list were checked against the standard text and accepted by the team (D-129).
 - **Inputs:** a quality-checked reading (ph, tds_ppm, turb_ntu_est, quality_flag) and
   `config/limits_is10500.json`.
 - **Outputs:**
@@ -721,7 +725,7 @@ jal-drishti/
   - the pipeline writes 3 rows per reading;
   - the published example JSON equals the engine's output.
 - **Known limitations:**
-  - Limits and the list come from the blueprint and from knowledge of the standard; they need HT-18.
+  - Limits were checked against IS 10500:2012 Table 1, and the list's names against its text (D-129).
   - `limits_version` is in the structured result but not stored per row in the `compliance` table
     (§4.2 has no column for it).
   - Turbidity cannot be judged until a turbidity curve exists (HT-13).
@@ -1455,8 +1459,8 @@ jal-drishti/
 - **Purpose and status:** tells the team what to check when a sensor or the node misbehaves, as
   an ordered checklist, and keeps a maintenance log for the report (§8.6). PROTOTYPE:
   - built and tested with crafted sensor faults and scripted LLM answers;
-  - the knowledge base is a DRAFT written from the blueprint's example and the problems met
-    while bringing up this node; the team must review it (HT-29);
+  - the knowledge base was written from the blueprint's example and the problems met while
+    bringing up this node, and approved by the team (D-129);
   - no real LLM run yet (API key, HT-24).
 - **Inputs:** `readings_clean` (QC flags, latest values), today's health score (F05),
   `calibration_history` (F04), drift events (F11), the latest verdict (F07),
@@ -1517,7 +1521,7 @@ jal-drishti/
   (no reading since 12:13 IST, the node was switched off); on the synthetic demo it found no
   problem. Nothing was written to the real database.
 - **Known limitations:**
-  - The knowledge base is a draft until the team reviews it (HT-29).
+  - The knowledge base was approved without line-by-line review (D-129).
   - The symptoms come from the last hour and today only; a fault that comes and goes over days
     shows up only through the health score or a drift event.
   - The dashboard shows the knowledge-base order, not the LLM's (no paid call per page view).
@@ -1624,7 +1628,13 @@ jal-drishti/
 - **Outputs:** versioned model files with metadata (`backend/ml/models/`, git-ignored); the
   MAE / RMSE table (`docs/evaluation.md` with `--write`, real data only); `forecasts` rows; the
   uses listed below.
+- **Evaluated on public Indian river data (S-28, `docs/evaluation.md`):** hourly data, about 6
+  months, 5 stations chosen by a fixed rule before any model ran, all reported; pH and TDS estimated
+  from conductivity (the data has no turbidity). LSTM vs persistence, stations won of 5: pH 0, 2, 3
+  and TDS 0, 1, 3 at 1, 3, 6 h. Holt-Winters is often as good or better. Prototyping only: this says
+  nothing about this project's water. Models trained here are not saved or used.
 - **Key files:** `backend/ml/forecast/{settings,prep,baselines,lstm,train,predict,models}.py`;
+  `scripts/evaluate_forecast_public.py`;
   `backend/ingest/worker.py` (`forecast_all`, `retrain_all`); `backend/store.py`
   (`save_forecasts`).
 - **Library:** PyTorch 2.14.1, CPU build (CLAUDE.md §6 leaves the choice to F14; D-113), and
@@ -1740,18 +1750,16 @@ jal-drishti/
   - built, and retrieval measured on the real documents with the real embedding model;
   - answers are tested with scripted LLM turns only (API key, HT-24);
   - the team's groundedness check is pending (HT-33).
-- **Inputs:** the cleared F19 entries of `data/public/SOURCES.json`; `docs/guidance/parameter_notes.md`
-  once reviewed; `rag:` in `config/llm.yaml`.
-- **Outputs:** the index in `data/chroma/` (git-ignored; 81 chunks); passages with citations through
+- **Inputs:** the cleared F19 entries of `data/public/SOURCES.json`; `docs/guidance/parameter_notes.md`; `rag:` in `config/llm.yaml`.
+- **Outputs:** the index in `data/chroma/` (git-ignored; 84 chunks); passages with citations through
   `search_guidelines`, the dashboard's "Search the guidelines" and the command line; `docs/evaluation.md`;
   `data/labelled/groundedness_sheet.csv` (git-ignored).
 - **Key files:** `backend/genai/rag/{documents,chunks,index}.py`; `backend/genai/tools.py`
   (`search_guidelines`); `backend/genai/assistant.py` (citation check, `NOT_COVERED`);
   `scripts/evaluate_rag.py`; `data/labelled/guidance_questions.json`.
-- **What is indexed:** IS 10500:2012, the WHO TDS, pH and turbidity documents and Guidelines
-  chapter 10. Left out, with the reason printed:
-  - the CPCB copy, until compared with CPCB's page (HT-31);
-  - the draft notes, until the team reviews them (HT-32).
+- **What is indexed:** IS 10500:2012, CPCB's own Designated Best Use table, the WHO TDS, pH and
+  turbidity documents, Guidelines chapter 10, and the notes (approved, D-129). The code still leaves
+  out `blocked_until` entries and draft notes, with the reason printed.
   - Covers, prefaces and reference lists are excluded by page limits in the manifest. The TDS fact
     sheet is limited to its TDS entry, because its pages also carry toluene and another chemical.
 - **Pipeline (§8.5):**
@@ -1772,7 +1780,8 @@ jal-drishti/
   - Otherwise the answer must name a returned source, and its numbers must come from the passages
     or other tool results; the "safe" and language checks still apply. One retry, then the fallback.
 - **Measured (2026-11-01, real documents and model, `docs/evaluation.md`):**
-  - Hit rate 27/34 = 79 % (English 22/24, Hindi 3/6, Punjabi 2/4). Refused when not covered: 6/8.
+  - Hit rate 29/36 = 81 % (English 24/26, Hindi 3/6, Punjabi 2/4), after two CPCB questions were
+    added. Refused when not covered: 6/8.
   - The first run gave 21/34; fixing heading and page handling gave 25/34; re-ranking gave 27/34.
   - The two wrongly answered: "does boiling reduce TDS?" and "COD limit for river water". Passages
     come back that do not answer them, so the model must say "not covered" (told so, not yet
@@ -1794,7 +1803,7 @@ jal-drishti/
     sentence is what the passage says. That is the team's manual check.
   - Table rows sit inside larger chunks, so limits are the hardest thing to retrieve.
   - The pH document's text has stray spaces inside words ("activit y"), which no general rule fixes.
-  - IS 10500 is the 2012 text without any later amendments (HT-31).
+  - IS 10500 is the 2012 text without any later amendments.
 - **Viva notes:**
   - The answer must come from retrieved text, never the model's memory, and must name its source.
   - If retrieval is not confident, code refuses; the model does not get a chance to guess.
@@ -1945,7 +1954,7 @@ Git-ignored secret patterns: `.env`, `.env.*` (except the example), `**/config.h
 | `data/cleaned/` | QC-passed data | empty |
 | `data/labelled/` | Labelled data for ML | empty |
 | `data/public/guidelines/` | IS 10500:2012, WHO documents, CPCB criteria, for F19. Not measurements | fetched (S-26), git-ignored, listed in `data/public/SOURCES.json` |
-| `data/public/datasets/` | Kaggle potability (3,276 rows; third-party copy), processed CPCB NWMP 2024 (683 stations) — prototyping only, never claimed accuracy | fetched (S-26), git-ignored, listed in `data/public/SOURCES.json`. Not used by any code yet |
+| `data/public/datasets/` | Hourly Indian river data (Kaggle, used for the F14 evaluation), Kaggle potability and processed CPCB NWMP 2024 (not used by code) — prototyping only, never claimed accuracy | fetched, git-ignored, listed in `data/public/SOURCES.json` |
 | `data/synthetic/` | Synthetic data for pipeline tests only, never for claimed accuracy | empty |
 
 ---
@@ -2046,6 +2055,9 @@ bot and dashboard afterwards. `python -m backend.genai.rag.index --search "What 
 mean?"` searches it. `python -m scripts.evaluate_rag [--write] [--sheet]` measures it locally;
 `--sheet --answers --yes` adds LLM answers to the sheet (84+ paid calls, so ask first).
 
+**Forecasting on public data (F14):** `python -m scripts.evaluate_forecast_public [--write]` (a few
+minutes; saves no model).
+
 **Public documents and datasets:** `python -m scripts.fetch_public_sources` downloads what is
 missing into `data/public/` and rejects any file whose checksum differs; `--check` only checks
 what is on disk (no network).
@@ -2075,9 +2087,14 @@ summaries and broadcasts go only to `TELEGRAM_TEST_GROUP_ID`. Chat IDs for `.env
 | Firebase project details (§0.3) | PRESENT | project `water-monitoring-f01eb`, database in asia-southeast1; values only in `.env` / `config.h` |
 | Service-account JSON outside repo (§0.3) | PRESENT | outside the repo (OneDrive Desktop; moving it to a non-synced folder is advised). Its contents were pasted into chat once; the team chose not to rotate it (see S-11). |
 | `.env` and `config.h` created (§0.4) | PRESENT | created and filled by the team; both git-ignored |
-| Blueprint PDF in `docs/blueprint/` | MISSING | was provided in chat, not on disk |
+| Blueprint PDF in `docs/blueprint/` | PRESENT | copied in S-28 |
 
 ### HUMAN TASKS
+
+Closed in S-28, by the team's instruction of 2026-11-02 ("consider all documents to be approved",
+D-129): HT-18 (limits, checked by Claude Code against the text), HT-29 (knowledge base), HT-31
+(sources), HT-32 (notes). These were accepted without the team's line-by-line review. HT-05 closed:
+the blueprint PDF is in `docs/blueprint/`. Summary of what is left: `docs/final_checklist.md`.
 
 Closed in S-01 (done by Claude Code at the team's request): HT-01 Python 3.11, HT-02 PlatformIO and
 firmware build, HT-03 Firebase CLI and Java installs, HT-06 legacy files (confirmed not available).
@@ -2146,11 +2163,6 @@ Open:
      (P-17): rows of the first of those boots stay on the SD card only (untimed), and later rows upload.
   6. **TDS probe unplugged:** expected: TDS row flagged (16 and/or 2), the other values unaffected.
   F01 stays PROTOTYPE until these are reported.
-- **HT-05 Put the blueprint on disk.** Save `JAL-DRISHTI_Software_Blueprint.pdf` into `docs/blueprint/`.
-- **Calibration tasks HT-11..HT-15 (F04): BLOCKED until F01 firmware is uploading raw mV.**
-  Every step below uses `python -m scripts.calibrate ...`. "Note the time" means epoch seconds (the
-  dashboard will show these later; until then run `python -c "import time; print(int(time.time()))"`).
-  Never use real buffers before HT-15 is done.
 - **HT-15 pH-TDS probe interference test (P-6; do this FIRST, about 30 min, tap water only).**
   1. Put both probes in a cup of room-temperature tap water. Wait 5 minutes.
   2. Note the time; log 10 minutes; note the time. Window A: TDS probe IN.
@@ -2186,14 +2198,6 @@ Open:
 - **HT-14 Repeatability and drift.** On three different days, measure buffer 6.86 for 5 minutes and
   run `window-stats` (SD = repeatability) and `validate`. Report the outputs; the drift per day is then
   computed and recorded.
-- **HT-18 Verify the IS 10500 limits and the not-assessed list (F07; about 30 minutes; no hardware).**
-  Get the IS 10500:2012 text (BIS; library or mentor). Check against `config/limits_is10500.json`:
-  1. pH 6.5-8.5 with no relaxation; TDS 500 / 2000 mg/L; turbidity 1 / 5 NTU (Table 1).
-  2. Every name under `not_assessed` exists in the standard and sits in the table shown. Report
-     anything missing or extra (especially in Tables 2 and 3) and how microbiological requirements
-     are numbered in your edition.
-  3. Report "all match" or the list of differences, plus the edition/amendment you used. Claude Code
-     then updates the file, bumps `version`, sets `verified_against_standard: true` and logs a decision.
 - **HT-24 First real G1 run (F16; about 15 minutes; costs a few cents).**
   1. In the Anthropic Console, create an API key for this project and set a monthly spending
      limit (for example USD 5).
@@ -2230,21 +2234,6 @@ Open:
   9. Document search (F19): `NOT_COVERED` in `backend/genai/assistant.py`, and the Hindi and
      Punjabi questions in `data/labelled/guidance_questions.json`.
   10. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
-- **HT-29 Review the sensor-health knowledge base (F20; about 1 hour, the whole team).**
-  1. Open `config/maintenance_kb.yaml`. Claude Code wrote it as a DRAFT from the blueprint's
-     example and the problems met while bringing up the node (pH module unplugged, hotspot on
-     5 GHz).
-  2. For every entry, check that the cause is real for this node and that the steps are
-     correct and safe (checks and maintenance only; the hardware is frozen). Correct the
-     titles and steps in your own words.
-  3. Change the priorities so that 1 is what you would really try first.
-  4. Add the failures you have met that are missing (one entry each: id, sensor, symptoms
-     from the list at the top of the file, priority, title, steps).
-  5. Check the PROVISIONAL limits in `diagnosis:` (for example how old a pH calibration may
-     be).
-  6. Set `draft: false` and change `version`. Then ask Claude Code to run the tests; they
-     check that every symptom still has at least one entry.
-  7. Report: who reviewed it, and what was changed.
 - **HT-28 Approve the assistant evaluation (F17; after HT-24; about 10 minutes).**
   `python -m scripts.evaluate_assistant` prints how many paid calls the run makes (21, one per
   question; a few US cents each on Claude Opus 5.5, about USD 0.50 in total, an estimate).
@@ -2258,26 +2247,6 @@ Open:
   3. Tell Claude Code when 3 days are done. Claude Code then runs
      `python -m scripts.evaluate_detectors --write`, compares the events it finds with your
      notes, and reports the numbers.
-- **HT-31 Check the fetched documents and datasets (S-26; about 30 minutes; no hardware).**
-  Claude Code downloaded them; `data/public/SOURCES.json` lists each one. Then:
-  1. CPCB (needed before F19 cites it): open https://cpcb.nic.in/water-quality-criteria/ in a
-     browser (it did not respond from this machine's scripts) and compare the table with
-     `data/public/guidelines/cpcb/primary_water_quality_criteria_ielrc.pdf`. That file is an
-     unofficial copy. If the page offers a PDF, put it in the same folder and tell Claude Code.
-  2. IS 10500: ask the mentor or check the BIS site for amendments to IS 10500:2012. The file
-     is the 2012 text and any later amendment is not in it. HT-18 can use this file.
-  3. Kaggle dataset: log in at kaggle.com, open the "Water Potability" dataset by Aditya
-     Kadiwal, and note its licence. If possible, download the CSV and compare it with
-     `data/public/datasets/potability/water_potability.csv`. Report the licence and whether
-     they match.
-  4. Report what you found. When step 1 is done, remove `blocked_until` from the CPCB entry in
-     `data/public/SOURCES.json` and rebuild the index.
-- **HT-32 Review the draft notes (F19; about 30 minutes).**
-  1. Read `docs/guidance/parameter_notes.md`. Claude Code wrote it only from the fetched documents;
-     check each statement against the source it names.
-  2. Fill the listed gaps only with a source you can cite (what household treatment does for TDS,
-     what to do when pH is out of range, whom to contact locally).
-  3. Set `draft: false`, run `python -m backend.genai.rag.index`, and tell Claude Code.
 - **HT-33 Groundedness check (F19, §8.5; after HT-24; about 1 hour).**
   1. Approve the paid run: `python -m scripts.evaluate_rag --sheet --answers --yes` makes at least
      84 LLM calls (an estimate; tell Claude Code to run it).
@@ -2388,3 +2357,4 @@ Open:
 | 2026-11-01 | S-25 | F14 outputs: WARNING-only early alert (skilled models only, D-120), assistant get_forecast, forecasts in the structured result, G1 input and PDF, forecast vs actual on Trends; PROTOTYPE until HT-30 |
 | 2026-11-01 | S-26 | Fetched the F19 source documents and public datasets into data/public (git-ignored), with a checksum manifest and a fetch script; checks raised as HT-31 |
 | 2026-11-01 | S-27 | F19 document search: pypdf (P-26), multilingual embeddings, ChromaDB, re-ranking, citation check and fixed refusal; hit rate 79 % measured; draft notes; groundedness sheet; PROTOTYPE until HT-24/HT-31/HT-32/HT-33 |
+| 2026-11-02 | S-28 | Handover: F14 evaluated on public Indian river data, Holt-Winters fitting bug fixed, official CPCB table, documents approved and optional features dropped by the team, final checklist, demo script, README |

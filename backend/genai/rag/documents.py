@@ -28,7 +28,13 @@ NOTES_SOURCE = "docs/guidance/parameter_notes.md"
 
 # pypdf puts a space inside these words of IS 10500 and the WHO scans (P-26, checked by eye). Only
 # exact, known cases: a general rule could join words that belong apart.
-SPACING_FIXES = {"W ATER": "WATER", "Per missible": "Permissible", "per missible": "permissible"}
+SPACING_FIXES = {
+    "W ATER": "WATER",
+    "Per missible": "Permissible",
+    "per missible": "permissible",
+    "deterg ents": "detergents",
+    "T otal": "Total",
+}
 # A hyphen at a line end is kept when the next line starts with one of these (a real compound).
 COMPOUND_WORDS = ("water", "based", "term", "health", "point", "day", "scale", "white", "brown")
 _RUNNING_HEADER = re.compile(

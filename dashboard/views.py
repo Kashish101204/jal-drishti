@@ -603,7 +603,7 @@ def analytics(ctx: Context) -> None:
     else:
         st.dataframe(events, width="stretch", hide_index=True)
         explain(ctx, end - RANGES[span], end)
-    st.caption("The optional ML classifier (F13 ML part) is not built yet.")
+    st.caption("An ML classifier (F13 ML part) is future work; this class comes from fixed rules.")
 
 
 def explain(ctx: Context, start: int, end: int) -> None:
