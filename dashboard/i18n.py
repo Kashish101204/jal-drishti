@@ -5,8 +5,8 @@ Only labels and fixed sentences are here; every number comes from the store and 
 the laboratory list's introduction) come from the alert and report tables, so one fact never has
 two wordings. Technical text from the engines (QC flag names, event tables, derived-value notes)
 stays in English, as it does in the PDF reports. The verdict words stay in English everywhere, as
-in the alerts and G1 reports. A Hindi and Punjabi review was applied on 2026-11-13 (S-33); HT-23
-stays open until the team confirms a fluent member approved it.
+in the alerts and G1 reports. AI-assisted (Gemini) reviews were applied on 2026-11-13 (S-33);
+a native-speaker check is still to come (HT-23).
 """
 
 from __future__ import annotations

@@ -2269,8 +2269,12 @@ Open:
      letters), and reads the labels in `backend/reports/texts.py`.
   6. Dashboard (F09): chooses Hindi, then Punjabi, in the sidebar, opens each page, and reads the labels in
      `dashboard/i18n.py`. A review the team supplied on 2026-11-13 was applied (S-33: 13 strings in each
-     language). The team then reported that the review covered all 316 keys and the Hindi and Punjabi class
-     note (S-34). This step is done; steps 1 to 5 are still open.
+     language), done with Gemini, an AI-assisted review that covered all 316 keys and the class note.
+  7. S-36: the texts of steps 1 to 5 were exported to `data/reports/translation_review.csv` and given an
+     AI-assisted (Gemini) review; its corrections are applied (22 strings, 11 safe-word patterns).
+  - Still open for HT-23: a fluent teammate reads the Hindi and Punjabi dashboard pages, the PDFs in
+    `data/reports/` and the review sheet, and reports corrections or "approved". Until then all
+    documents say "AI-assisted review; native-speaker check pending", not "native-speaker reviewed".
   6. Assistant (F17): the refusal and fallback texts and the word lists that recognise
      drinking and medical questions in `backend/genai/assistant.py` (`_DRINKING`,
      `_MEDICAL`), and the Hindi and Punjabi questions in
@@ -2415,3 +2419,4 @@ Open:
 | 2026-11-13 | S-33 | Hindi and Punjabi dashboard labels corrected from the team's review (13 strings per language); HT-23 stays open |
 | 2026-11-13 | S-34 | Pilot location named (HT-22 closed); HT-23 dashboard step reported done by the team |
 | 2026-11-14 | S-35 | Human tasks re-planned for no lab access and no multi-day logging: bought TDS standard, one logging session; HT-13 and HT-30 not possible |
+| 2026-11-14 | S-36 | AI-assisted (Gemini) review of PDF, alert, bot and explainer texts applied; WQI class and period in the report language; 11 safe-word patterns; HT-23 native-speaker check still open |

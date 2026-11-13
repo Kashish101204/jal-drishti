@@ -114,8 +114,8 @@ MSG: dict[str, dict[str, Any]] = {
         "recovered": "{param} कम से कम {minutes} मिनट से IS 10500 की स्वीकार्य सीमा के भीतर है।",
         "recovered_now": "{param} फिर से IS 10500 की स्वीकार्य सीमा के भीतर है।",
         "health": (
-            "आज की {percent} % रीडिंग में {sensor} सेंसर में खराबी का संकेत मिला, इसलिए इसके मान "
-            "भरोसेमंद नहीं हो सकते। परियोजना टीम को सूचित कर दिया गया है।"
+            "आज की {percent} % रीडिंग में {sensor} सेंसर में खराबी का संकेत मिला, इसलिए इसके "
+            "मान भरोसेमंद नहीं हो सकते। प्रोजेक्ट टीम को सूचित कर दिया गया है।"
         ),
         "anomaly": (
             "{since} से {params} में असामान्य बदलाव मिला है। {cause_sentence} " "यह पक्का निदान नहीं है।"
@@ -126,7 +126,7 @@ MSG: dict[str, dict[str, Any]] = {
             "({limit}{unit}) से बाहर जा सकता है (पूर्वानुमान {value}{unit})। यह एक अनुमान है, माप "
             "नहीं।"
         ),
-        "no_cause": "कोई संभावित कारण नहीं बताया जा सकता।",
+        "no_cause": "कोई संभावित कारण पहचाना नहीं जा सका।",
         "relative": "(सापेक्ष)",
         "temperature": "तापमान",
         "note": "यह एक ही सेंसर नोड पर आधारित स्वचालित सलाह है; प्रयोगशाला जाँच से पुष्टि करें।",
@@ -134,7 +134,10 @@ MSG: dict[str, dict[str, Any]] = {
         "status_head": "{area}: {time} का डेटा, एक ही सेंसर नोड",
         "wqi": "WQI {value} ({cls})। {note}",
         "wqi_none": "WQI: इस रीडिंग के लिए गणना नहीं हो सकती। {note}",
-        "wqi_note": ("यह कम-मापदंड वाला WQI (केवल pH, TDS, गंदलापन) IS 10500 के निर्णय की जगह नहीं लेता।"),
+        "wqi_note": (
+            "यह कम-मापदंड वाला WQI (केवल pH, TDS, गंदलापन) IS 10500 के निर्णय की जगह नहीं "
+            "लेता, जो पहले दिखाया गया है।"
+        ),
     },
     "pa": {
         "title": {
@@ -176,7 +179,7 @@ MSG: dict[str, dict[str, Any]] = {
             "({limit}{unit}) ਤੋਂ ਬਾਹਰ ਜਾ ਸਕਦਾ ਹੈ (ਪੂਰਵ-ਅਨੁਮਾਨ {value}{unit})। ਇਹ ਇੱਕ ਅਨੁਮਾਨ ਹੈ, "
             "ਮਾਪ ਨਹੀਂ।"
         ),
-        "no_cause": "ਕੋਈ ਸੰਭਾਵਿਤ ਕਾਰਨ ਨਹੀਂ ਦੱਸਿਆ ਜਾ ਸਕਦਾ।",
+        "no_cause": "ਕੋਈ ਸੰਭਾਵਿਤ ਕਾਰਨ ਪਛਾਣਿਆ ਨਹੀਂ ਜਾ ਸਕਿਆ।",
         "relative": "(ਸਾਪੇਖ)",
         "temperature": "ਤਾਪਮਾਨ",
         "note": "ਇਹ ਇੱਕੋ ਸੈਂਸਰ ਨੋਡ ਉੱਤੇ ਆਧਾਰਿਤ ਸਵੈਚਾਲਿਤ ਸਲਾਹ ਹੈ; ਪ੍ਰਯੋਗਸ਼ਾਲਾ ਜਾਂਚ ਨਾਲ ਪੁਸ਼ਟੀ ਕਰੋ।",
@@ -184,7 +187,10 @@ MSG: dict[str, dict[str, Any]] = {
         "status_head": "{area}: {time} ਦਾ ਡੇਟਾ, ਇੱਕੋ ਸੈਂਸਰ ਨੋਡ",
         "wqi": "WQI {value} ({cls})। {note}",
         "wqi_none": "WQI: ਇਸ ਰੀਡਿੰਗ ਲਈ ਗਣਨਾ ਨਹੀਂ ਹੋ ਸਕਦੀ। {note}",
-        "wqi_note": "ਇਹ ਘੱਟ-ਮਾਪਦੰਡ ਵਾਲਾ WQI (ਸਿਰਫ਼ pH, TDS, ਗੰਧਲਾਪਨ) IS 10500 ਦੇ ਫ਼ੈਸਲੇ ਦੀ ਥਾਂ ਨਹੀਂ ਲੈਂਦਾ।",
+        "wqi_note": (
+            "ਇਹ ਘੱਟ-ਮਾਪਦੰਡ ਵਾਲਾ WQI (ਸਿਰਫ਼ pH, TDS, ਗੰਧਲਾਪਨ) IS 10500 ਦੇ ਫ਼ੈਸਲੇ ਦੀ ਥਾਂ ਨਹੀਂ ਲੈਂਦਾ, "
+            "ਜੋ ਪਹਿਲਾਂ ਦਿਖਾਇਆ ਗਿਆ ਹੈ।"
+        ),
     },
 }
 
@@ -215,8 +221,29 @@ CAUSE_TEXT: dict[str, dict[str, str]] = {
 }
 CONFIDENCE_TEXT: dict[str, dict[str, str]] = {
     "hi": {"low": "कम", "low to medium": "कम से मध्यम", "medium": "मध्यम", "high": "अधिक"},
-    "pa": {"low": "ਘੱਟ", "low to medium": "ਘੱਟ ਤੋਂ ਦਰਮਿਆਨਾ", "medium": "ਦਰਮਿਆਨਾ", "high": "ਉੱਚਾ"},
+    "pa": {"low": "ਘੱਟ", "low to medium": "ਘੱਟ ਤੋਂ ਦਰਮਿਆਨਾ", "medium": "ਦਰਮਿਆਨਾ", "high": "ਜ਼ਿਆਦਾ"},
 }
+# WQI class names (§6.2). English stays as the engine writes it (S-36).
+WQI_CLASS_TEXT: dict[str, dict[str, str]] = {
+    "hi": {
+        "Excellent": "उत्कृष्ट",
+        "Good": "अच्छा",
+        "Poor": "खराब",
+        "Very poor": "बहुत खराब",
+        "Unfit for drinking": "पीने योग्य नहीं",
+    },
+    "pa": {
+        "Excellent": "ਸ਼ਾਨਦਾਰ",
+        "Good": "ਚੰਗਾ",
+        "Poor": "ਮਾੜਾ",
+        "Very poor": "ਬਹੁਤ ਮਾੜਾ",
+        "Unfit for drinking": "ਪੀਣ ਯੋਗ ਨਹੀਂ",
+    },
+}
+
+
+def class_text(cls: str, lang: str) -> str:
+    return WQI_CLASS_TEXT.get(lang, {}).get(cls, cls)
 
 
 def _anomaly(d: AlertDecision, lang: str, explanation: str | None = None) -> str:
@@ -380,7 +407,9 @@ def status_text(result: StructuredResult, lang: str, area_name: str) -> str:
     payload = prompt_payload(result, area_name)
     wqi = payload["wqi"]
     if wqi.get("computable", True) and "value" in wqi:
-        wqi_line = m["wqi"].format(value=wqi["value"], cls=wqi["class"], note=m["wqi_note"])
+        wqi_line = m["wqi"].format(
+            value=wqi["value"], cls=class_text(wqi["class"], lang), note=m["wqi_note"]
+        )
     else:
         wqi_line = m["wqi_none"].format(note=m["wqi_note"])
     verdict = result.verdict

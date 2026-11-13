@@ -25,6 +25,7 @@ from backend.reports.pdf import (
     render_pdf,
     report_content,
 )
+from backend.reports.texts import TEXT
 from backend.results import Area
 from backend.structured_result import Event
 from tests.alert_helpers import AREA, DEVICE, run
@@ -32,6 +33,20 @@ from tests.genai_helpers import SCENARIOS, make_result
 
 DEVANAGARI = re.compile("[ऀ-ॿ]")
 GURMUKHI = re.compile("[਀-੿]")
+
+
+def test_period_and_wqi_class_are_in_the_report_language():
+    """S-36: Hindi and Punjabi PDFs said "to" in the period and kept the WQI class in English."""
+    from backend.alerts.messages import WQI_CLASS_TEXT
+
+    result = make_result()
+    english = result.wqi.wqi_class.value
+    for lang, word in (("hi", " से "), ("pa", " ਤੋਂ ")):
+        content = content_for(result, lang=lang)
+        period = next(m for m in content.meta if m.startswith(TEXT[lang]["period"]))
+        assert " to " not in period and word in period
+        text = all_text(content)
+        assert f"({WQI_CLASS_TEXT[lang][english]})" in text and f"({english})" not in text
 
 
 def content_for(result, lang="en", period="daily"):

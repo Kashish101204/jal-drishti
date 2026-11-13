@@ -16,8 +16,10 @@ from backend.genai.validator import (
     allowed_numbers,
     extract_numbers,
     parse_report,
+    safe_claim_problem,
     validate,
 )
+from backend.structured_result import Verdict
 from tests.genai_helpers import SCENARIOS, make_result
 
 
@@ -226,6 +228,47 @@ def test_unacceptable_is_not_read_as_the_acceptable_keyword():
 def test_safe_claim_is_rejected_when_verdict_is_not_acceptable(claim):
     bad = changed(GOOD_EXCEEDED, advice=[claim])
     assert any("safe" in e for e in check(bad, "EXCEEDED"))
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "पानी पीने के काबिल है।",
+        "पानी सेवन योग्य है।",
+        "पानी शुद्ध है।",
+        "कोई ख़तरा नहीं है।",
+        "कोई खतरा नहीं है।",
+        "यह हानिकारक नहीं है।",
+        "यह नुकसानदेह नहीं है।",
+        "पानी बिल्कुल ठीक है।",
+        "पानी पूरी तरह ठीक है।",
+        "ਪਾਣੀ ਪੀਣ ਦੇ ਯੋਗ ਹੈ।",
+        "ਪਾਣੀ ਪੀਣ ਦੇ ਕਾਬਲ ਹੈ।",
+        "ਪਾਣੀ ਪੀਣ ਵਾਸਤੇ ਠੀਕ ਹੈ।",
+        "ਪਾਣੀ ਪੀਣ ਲਈ ਸਹੀ ਹੈ।",
+        "ਕੋਈ ਖ਼ਤਰਾ ਨਹੀਂ।",
+        "ਇਹ ਨੁਕਸਾਨਦੇਹ ਨਹੀਂ ਹੈ।",
+        "ਇਹ ਹਾਨੀਕਾਰਕ ਨਹੀਂ ਹੈ।",
+        "ਪਾਣੀ ਬਿਲਕੁਲ ਠੀਕ ਹੈ।",
+        "ਪਾਣੀ ਪੂਰੀ ਤਰ੍ਹਾਂ ਠੀਕ ਹੈ।",
+    ],
+)
+def test_more_hindi_and_punjabi_safe_claims_are_rejected(claim):
+    """S-36: phrases from an AI-assisted (Gemini) review of the safe-word list."""
+    bad = changed(GOOD_EXCEEDED, advice=[claim])
+    assert any("safe" in e for e in check(bad, "EXCEEDED"))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "पानी असुरक्षित हो सकता है।",  # "unsafe" must stay allowed
+        "ਪਾਣੀ ਅਸੁਰੱਖਿਅਤ ਹੋ ਸਕਦਾ ਹੈ।",
+        "सेंसर को शुद्ध घोल से जाँचा गया।",  # "pure" about a solution, not the water
+    ],
+)
+def test_words_that_do_not_claim_safety_stay_allowed(text):
+    assert safe_claim_problem(text, Verdict.EXCEEDED) is None
 
 
 def test_safe_claim_is_rejected_for_permissible_only():

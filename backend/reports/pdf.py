@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from backend.alerts.messages import CAUSE_TEXT, CONFIDENCE_TEXT
+from backend.alerts.messages import CAUSE_TEXT, CONFIDENCE_TEXT, class_text
 from backend.genai.client import LLMClient, client_from_env
 from backend.genai.g1_report import G1Outcome, generate_g1_report, render_text
 from backend.genai.prompts import LANGUAGES, ist_text, prompt_payload
@@ -100,7 +100,10 @@ def report_content(
     meta = (
         f"{t['area']}: {area_name}",
         f"{t['device']}: {result.device_id}",
-        f"{t['period']}: {p['window']}",
+        f"{t['period']}: "
+        + t["window"].format(
+            start=ist_text(result.window.start_ts), end=ist_text(result.window.end_ts)
+        ),
         f"{t['latest']}: {p['reading_time']}",
         f"{t['generated']}: {ist_text(result.generated_at)}",
         f"{t['data']}: {t['data_synthetic'] if synthetic else t['data_real']}",
@@ -171,7 +174,7 @@ def report_content(
     # 4. WQI, always with its note (P-14).
     w = p["wqi"]
     if "value" in w:
-        lines = [t["wqi"].format(value=w["value"], cls=w["class"])]
+        lines = [t["wqi"].format(value=w["value"], cls=class_text(w["class"], lang))]
         if w.get("rolling_24h_average") is not None:
             lines.append(t["wqi_avg"].format(avg=w["rolling_24h_average"]))
     else:

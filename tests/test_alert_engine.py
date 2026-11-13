@@ -366,6 +366,18 @@ def test_status_text_shows_the_verdict_before_the_wqi(conn):
     assert "does not replace" in text and "single sensor node" in text
 
 
+def test_status_text_names_the_wqi_class_in_the_chosen_language():
+    """S-36: the class after the WQI value stayed in English in Hindi and Punjabi messages."""
+    from backend.alerts.messages import WQI_CLASS_TEXT
+    from tests.genai_helpers import make_result
+
+    result = make_result()
+    english = result.wqi.wqi_class.value
+    for lang in ("hi", "pa"):
+        text = status_text(result, lang, "Test tank")
+        assert f"({WQI_CLASS_TEXT[lang][english]})" in text and f"({english})" not in text
+
+
 # --- channels (§9.1, §9.3 Telegram limits) -------------------------------------------------------
 
 

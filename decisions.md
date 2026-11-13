@@ -3315,3 +3315,41 @@ Decision:
   allows.
 Consequences / follow-ups: The detector evaluation needs a window option in `scripts/evaluate_detectors.py`;
 Claude Code adds it, tests first, once the session data exists.
+
+---
+
+## Step S-36 — AI-assisted translation review applied; safe-word list extended   (2026-11-14)
+Feature(s): F22 (PDF), F10 (alerts, bot), F16 (validator, summary), F18 (explainer); HT-23
+Blueprint sections: §8.2 rule 3, §9.4, §10.2
+Goal: Apply the team's review of the Hindi and Punjabi texts outside the dashboard.
+What was done:
+- Exported all 189 such texts to `data/reports/translation_review.csv` (git-ignored) with sample PDFs. The team
+  returned it reviewed with Gemini, an AI assistant.
+- Applied all 22 text corrections: PDF (derived-values intro, a column heading, forecast note, "Source:" on
+  the summary lines), alerts (health, no likely cause, WQI note, "high" confidence in Punjabi), bot (report
+  wait), explainer (no comparison, no likely cause).
+- Found while preparing the sheet, fixed with tests first: the Hindi and Punjabi PDFs said "to" in the period
+  line, and the WQI class stayed in English in the PDFs and /status. A shared `WQI_CLASS_TEXT` (the same words
+  as the dashboard) and a translated period template now cover both.
+- GenAI validator, tests first: 9 new safe-word patterns, 2 widened ("काबिल", "ਦੇ ਯੋਗ/ਲਾਇਕ/ਕਾਬਲ",
+  "ਲਈ/ਵਾਸਤੇ ਠੀਕ/ਸਹੀ"), nukta letters accepted both ways. Bare "शुद्ध" was narrowed to "पानी/जल शुद्ध", so text
+  about a pure solution still passes. Kept as before: a negated word is rejected too, as in the §8.2 example
+  ("It is not safe yet").
+- Checked by eye: page 1 of the Hindi and Punjabi PDFs.
+Correction to S-33 and S-34: the team said on 2026-11-14 that the dashboard review was also done with Gemini.
+Both reviews are AI-assisted, not native-speaker reviews.
+Files created / changed: backend/reports/texts.py, pdf.py; backend/alerts/messages.py; bot/texts.py;
+backend/genai/anomaly_explainer.py, validator.py; dashboard/i18n.py (docstring); tests/test_genai_validator.py,
+test_reports_pdf.py, test_alert_engine.py; architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 1007 passed, 0 failed, 0 skipped; `ruff check .` → All
+checks passed.
+HUMAN TASKS raised: none new. HT-23 stays open: the team plans a native-speaker check.
+Status: DONE for the corrections.
+
+### D-140 — How the translation review is described
+Type: IN-SCOPE (CLAUDE.md §8: never fabricate ratings or reviews; a HUMAN TASK is not done until reported)
+Decision: Until a fluent teammate has checked the texts, every document says "AI-assisted review (Gemini);
+native-speaker check pending". When the team reports that check, the wording becomes "native-speaker reviewed"
+in architecture.md, the final checklist and the report notes.
+Rationale: The team asked for "native-speaker reviewed" now; that check has not happened yet, and examiners read
+these documents.
