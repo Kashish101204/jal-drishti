@@ -973,7 +973,6 @@ jal-drishti/
   - Engine text (QC flag names, event tables, derived-value notes) stays in English in all languages.
   - The Hindi and Punjabi labels await native-speaker review (HT-23).
   - The first document search or assistant question after a start takes about 20 s (model load).
-  - The pilot area name is a placeholder (HT-22).
   - Guided calibration is through the CLI, not yet on the page.
 - **Viva notes:**
   - The dashboard computes nothing. It shows the structured result, so every number traces back to the
@@ -2148,7 +2147,7 @@ summaries and broadcasts go only to `TELEGRAM_TEST_GROUP_ID`. Chat IDs for `.env
 Closed in S-28, by the team's instruction of 2026-11-02 ("consider all documents to be approved",
 D-129): HT-18 (limits, checked by Claude Code against the text), HT-29 (knowledge base), HT-31
 (sources), HT-32 (notes). These were accepted without the team's line-by-line review. HT-05 closed:
-the blueprint PDF is in `docs/blueprint/`. HT-24 closed: key added, first real runs done (S-30). Summary of what is left: `docs/final_checklist.md`.
+the blueprint PDF is in `docs/blueprint/`. HT-24 closed: key added, first real runs done (S-30). HT-22 closed: the pilot location is "Thapar Institute of Engineering and Technology" (S-34). Summary of what is left: `docs/final_checklist.md`.
 
 Closed in S-01 (done by Claude Code at the team's request): HT-01 Python 3.11, HT-02 PlatformIO and
 firmware build, HT-03 Firebase CLI and Java installs, HT-06 legacy files (confirmed not available).
@@ -2268,8 +2267,8 @@ Open:
      letters), and reads the labels in `backend/reports/texts.py`.
   6. Dashboard (F09): chooses Hindi, then Punjabi, in the sidebar, opens each page, and reads the labels in
      `dashboard/i18n.py`. A review the team supplied on 2026-11-13 was applied (S-33: 13 strings in each
-     language). It reported 192 keys while the file has 316, so it did not cover all of it. Still needed:
-     the team confirms a fluent member reviewed or approved it, and the labels it did not cover.
+     language). The team then reported that the review covered all 316 keys and the Hindi and Punjabi class
+     note (S-34). This step is done; steps 1 to 5 are still open.
   6. Assistant (F17): the refusal and fallback texts and the word lists that recognise
      drinking and medical questions in `backend/genai/assistant.py` (`_DRINKING`,
      `_MEDICAL`), and the Hindi and Punjabi questions in
@@ -2337,8 +2336,6 @@ Open:
   4. Report: did each step happen, how do the messages look on a phone, and any wording issues.
      Then the team decides when to switch `test_mode` off (Claude Code changes it only on
      your instruction).
-- **HT-22 Name the pilot location (F09; 1 minute).** Tell Claude Code the real name of the monitored
-  location (e.g. "TIET hostel water tank"), to replace the placeholder in `config/areas.json`.
 - **HT-17 Verify the DO-saturation table (F06; about 10 minutes; no hardware).** In APHA Standard Methods,
   section 4500-O, find the table of oxygen solubility in fresh water at 1 atm (library or mentor).
   Compare these values (mg/L) used in `tests/test_chemistry.py`: 0 C 14.621, 5 C 12.770, 10 C 11.288,
@@ -2414,3 +2411,4 @@ Open:
 | 2026-11-02 | S-31 | F09 redesigned for the evaluation: twelve pages, design system, three languages, Overview and new Forecasting, Reports and Document pages; no calculation changed |
 | 2026-11-13 | S-32 | F19 citations: "pH" recognised as a heading, multi-page passages cite both pages; hit rate 29/36 kept, refusals 7/8 (was 6/8) |
 | 2026-11-13 | S-33 | Hindi and Punjabi dashboard labels corrected from the team's review (13 strings per language); HT-23 stays open |
+| 2026-11-13 | S-34 | Pilot location named (HT-22 closed); HT-23 dashboard step reported done by the team |

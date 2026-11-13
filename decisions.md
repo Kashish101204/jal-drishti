@@ -3264,3 +3264,26 @@ HUMAN TASKS raised: none new. HT-23 stays open:
 Status: DONE for the corrections.
 
 No new decisions; implemented as the team's review specified.
+
+---
+
+## Step S-34 — Pilot location named; dashboard translation review complete   (2026-11-13)
+Feature(s): F09, F10, F22 (every output that names the area); HT-22; HT-23 (dashboard step)
+Blueprint sections: §12.1 (`config/areas.json`)
+Goal: Use the real pilot location, and record the team's report on the translation review.
+What was done:
+- The team named the pilot location: `config/areas.json` area-01 is now "Thapar Institute of Engineering and
+  Technology". The dashboard, the Telegram /subscribe keyboard, alerts and the PDF reports read it from there;
+  no code changed. HT-22 closed.
+- The team reported that its review of `dashboard/i18n.py` covered all 316 keys in each language and the
+  Hindi and Punjabi class note. The "192 keys" in S-33 was the review's own miscount. HT-23 step 6 done.
+- The review's optional suggestion for `maintenance.what` (a more formal wording) was not applied: the current
+  wording matches the conversational English, and the review called it accurate.
+Files created / changed: config/areas.json; architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 984 passed, 0 failed, 0 skipped; `ruff check .` → All
+checks passed.
+HUMAN TASKS raised: none. HT-22 closed. HT-23 still open for steps 1 to 5 (G1 report, bot, alert and PDF
+texts).
+Status: DONE.
+
+No new decisions; implemented as the team specified.
