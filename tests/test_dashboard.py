@@ -385,7 +385,11 @@ def test_assistant_page_searches_the_guidelines_with_citations(demo_db, monkeypa
     from backend.genai.rag import index
 
     passage = SimpleNamespace(
-        short_name="IS 10500:2012", clause="Table 1", page_from=6, text="pH value 6.5-8.5"
+        short_name="IS 10500:2012",
+        clause="Table 1",
+        page_from=6,
+        page_to=6,
+        text="pH value 6.5-8.5",
     )
 
     class FakeSearch:

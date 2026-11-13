@@ -1839,13 +1839,15 @@ jal-drishti/
   - Optimistic: Claude Code wrote the questions and expected pages, and chose the threshold and
     re-rank weight on this same set.
   - Timing on this laptop: about 19 s for the first search after a start (loading), then 0.02 s.
-- **Tests (`test_rag.py`, 52; plus 1 dashboard test):** text cleaning; heading detection,
+- **Tests (`test_rag.py`, 55; plus 1 dashboard test):** text cleaning; heading detection,
   including false friends such as "5 NTU" and "0.1 M citric acid"; chunk sizes, overlap, clauses,
   pages, no text lost; page limits; blocked, draft and missing documents; the draft notes are
   marked and sourced; retrieval, threshold, re-ranking, rebuild, wrong-model refusal (real ChromaDB,
   fake embedder); cited answer accepted, uncited and invented-number answers refused; the fixed
   refusal in three languages with no extra LLM call; the question set, scoring and sheet.
 - **Known limitations:**
+  - A passage's first lines can repeat the end of the previous one (the 50-token overlap). The
+    citation names the clause of the new content; its pages cover the whole passage (S-32).
   - Hindi and Punjabi questions are retrieved poorly when searched directly (5/10). The assistant
     avoids this by searching in English, which still needs testing on the real model; the
     dashboard's direct search does not.
@@ -2408,3 +2410,4 @@ Open:
 | 2026-11-02 | S-29 | Fresh-clone check passed; Gemini free-tier model configured (not yet run with a real key); dashboard reads .env in demo mode too |
 | 2026-11-02 | S-30 | First real AI runs on Gemini, synthetic data: reports and assistant with tools work; not a measured pass rate |
 | 2026-11-02 | S-31 | F09 redesigned for the evaluation: twelve pages, design system, three languages, Overview and new Forecasting, Reports and Document pages; no calculation changed |
+| 2026-11-13 | S-32 | F19 citations: "pH" recognised as a heading, multi-page passages cite both pages; hit rate 29/36 kept, refusals 7/8 (was 6/8) |

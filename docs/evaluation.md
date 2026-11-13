@@ -49,6 +49,22 @@ script once at least 48 h of real logs exist.
 - Answered although not covered: no05, no06.
 - Limits: Claude Code wrote the questions and expected pages, and chose the threshold on this same set, so this is optimistic. Hit rate is retrieval only; answer groundedness needs the team's manual check.
 
+## F19 guidance search: retrieval (2026-11-13)
+
+- Corpus: 84 chunks; embedding model `intfloat/multilingual-e5-small`; top 4, minimum similarity 0.8.
+- Retrieval hit rate: 29/36 = 81% (en 24/26, hi 3/6, pa 2/4), unchanged.
+- Refused when not covered: 7/8 (was 6/8: no06 is now refused).
+- Missed: en05, en23, hi01, hi02, hi04, pa01, pa02.
+- Answered although not covered: no05.
+- What changed (S-32): the heading "pH" is now recognised (plain headings had to start with a capital),
+  so the team notes' pH section is no longer cited as "TDS". Citations of passages that run onto the
+  next page now show both pages (38 of 84 passages).
+- Tried and not used: also naming the clause of the overlap a chunk starts with. Alone, it lowered the
+  hit rate to 28/36 (pa04 lost) and left refusals at 6/8, because the longer label is embedded with the
+  text.
+- Limits: as before. Claude Code wrote the questions and expected pages and chose the threshold on this
+  same set, so this is optimistic. The hit rate is retrieval only; groundedness needs the team (HT-33).
+
 ## F14 forecasting on public Indian river data (2026-11-02)
 
 Public hourly data from Indian river stations (Kaggle `durvadongre/water-quality-india`, CC BY-SA 4.0, with CPCB-style station codes; not checked against CPCB). Prototyping only: it says nothing about this project's sensors or water. Stations were chosen by a rule fixed before any model ran: at least 3000 rows, at most 10% repeated hours, the 5 longest, at most 2 per state. All are reported.

@@ -56,7 +56,8 @@ _TOP_LEVEL = re.compile(r"^\d{1,2}\s+[A-Z]{4,}[A-Z ,-]*$")  # 1 SCOPE, but not "
 _DOTTED = re.compile(r"^\d{1,2}\. [A-Z][A-Za-z ,-]{2,70}$")  # 2. General description
 _TABLE = re.compile(r"^Table \d+\b.{0,80}$")
 _ANNEX = re.compile(r"^(?:ANNEX [A-Z]\b.*|[A-Z]-\d+(?:\.\d+)*\s+[A-Z].{0,70})$")
-_PLAIN = re.compile(r"^[A-Z][A-Za-z ,'’-]{2,50}$")  # Total dissolved solids
+# Total dissolved solids; also a name that starts with a small letter, like pH (S-32)
+_PLAIN = re.compile(r"^(?:[A-Z][A-Za-z ,'’-]{2,50}|[a-z][A-Z][A-Za-z ,'’-]{0,49})$")
 
 
 def clean_page(text: str) -> str:
@@ -94,8 +95,12 @@ def heading_of(line: str, *, previous: str, following: str) -> str | None:
 
 
 def citation(p) -> str:
-    """How a passage is cited: source, clause (when there is one), page."""
-    return ", ".join(x for x in (p.short_name, p.clause, f"page {p.page_from}") if x)
+    """How a passage is cited: source, clause (when there is one), page or pages. A passage that
+    runs onto the next page shows both, so the page always matches the text shown (S-32)."""
+    pages = (
+        f"page {p.page_from}" if p.page_to == p.page_from else f"pages {p.page_from}-{p.page_to}"
+    )
+    return ", ".join(x for x in (p.short_name, p.clause, pages) if x)
 
 
 @dataclass(frozen=True)

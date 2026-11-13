@@ -3198,3 +3198,41 @@ are `data.wqi_contributions`, display only, built from F08's public functions; a
 `compute_wqi`. The gauge with a missing reading is now empty, where it used to show a zero, which was a bug.
 Ruff's line length is off for `dashboard/i18n.py` and `dashboard/ui.py` (translated sentences and CSS).
 Rationale: Page names change with the design; what the tests protect does not.
+
+---
+
+## Step S-32 — Citation fixes in the document search; S-31 pushed   (2026-11-13)
+Feature(s): F19 (Retrieval-augmented guidance); F09 (CI for S-31)
+Blueprint sections: §8.5 ("keep source and clause metadata")
+Goal: The team asked to continue the project. Fix the citation fault noted in S-31, and get S-31 checked by CI.
+What was done:
+- Checked first: no change since S-31; the real database still holds the 3 readings of 31 Oct (the node has
+  not run since), so no real-data work (detectors, forecasting, QC tuning) is possible yet.
+- Found in the live index: the passage that starts with the team notes on pH was cited "Team notes, TDS".
+  Cause: plain headings had to start with a capital, so "pH" was never a heading. Also, 38 of 84 passages
+  run onto the next page while the citation named only the first.
+- Fixed, tests first (3 new tests failed before the fix, as in the live index): "pH"-style headings are
+  recognised; a citation shows "pages N-M" when the passage spans pages. Two test fakes gained a `page_to`
+  field; no assertion was changed.
+- Index rebuilt and measured (no AI calls): hit rate 29/36 kept, refusals 7/8 (was 6/8). A third change,
+  naming the overlap's clause too, measured worse and was not kept (D-138).
+- Two test runs took about an hour because the laptop entered Modern Standby (Windows events 506/507);
+  the final full run kept the laptop awake for its duration.
+Files created / changed: backend/genai/rag/documents.py; tests/test_rag.py; tests/test_dashboard.py;
+docs/evaluation.md; architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 984 passed, 0 failed, 0 skipped; `ruff check .` → All
+checks passed; `python -m scripts.evaluate_rag` → hit rate 29/36, refusals 7/8.
+HUMAN TASKS raised: none new.
+Status: DONE.
+
+### D-138 — How a search passage is cited
+Type: IN-SCOPE (F19 implementation detail inside §8.5)
+Context: Citations must point the reader to the right clause and page.
+Options considered: (A) recognise "pH"-style headings; (B) also name the clause of the overlap a chunk starts
+with; (C) show both pages of a passage that spans two.
+Decision: A and C. B was measured and dropped.
+Rationale: A alone kept the hit rate at 29/36 and raised refusals to 7/8. B alone gave 28/36 (pa04 lost) with
+refusals 6/8: the clause is embedded with the text, and a longer label diluted the match. C changes only the
+citation text, so retrieval is untouched, and the page then always matches the text shown.
+Consequences / follow-ups: The overlap lines at the start of a passage are cited with the clause of the new
+content. The assistant still receives the first page only (`page`), unchanged.

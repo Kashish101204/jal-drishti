@@ -175,6 +175,16 @@ def test_unnumbered_headings_need_a_paragraph_around_them():
     assert heading_of("Sodium chloride and", previous="mid-sentence text", following=para) is None
 
 
+def test_a_name_starting_with_a_small_letter_like_ph_is_a_heading():
+    """S-32: "pH" was missed because plain headings had to start with a capital, so the team notes
+    cited the pH section as "TDS"."""
+    para = "pH measures the acid-base balance of water. In IS 10500:2012 the acceptable limit"
+    assert heading_of("pH", previous="", following=para) == "pH"
+    assert heading_of("pH value", previous="See above.", following=para) == "pH value"
+    assert heading_of("the water is cloudy", previous="See above.", following=para) is None
+    assert heading_of("pH", previous="mid-sentence text", following=para) is None
+
+
 # --- chunks (§8.5: 300 to 500 tokens, about 50 overlap) ----------------------------------------
 
 
@@ -364,10 +374,23 @@ def test_citations_read_well_with_or_without_a_clause():
 
     from backend.genai.rag.documents import citation
 
-    with_clause = SimpleNamespace(short_name="IS 10500:2012", clause="Table 1", page_from=6)
-    without = SimpleNamespace(short_name="IS 10500:2012", clause="", page_from=5)
+    with_clause = SimpleNamespace(
+        short_name="IS 10500:2012", clause="Table 1", page_from=6, page_to=6
+    )
+    without = SimpleNamespace(short_name="IS 10500:2012", clause="", page_from=5, page_to=5)
     assert citation(with_clause) == "IS 10500:2012, Table 1, page 6"
     assert citation(without) == "IS 10500:2012, page 5"
+
+
+def test_a_passage_over_two_pages_cites_both():
+    """S-32: 38 of the 84 indexed passages run onto the next page; citing only the first page
+    pointed the reader to half of the text."""
+    from types import SimpleNamespace
+
+    from backend.genai.rag.documents import citation
+
+    passage = SimpleNamespace(short_name="WHO TDS fact sheet", clause="", page_from=2, page_to=3)
+    assert citation(passage) == "WHO TDS fact sheet, pages 2-3"
 
 
 def test_the_tool_asks_for_an_english_query():
@@ -383,6 +406,14 @@ def test_query_words_ignore_common_words():
 
     assert query_words("What is the pH of the water?") == {"ph"}
     assert query_words("What is the maximum nitrate level?") == {"maximum", "nitrate", "level"}
+
+
+def test_notes_sections_are_cited_by_their_own_names():
+    """S-32: the passage that starts with the pH notes must not be cited as "TDS" alone."""
+    para = "measures part of the water quality and is explained here in a few words. " * 3
+    pages = [(1, f"pH\npH {para}"), (2, f"TDS\nTDS {para}")]
+    (only,) = chunk_document("s", "Title", "T", pages, count_words, SETTINGS)
+    assert only.clause == "pH; TDS" and only.page_from == 1
 
 
 def test_a_chunk_lists_every_heading_it_contains():
