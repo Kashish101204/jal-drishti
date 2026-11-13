@@ -3236,3 +3236,31 @@ refusals 6/8: the clause is embedded with the text, and a longer label diluted t
 citation text, so retrieval is untouched, and the page then always matches the text shown.
 Consequences / follow-ups: The overlap lines at the start of a passage are cited with the clause of the new
 content. The assistant still receives the first page only (`page`), unchanged.
+
+---
+
+## Step S-33 — Hindi and Punjabi dashboard labels corrected   (2026-11-13)
+Feature(s): F09 (Dashboard); HT-23 (dashboard part)
+Blueprint sections: §10.1, §1 (English, Hindi, Punjabi)
+Goal: Apply the team's review of the Hindi and Punjabi labels in `dashboard/i18n.py`.
+What was done:
+- The team supplied a review on 2026-11-13. Applied all its high- and medium-priority fixes: 13 keys in each
+  language (documents.not_covered, overview.explore_note, wqi.contributions, analytics.compare_note,
+  reports.raw_note, overview.sensors_note, live.subtitle, live.charts_note, wqi.scale, analytics.subtitle,
+  analytics.correlation_note, maintenance.open_entry, admin.confirm). None of these phrases occur in other
+  modules.
+- Where it offered two options: "स्कोर कैसे बना है" / "ਸਕੋਰ ਕਿਵੇਂ ਬਣਿਆ ਹੈ" (closest to the English) and
+  "लंबित" / "ਬਕਾਇਆ" (pending) for an open maintenance entry.
+- Kept as it is: "SYNTHETIC" stays in capitals in both languages, a deliberate warning label like CRITICAL
+  and DRAFT (CLAUDE.md §8: synthetic data is labelled).
+- Not checked visually in a browser; the page tests render every changed page in both languages.
+Files created / changed: dashboard/i18n.py; architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 984 passed, 0 failed, 0 skipped; `ruff check .` → All
+checks passed.
+HUMAN TASKS raised: none new. HT-23 stays open:
+- the review reported 192 keys and the file has 316, so part of it was not covered;
+- its wording reads like an AI assistant's reply, so the team should confirm a fluent member approved it;
+- the reports, alerts, bot and G1 texts (HT-23 steps 1 to 5) are not yet reviewed.
+Status: DONE for the corrections.
+
+No new decisions; implemented as the team's review specified.

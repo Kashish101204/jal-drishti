@@ -2267,7 +2267,9 @@ Open:
      Hindi and Punjabi PDFs and checks that every word looks right (vowel signs, joined
      letters), and reads the labels in `backend/reports/texts.py`.
   6. Dashboard (F09): chooses Hindi, then Punjabi, in the sidebar, opens each page, and reads the labels in
-     `dashboard/i18n.py`. These were written by Claude Code and no fluent speaker has checked them.
+     `dashboard/i18n.py`. A review the team supplied on 2026-11-13 was applied (S-33: 13 strings in each
+     language). It reported 192 keys while the file has 316, so it did not cover all of it. Still needed:
+     the team confirms a fluent member reviewed or approved it, and the labels it did not cover.
   6. Assistant (F17): the refusal and fallback texts and the word lists that recognise
      drinking and medical questions in `backend/genai/assistant.py` (`_DRINKING`,
      `_MEDICAL`), and the Hindi and Punjabi questions in
@@ -2411,3 +2413,4 @@ Open:
 | 2026-11-02 | S-30 | First real AI runs on Gemini, synthetic data: reports and assistant with tools work; not a measured pass rate |
 | 2026-11-02 | S-31 | F09 redesigned for the evaluation: twelve pages, design system, three languages, Overview and new Forecasting, Reports and Document pages; no calculation changed |
 | 2026-11-13 | S-32 | F19 citations: "pH" recognised as a heading, multi-page passages cite both pages; hit rate 29/36 kept, refusals 7/8 (was 6/8) |
+| 2026-11-13 | S-33 | Hindi and Punjabi dashboard labels corrected from the team's review (13 strings per language); HT-23 stays open |
