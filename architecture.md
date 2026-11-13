@@ -2236,18 +2236,20 @@ Open:
      handheld pH meter, if one is available). Run
      `validate --device jd-node-01 --parameter ph --check MV:6.86:T [...]`.
   6. Report the outputs of steps 3-5. Claude Code logs them in decisions.md.
-- **HT-12 TDS reference solutions.** Lab balance, NaCl, distilled water, 1 L volumetric flask.
-  1. Weigh 0.342 g NaCl and dissolve it in distilled water to exactly 1.000 L: 342 ppm (§5.1).
-  2. Dilutions: 100 mL standard + 100 mL distilled water = 171 ppm; 50 mL + 150 mL = 85.5 ppm.
-  3. Also measure each solution with the handheld TDS meter and write down its reading.
-  4. For each solution (and plain distilled water), probe in, wait 5 minutes, log 5 minutes, then run
-     `window-stats` for tds_mv AND temp_c.
-  5. `tds --device jd-node-01 --point MV:342:T --point MV:171:T --point MV:85.5:T --operator "name"`,
-     check, then `--save`. Report outputs and the handheld readings.
-- **HT-13 Turbidity curve (optional; needs a turbidimeter or formazin standards via the mentor).**
-  Measure at least 3 samples of known NTU spanning about 1-40 NTU; `window-stats` for turb_mv;
-  `turbidity --device jd-node-01 --point MV:NTU ... --operator "name"`, check, then `--save`.
-  Without this, turbidity stays "relative" and its IS 10500 status stays CANNOT_ASSESS.
+- **HT-12 TDS reference solutions (no lab needed; about 30 minutes).** Buy a ready-made TDS
+  calibration solution: 342 ppm NaCl (§5.1), or a 1413 µS/cm conductivity standard, which is 707 ppm
+  on this system's NaCl scale (k = 0.5, `config/chemistry.yaml`). Also distilled water (chemist or
+  battery shop) and a 10 or 20 mL syringe for measuring.
+  1. Dilution by syringe: 20 mL standard + 20 mL distilled water = half the strength (171 or 353 ppm);
+     optionally 10 mL + 30 mL = a quarter.
+  2. For each solution, probe in, wait 5 minutes, log 5 minutes, then run `window-stats` for tds_mv
+     AND temp_c. Measure with the handheld TDS meter too, if you have one, and write it down.
+  3. `tds --device jd-node-01 --point MV:PPM:T --point MV:PPM:T ... --operator "name"` (at least 2
+     points), check, then `--save`. Report the outputs.
+  - With a 0.01 g jewellery scale instead: 3.42 g NaCl in 10.0 L of distilled water = 342 ppm.
+- **HT-13 Turbidity curve: not possible (team, 2026-11-13: no lab or turbidimeter access).**
+  Turbidity stays "relative" and its IS 10500 status stays CANNOT_ASSESS, as every page and report
+  already says.
 - **HT-14 Repeatability and drift.** On three different days, measure buffer 6.86 for 5 minutes and
   run `window-stats` (SD = repeatability) and `validate`. Report the outputs; the drift per day is then
   computed and recorded.
@@ -2289,14 +2291,18 @@ Open:
   question; a few US cents each on Claude Opus 5.5, about USD 0.50 in total, an estimate).
   If you agree, tell Claude Code "run the assistant evaluation". Claude Code then runs it with
   `--yes --write` and reports the tool and argument accuracy.
-- **HT-27 Continuous logging for the detector evaluation (F11; mostly waiting).**
-  1. Keep the node powered on 2.4 GHz Wi-Fi and the ingestion worker running for at least
-     3 days (more is better), in ordinary water.
-  2. Write down anything you do to the water or the probes (date, time, what), e.g. "31 Oct
-     15:10 probe cleaned".
-  3. Tell Claude Code when 3 days are done. Claude Code then runs
-     `python -m scripts.evaluate_detectors --write`, compares the events it finds with your
-     notes, and reports the numbers.
+- **HT-27 One logging session for the detector evaluation (F11; one day, mostly waiting).**
+  The team cannot keep the node running for days (2026-11-13), so one session replaces the 3 days.
+  1. After the calibration sitting, put the probes in ordinary water and leave the node logging for
+     at least 6 hours (8 or more is better). The laptop is not needed meanwhile: the node keeps every
+     reading on its SD card and uploads by itself when it has Wi-Fi. It needs USB power, and Wi-Fi at
+     start-up for the clock.
+  2. During it, do the HT-21 Wi-Fi outage test (hotspot off for 30 minutes, then on).
+  3. Write down anything you do to the water or the probes (time, what).
+  4. Afterwards, run `python -m backend.ingest.worker --once` and tell Claude Code. Claude Code then
+     evaluates the detectors on the real readings with injected events, using windows that fit one
+     session, and labels the result as such: the production setting (24 h against the previous
+     24 h) needs two days of data and stays unmeasured on real data.
 - **HT-33 Groundedness check (F19, §8.5; after HT-24; about 1 hour).**
   1. Approve the paid run: `python -m scripts.evaluate_rag --sheet --answers --yes` makes at least
      84 LLM calls (an estimate; tell Claude Code to run it).
@@ -2307,14 +2313,10 @@ Open:
   4. Add your own questions to `data/labelled/guidance_questions.json` if you can: the current ones
      were written by Claude Code.
   5. Report the counts; Claude Code adds them to `docs/evaluation.md`.
-- **HT-30 Several weeks of continuous logging for forecasting (F14; mostly waiting).**
-  1. As HT-27, but for at least 3 weeks (`forecast.min_days` is 21): node on, ingestion
-     worker running, notes of anything done to the water or the probes.
-  2. The worker trains the models by itself once there is enough data (it logs "not enough
-     data" until then).
-  3. Tell Claude Code when 3 weeks are done. Claude Code then runs
-     `python -m backend.ml.forecast.train --write` and reports MAE / RMSE against the
-     baselines, including whether the LSTM beats persistence at each horizon.
+- **HT-30 Forecasting on this node's data: not possible within the project (team, 2026-11-13).**
+  A first PRELIMINARY model needs about a week of unbroken logging, a full one 21 days. F14 stays
+  PROTOTYPE: evaluated on public Indian river data (`docs/evaluation.md`) and demonstrated on the
+  labelled synthetic demo.
 - **HT-25 Telegram setup (F10 team prerequisites; about 15 minutes).**
   1. In Telegram, open @BotFather, send /newbot and follow the steps. Put the token in `.env` as
      `TELEGRAM_TOKEN=` (never in chat).
@@ -2412,3 +2414,4 @@ Open:
 | 2026-11-13 | S-32 | F19 citations: "pH" recognised as a heading, multi-page passages cite both pages; hit rate 29/36 kept, refusals 7/8 (was 6/8) |
 | 2026-11-13 | S-33 | Hindi and Punjabi dashboard labels corrected from the team's review (13 strings per language); HT-23 stays open |
 | 2026-11-13 | S-34 | Pilot location named (HT-22 closed); HT-23 dashboard step reported done by the team |
+| 2026-11-14 | S-35 | Human tasks re-planned for no lab access and no multi-day logging: bought TDS standard, one logging session; HT-13 and HT-30 not possible |

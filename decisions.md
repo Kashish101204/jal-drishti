@@ -3287,3 +3287,31 @@ texts).
 Status: DONE.
 
 No new decisions; implemented as the team specified.
+
+---
+
+## Step S-35 — Human tasks re-planned for the team's constraints   (2026-11-14)
+Feature(s): F04 (calibration), F11 (detectors), F14 (forecasting), F01 (acceptance tests)
+Blueprint sections: §5.1, §7.1, §7.4
+Goal: The team cannot get lab access and cannot keep the node running for several days (2026-11-13).
+What was done: HT-12, HT-13, HT-27 and HT-30 rewritten in architecture.md §11; final checklist updated. No code
+changed.
+Files created / changed: architecture.md; docs/final_checklist.md; decisions.md.
+Tests run: none; documents only. Last full run: 984 passed, 0 failed, 0 skipped (S-34); CI green on S-34.
+HUMAN TASKS raised: none new; four rewritten.
+Status: DONE.
+
+### D-139 — What the project does without a lab or multi-day logging
+Type: IN-SCOPE (team constraint, 2026-11-13; no blueprint method changes)
+Decision:
+- TDS (HT-12): a bought calibration solution diluted by syringe. It is still the §5.1 "reference solution"
+  method; only the source of the standard changes. 1413 µS/cm is 707 ppm on the system's NaCl scale (P-11).
+- pH (HT-11, HT-14), V_clear (HT-19) and the interference test (HT-15) need no lab: buffer sachets, distilled
+  and tap water.
+- Turbidity (HT-13): not calibrated; it stays "relative", as all outputs already say.
+- Detectors (HT-27): one session of 6 hours or more instead of 3 days. The evaluation will use windows that fit
+  the session and say so; the production setting stays unmeasured on real data.
+- Forecasting (HT-30): not possible; F14 stays PROTOTYPE on public and synthetic data, which its "done when"
+  allows.
+Consequences / follow-ups: The detector evaluation needs a window option in `scripts/evaluate_detectors.py`;
+Claude Code adds it, tests first, once the session data exists.
