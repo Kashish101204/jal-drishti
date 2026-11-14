@@ -92,3 +92,36 @@ def test_no_paid_calls_without_explicit_consent(capsys, monkeypatch):
     assert main(["--db", ":memory:"]) == 2
     out = capsys.readouterr().out
     assert "paid" in out and str(len(QUESTIONS)) in out
+
+
+# --- S-39: what a real run reports ----------------------------------------------------------------
+
+
+def test_api_failures_are_listed_apart_from_wrong_answers(ctx):
+    """A rate limit or timeout is not the model choosing the wrong tool, so it is listed apart."""
+
+    def choose(user):
+        q = BY_QUESTION[user]
+        return (None, None) if q["id"] == "q01" else (q["expected_tool"], q["expected_args"])
+
+    result = evaluate(QUESTIONS, ScriptedClient(choose), ctx)
+    assert result["errors"] == ["q01"]
+
+
+def test_the_written_result_names_the_model_actually_used(tmp_path, monkeypatch):
+    """S-39: the result said "claude-opus-5-5" whatever LLM_PROVIDER chose."""
+    from types import SimpleNamespace
+
+    from scripts import evaluate_assistant as ev
+
+    client = ScriptedClient(
+        lambda u: (BY_QUESTION[u]["expected_tool"], BY_QUESTION[u]["expected_args"])
+    )
+    client.settings = SimpleNamespace(model="gemini-test-model")
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: None)  # never the real .env here
+    monkeypatch.setattr(ev, "client_from_env", lambda: client)
+    monkeypatch.setattr(ev, "EVALUATION_PATH", tmp_path / "evaluation.md")
+    assert ev.main(["--db", str(tmp_path / "x.sqlite"), "--yes", "--write"]) == 0
+    text = (tmp_path / "evaluation.md").read_text(encoding="utf-8")
+    assert "gemini-test-model" in text and "claude" not in text.lower()
+    assert "No answer from the API: none" in text

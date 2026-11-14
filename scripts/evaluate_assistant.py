@@ -48,6 +48,7 @@ def evaluate(questions: list[dict], client: LLMClient, ctx: ToolContext) -> dict
     per_tool: Counter = Counter()
     per_tool_ok: Counter = Counter()
     wrong: list[str] = []
+    errors: list[str] = []  # no answer from the API (S-39): listed apart from wrong choices
     for q in questions:
         system = system_prompt(ctx, q["language"], settings)
         per_tool[q["expected_tool"]] += 1
@@ -67,6 +68,7 @@ def evaluate(questions: list[dict], client: LLMClient, ctx: ToolContext) -> dict
             )
         except LLMError:
             calls = ()
+            errors.append(q["id"])
         matching = [c for c in calls if c.name == q["expected_tool"]]
         if matching:
             tool_ok += 1
@@ -86,6 +88,7 @@ def evaluate(questions: list[dict], client: LLMClient, ctx: ToolContext) -> dict
         "args_accuracy": args_ok / n,
         "per_tool": {t: f"{per_tool_ok[t]}/{per_tool[t]}" for t in sorted(per_tool)},
         "wrong": wrong,
+        "errors": errors,
     }
 
 
@@ -102,6 +105,8 @@ def write_results(path: Path, result: dict[str, Any], description: str) -> None:
         "- Per tool (right tool / questions): "
         + ", ".join(f"{t} {v}" for t, v in result["per_tool"].items()),
         f"- Wrong: {', '.join(result['wrong']) or 'none'}",
+        f"- No answer from the API: {', '.join(result['errors']) or 'none'} "
+        "(counted as wrong above)",
     ]
     with open(path, "a", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
@@ -117,10 +122,9 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     questions = load_questions()
-    model = load_llm_config().providers["claude"].model
     print(
-        f"This run makes {len(questions)} paid API calls (one per question; Claude model "
-        f"{model} unless LLM_PROVIDER says otherwise)."
+        f"This run makes {len(questions)} paid API calls (one per question, to the model that "
+        "LLM_PROVIDER in .env chooses)."
     )
     if not args.yes:
         print("Nothing was sent. Add --yes to run it (needs the team's approval, CLAUDE.md §7).")
@@ -133,6 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     if client is None:
         print("LLM_PROVIDER is not set in .env; cannot run.")
         return 1
+    model = client.settings.model  # S-39: the model actually used, whatever the provider
     db_path = args.db or store.sqlite_path_from_url(os.environ["DATABASE_URL"])
     conn = store.connect(db_path)
     area = area_for_device(args.device, load_areas()) or Area(

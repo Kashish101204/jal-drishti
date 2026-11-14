@@ -283,3 +283,27 @@ LSTM beats persistence (lower test RMSE): 1 h no, 3 h no, 6 h no.
 LSTM beats persistence (lower test RMSE): 1 h no, 3 h yes, 6 h no.
 
 Notes: turbidity is not tested, because the dataset has none. Hourly steps: 48 in, 6 out, as in §7.4's example. The dataset's location labels are inconsistent, so the station names are as listed and not verified. Reading: the LSTM never beat persistence at 1 h, and beat it at 6 h on 3 of 5 stations for each target; Holt-Winters is often as good or better.
+
+### Assistant tool-call correctness, 2026-11-14 (21 questions, model gemini-3.5-flash-lite)
+
+- Questions: 21 (data/labelled/assistant_questions.json)
+- Right tool: 21 (100 %)
+- Right tool and arguments: 21 (100 %)
+- Per tool (right tool / questions): check_compliance 4/4, get_events 3/3, get_forecast 2/2, get_latest 4/4, get_sensor_health 3/3, get_trend 3/3, search_guidelines 2/2
+- Wrong: none
+- No answer from the API: none (counted as wrong above)
+- Limits: Claude Code wrote the 21 questions and their expected tools and arguments; only the model's first
+  turn is scored; one run of one model (gemini-3.5-flash-lite, free tier, calls 4.5 s apart). A small set,
+  so 100 % here is not a guarantee.
+
+### F19 answers for the groundedness check, 2026-11-14 (gemini-3.5-flash-lite)
+
+- The 44 questions of `data/labelled/guidance_questions.json` (36 answerable, 8 not covered) through the real
+  assistant; 88 calls, no API errors. Written to `data/labelled/groundedness_sheet.csv`.
+- 43 answers, 1 fixed "could not answer reliably" reply (hi05).
+- All 8 off-topic questions were declined. Some declines suggest a doctor for unrelated topics (cricket,
+  France), copied from the refusal wording.
+- 16 of the 36 answerable questions begin with the node's IS 10500 verdict, because they mention drinking water
+  and the assistant puts the verdict first for any question about drinking (§8.3; D-142).
+- Groundedness and citations: not graded yet. The team fills in the sheet (HT-33).
+

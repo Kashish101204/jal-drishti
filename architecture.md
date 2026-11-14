@@ -278,9 +278,9 @@ jal-drishti/
 | F14 | LSTM forecasting | If time | PROTOTYPE (pipeline and outputs built; evaluated on public Indian river data against baselines; no results on this node, which needs several weeks of logging, HT-30) |
 | F15 | COD proxy | If time (conditional) | FUTURE WORK (dropped by the team, D-130; no lab COD data) |
 | F16 | LLM client and G1 reports | Must | PROTOTYPE (first real runs done with Gemini on synthetic data, 2026-11-02; validator pass rate and native-speaker review HT-23 pending) |
-| F17 | Conversational assistant (G2) | Should | PROTOTYPE (real tool calls worked on Gemini in a 4-question check, 2026-11-02; tool-call correctness run HT-28 pending) |
+| F17 | Conversational assistant (G2) | Should | IMPLEMENTED (tool-call correctness 21/21 on Gemini, 2026-11-14; Telegram /ask seen live with HT-26) |
 | F18 | Anomaly explainer (G3) | Should | PROTOTYPE (built and tested with simulated LLM answers; no real LLM run yet, HT-24; Hindi and Punjabi texts and word lists in review, HT-23) |
-| F19 | RAG guidance (G4) | Should | PROTOTYPE (built; retrieval hit rate measured, 81 %; real cited answers seen on Gemini; manual check HT-33 pending) |
+| F19 | RAG guidance (G4) | Should | PROTOTYPE (retrieval hit rate 81 %; groundedness sheet written with real answers, 2026-11-14; team grading HT-33 pending) |
 | F20 | Sensor-health assistant (G5) | Should | PROTOTYPE (built and tested with crafted faults and simulated LLM answers; knowledge base approved by the team, D-129; no real LLM run yet, HT-24) |
 | F21 | Voice notes (G6) | If time | FUTURE WORK (dropped by the team, D-130) |
 | F22 | PDF reports (EN / HI / PA) | Should | PROTOTYPE (built; numbers tested; rendering checked by Claude Code; native-speaker check HT-23 and Telegram delivery HT-26 pending) |
@@ -2147,7 +2147,7 @@ summaries and broadcasts go only to `TELEGRAM_TEST_GROUP_ID`. Chat IDs for `.env
 Closed in S-28, by the team's instruction of 2026-11-02 ("consider all documents to be approved",
 D-129): HT-18 (limits, checked by Claude Code against the text), HT-29 (knowledge base), HT-31
 (sources), HT-32 (notes). These were accepted without the team's line-by-line review. HT-05 closed:
-the blueprint PDF is in `docs/blueprint/`. HT-24 closed: key added, first real runs done (S-30). HT-22 closed: the pilot location is "Thapar Institute of Engineering and Technology" (S-34). Summary of what is left: `docs/final_checklist.md`.
+the blueprint PDF is in `docs/blueprint/`. HT-24 closed: key added, first real runs done (S-30). HT-22 closed: the pilot location is "Thapar Institute of Engineering and Technology" (S-34). HT-28 closed: assistant evaluation run, 21/21 (S-39). Summary of what is left: `docs/final_checklist.md`.
 
 Closed in S-01 (done by Claude Code at the team's request): HT-01 Python 3.11, HT-02 PlatformIO and
 firmware build, HT-03 Firebase CLI and Java installs, HT-06 legacy files (confirmed not available).
@@ -2290,11 +2290,6 @@ Open:
   9. Document search (F19): `NOT_COVERED` in `backend/genai/assistant.py`, and the Hindi and
      Punjabi questions in `data/labelled/guidance_questions.json`.
   10. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
-- **HT-28 Approve the assistant evaluation (F17; after HT-24; about 10 minutes).**
-  `python -m scripts.evaluate_assistant` prints how many paid calls the run makes (21, one per
-  question; a few US cents each on Claude Opus 5.5, about USD 0.50 in total, an estimate).
-  If you agree, tell Claude Code "run the assistant evaluation". Claude Code then runs it with
-  `--yes --write` and reports the tool and argument accuracy.
 - **HT-27 One logging session for the detector evaluation (F11; one day, mostly waiting).**
   The team cannot keep the node running for days (2026-11-13), so one session replaces the 3 days.
   1. After the calibration sitting, put the probes in ordinary water and leave the node logging for
@@ -2308,16 +2303,12 @@ Open:
      --write` (S-37): injected events on the real readings, and the table says which windows were
      used. The production setting (24 h against the previous 24 h) needs two days of data and stays
      unmeasured on real data.
-- **HT-33 Groundedness check (F19, §8.5; after HT-24; about 1 hour).**
-  1. Approve the paid run: `python -m scripts.evaluate_rag --sheet --answers --yes` makes at least
-     84 LLM calls (an estimate; tell Claude Code to run it).
-  2. Open `data/labelled/groundedness_sheet.csv`. For each row, compare the answer with the
+- **HT-33 Groundedness check (F19, §8.5; about 1 hour).** The answers are in (S-39).
+  1. Open `data/labelled/groundedness_sheet.csv` (Excel). For each of the 44 rows, compare the answer with the
      retrieved passages and fill in grounded (yes/partly/no), right source (yes/no) and your name.
-  3. Pay special attention to no05 (boiling and TDS) and no06 (COD limit): the right answer is
-     "not covered".
-  4. Add your own questions to `data/labelled/guidance_questions.json` if you can: the current ones
-     were written by Claude Code.
-  5. Report the counts; Claude Code adds them to `docs/evaluation.md`.
+  2. Look closely at no05 (boiling and TDS): the right answer is "not covered", and the answer adds general
+     TDS facts.
+  3. Report the counts; Claude Code adds them to `docs/evaluation.md`, and F19 can then be IMPLEMENTED.
 - **HT-30 Forecasting on this node's data: not possible within the project (team, 2026-11-13).**
   A first PRELIMINARY model needs about a week of unbroken logging, a full one 21 days. F14 stays
   PROTOTYPE: evaluated on public Indian river data (`docs/evaluation.md`) and demonstrated on the
@@ -2423,3 +2414,4 @@ Open:
 | 2026-11-14 | S-36 | AI-assisted (Gemini) review of PDF, alert, bot and explainer texts applied; WQI class and period in the report language; 11 safe-word patterns; HT-23 native-speaker check still open |
 | 2026-11-14 | S-37 | Detector evaluation can use one logging session: shorter windows and repeated injections, labelled in the output |
 | 2026-11-14 | S-38 | Fresh-clone check repeated on 714953c: README only, 1012 passed, demo and dashboard ok |
+| 2026-11-14 | S-39 | AI evaluations on Gemini: assistant tool calls 21/21; groundedness answers written for the team's grading; evaluation now names the real model |

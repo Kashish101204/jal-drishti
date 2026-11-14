@@ -3403,3 +3403,36 @@ HUMAN TASKS raised: none.
 Status: DONE.
 
 No new decisions; implemented as specified in §13.2.
+
+---
+
+## Step S-39 — AI evaluations run on Gemini   (2026-11-14)
+Feature(s): F17 (assistant), F19 (guidance search), F23 (evaluation); HT-28, HT-33
+Blueprint sections: §8.3, §8.5, §8.9
+Goal: The team approved the AI evaluations ("run the AI evaluations", 2026-11-14), free Gemini calls.
+What was done:
+- Fixed first, tests first (2 new tests failed before the fix): `scripts/evaluate_assistant.py` named the
+  Claude model in its written result whatever LLM_PROVIDER chose, and counted an API error as a wrong tool
+  choice without saying so. It now names the model actually used and lists API errors apart.
+- Ran both through a throwaway wrapper that stopped unless LLM_PROVIDER was gemini, spaced calls 4.5 s apart
+  for the free tier, counted errors and kept the laptop awake. The key was read by the library only.
+- Assistant: 21/21 right tool and arguments, all 7 tools, 3 languages, no API errors.
+- Guidance answers: 44 questions, 88 calls, no API errors; 43 answers and one fixed fallback (hi05); the sheet
+  is ready for the team's grading.
+- 109 calls in total, all logged in `llm_log`.
+Files created / changed: scripts/evaluate_assistant.py; tests/test_assistant_eval.py; docs/evaluation.md;
+docs/final_checklist.md; architecture.md; decisions.md. `data/labelled/groundedness_sheet.csv` (git-ignored).
+Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 1014 passed, 0 failed, 0 skipped; `ruff check .` → All
+checks passed.
+HUMAN TASKS raised: none. HT-28 closed. HT-33 now asks only for the grading.
+Status: DONE. F17 IMPLEMENTED (its "done when" is met); F19 stays PROTOTYPE until HT-33 is reported.
+
+### D-142 — The verdict comes first for any question that mentions drinking
+Type: IN-SCOPE (§8.3: "deterministic verdict first for 'can I drink it?' questions")
+Context: 16 of the 36 guideline questions mention drinking water, so their answers start with the node's
+verdict before the cited answer.
+Options considered: (A) narrow the trigger so "drinking water" as a noun does not count; (B) keep it.
+Decision: B.
+Rationale: An extra verdict line is noise; a missed drinking question would be a safety failure. Narrowing the
+pattern risks missing questions such as "Is the drinking water here okay?". The cited answer still follows.
+Consequences / follow-ups: Explain this in the viva. It can be revisited with real users' questions.
