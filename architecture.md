@@ -2290,6 +2290,11 @@ Open:
   9. Document search (F19): `NOT_COVERED` in `backend/genai/assistant.py`, and the Hindi and
      Punjabi questions in `data/labelled/guidance_questions.json`.
   10. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
+- **HT-34 Approve the G1 report evaluation (F23, §8.9; 1 minute, then about 25 minutes of waiting).**
+  `python -m scripts.evaluate_g1` shows the run without sending anything: 102 reports (3 real and 31
+  SYNTHETIC readings, each in English, Hindi and Punjabi), at most 204 Gemini calls on the free tier,
+  4.5 s apart. If you agree, tell Claude Code "run the G1 evaluation"; it runs `--yes --write` and reports
+  the first-try pass rate (target above 95 %) and the verdict fidelity (target 100 %).
 - **HT-27 One logging session for the detector evaluation (F11; one day, mostly waiting).**
   The team cannot keep the node running for days (2026-11-13), so one session replaces the 3 days.
   1. After the calibration sitting, put the probes in ordinary water and leave the node logging for
@@ -2415,3 +2420,4 @@ Open:
 | 2026-11-14 | S-37 | Detector evaluation can use one logging session: shorter windows and repeated injections, labelled in the output |
 | 2026-11-14 | S-38 | Fresh-clone check repeated on 714953c: README only, 1012 passed, demo and dashboard ok |
 | 2026-11-14 | S-39 | AI evaluations on Gemini: assistant tool calls 21/21; groundedness answers written for the team's grading; evaluation now names the real model |
+| 2026-11-14 | S-40 | G1 report evaluation script (§8.9 number consistency and verdict fidelity); run awaits approval (HT-34) |

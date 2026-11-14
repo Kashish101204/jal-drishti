@@ -3436,3 +3436,35 @@ Decision: B.
 Rationale: An extra verdict line is noise; a missed drinking question would be a safety failure. Narrowing the
 pattern risks missing questions such as "Is the drinking water here okay?". The cited answer still follows.
 Consequences / follow-ups: Explain this in the viva. It can be revisited with real users' questions.
+
+---
+
+## Step S-40 — G1 report evaluation script   (2026-11-14)
+Feature(s): F23 (Testing and evaluation); F16 (G1 reports)
+Blueprint sections: §8.9 ("Run G1 on 100+ synthetic and real results; validator pass on first try"; "verdict
+fidelity ... 100 % (enforced by fallback)")
+Goal: Measure the last GenAI metrics of the final checklist; the team could not grade the groundedness sheet
+yet and asked what else could be done.
+What was done, tests first (10 tests; the module did not exist):
+- `scripts/evaluate_g1.py`: the node's real readings plus SYNTHETIC demo readings chosen to cover every verdict
+  (an equal share per verdict, then spread over the log), each in English, Hindi and Punjabi.
+- Each report is a first-try pass, a pass after the one retry, a fallback after two validator failures, or an
+  API error (listed apart and left out of the rate, as in S-39).
+- Verdict fidelity: the shown report's headline and verdict sentence name the engine's verdict and no other.
+- `--gap-s` spaces the calls (default 4.5 s for a free tier); it names the model actually used; without --yes
+  it only prints the number of calls.
+- Dry run: 102 reports (3 real and 31 SYNTHETIC readings × 3 languages), at most 204 calls. Not run: CLAUDE.md
+  §7 asks for the team's approval of bulk API runs first.
+Files created / changed: scripts/evaluate_g1.py (new); tests/test_evaluate_g1.py (new); docs/evaluation.md;
+architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 1024 passed, 0 failed, 0 skipped; `ruff check .` → All
+checks passed.
+HUMAN TASKS raised: HT-34 (approve the run).
+Status: DONE for the script; the measurement waits for HT-34.
+
+### D-143 — Verdict fidelity is checked on the verdict statement
+Type: IN-SCOPE (§8.9 "verdict keyword matches")
+Context: A report's key points name each parameter's own status, so a correct EXCEEDED report can contain
+"ACCEPTABLE" for pH.
+Decision: The check reads the headline and the verdict sentence only, the report's statement of the verdict.
+"UNACCEPTABLE" is not read as "ACCEPTABLE".

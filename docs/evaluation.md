@@ -11,7 +11,7 @@ Blueprint §11 lists the test levels; §8.9 the GenAI metrics.
 | Sensor validation (MAE, RMSE, R², repeatability, drift) | Pending calibration measurements (HT-11 to HT-13) |
 | Detector tests (detection rate, false alarms, delay) | Pending real logs (HT-27); harness ready |
 | ML (vs baselines) | Not started (F13 ML part, F14) |
-| GenAI (number consistency, verdict fidelity, translation) | Pending the API key (HT-24) and approval for the 100+ run |
+| GenAI (number consistency, verdict fidelity, translation) | Script ready (`scripts/evaluate_g1.py`, S-40): 102 reports, at most 204 calls; the run awaits the team's approval (HT-34). Translation rating: HT-23 |
 | Alerts (test Telegram group) | Pending HT-25 / HT-26 |
 | End to end (real sample to Telegram alert) | Pending HT-26 |
 | Security (rules test, secrets scan) | Automated in CI: Firebase rules emulator tests and gitleaks pass |
