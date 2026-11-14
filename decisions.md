@@ -3385,3 +3385,21 @@ Rationale: The team can log for one day only. Measuring the detectors on real no
 better than not measuring them on real data at all, provided the result says which windows were used.
 Consequences / follow-ups: A result from one session is a small sample. It is reported as such, with the
 number of windows and repeats.
+
+---
+
+## Step S-38 — Fresh-clone check repeated   (2026-11-14)
+Feature(s): F24 (Hardening and handover)
+Blueprint sections: §13.2
+Goal: Prove the README still works after S-31 to S-37 changed the dashboard, the demo command and several
+modules.
+What was done: cloned 714953c from GitHub into an empty folder and ran only the README's commands, with no
+`.env`. Install clean; `pip check` clean; `pytest -q` → 1012 passed; `ruff check .` → clean; public sources
+downloaded with no failure; index built (84 chunks); `make_demo_data --days 30 --with-forecasts` trained the
+pH, TDS and turbidity models; the dashboard answered "ok" on its health address. About 25 minutes.
+Files created / changed: docs/final_checklist.md; architecture.md; decisions.md. No code changed.
+Tests run: as above, on the fresh clone.
+HUMAN TASKS raised: none.
+Status: DONE.
+
+No new decisions; implemented as specified in §13.2.

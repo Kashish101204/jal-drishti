@@ -1,6 +1,6 @@
 # Final checklist (blueprint §13.2)
 
-Status on 2026-11-02. "Done" means it was checked and the evidence is named. "Team" means it needs hardware, an
+Status on 2026-11-14. "Done" means it was checked and the evidence is named. "Team" means it needs hardware, an
 account, people, or physical work that Claude Code cannot do, and it has not been reported as done.
 
 | §13.2 item | Status | Evidence, or what is left |
@@ -35,6 +35,8 @@ account, people, or physical work that Claude Code cannot do, and it has not bee
 
 ## Fresh-clone check
 
-Done on 2026-11-02 with commit c7d5619, in an empty folder, following only the README and with no `.env`:
-install clean, 900 tests passed, ruff clean, search index built (84 chunks), demo data made, dashboard
-health "ok". One download failed with a network reset: the potability CSV, which no code uses. A rerun of the script got it.
+Done again on 2026-11-14 with commit 714953c (after the S-31 to S-37 changes), in an empty folder, following
+only the README and with no `.env`: install clean, `pip check` clean, 1012 tests passed, ruff clean, all
+public documents and datasets downloaded, search index built (84 chunks), the 30-day demo built with three LSTM
+models trained, dashboard health "ok". About 25 minutes in total, 20 of them installing.
+First check: 2026-11-02, commit c7d5619 (900 tests passed; one download needed a retry).

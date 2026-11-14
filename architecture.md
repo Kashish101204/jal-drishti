@@ -2422,3 +2422,4 @@ Open:
 | 2026-11-14 | S-35 | Human tasks re-planned for no lab access and no multi-day logging: bought TDS standard, one logging session; HT-13 and HT-30 not possible |
 | 2026-11-14 | S-36 | AI-assisted (Gemini) review of PDF, alert, bot and explainer texts applied; WQI class and period in the report language; 11 safe-word patterns; HT-23 native-speaker check still open |
 | 2026-11-14 | S-37 | Detector evaluation can use one logging session: shorter windows and repeated injections, labelled in the output |
+| 2026-11-14 | S-38 | Fresh-clone check repeated on 714953c: README only, 1012 passed, demo and dashboard ok |
