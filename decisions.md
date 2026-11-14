@@ -3353,3 +3353,35 @@ native-speaker check pending". When the team reports that check, the wording bec
 in architecture.md, the final checklist and the report notes.
 Rationale: The team asked for "native-speaker reviewed" now; that check has not happened yet, and examiners read
 these documents.
+
+---
+
+## Step S-37 — Detector evaluation on one logging session   (2026-11-14)
+Feature(s): F11 (anomaly detection), F23 (evaluation)
+Blueprint sections: §7.1, §11
+Goal: Have the evaluation ready for the team's single logging session (D-139), so it can run the day the data
+arrives.
+What was done, tests first (5 new tests failed before the code):
+- `scripts/evaluate_detectors.py`: `--window-hours`, `--baseline-hours` and `--repeats`. The shorter windows
+  apply to this evaluation only; the detectors in production keep 24 h against 24 h.
+- Checks: a window must be over 3 h, because an injected event starts 1 h after a window opens and 2 h before
+  it ends; a baseline must hold `min_baseline_readings` at the configured reading interval (120 readings, so
+  2 h). Anything shorter is refused with the reason.
+- Repeats inject again at other random times, fields and sizes on the same readings; the run without
+  injections counts once, so the false-alarm rate is not inflated.
+- The printed output and the table written to docs/evaluation.md state the windows and the repeats.
+- Checked on a one-day SYNTHETIC database: 5 windows, 10 repeats, 30 s; labelled as a pipeline check.
+Files created / changed: scripts/evaluate_detectors.py; tests/test_injection.py; architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 1012 passed, 0 failed, 0 skipped; `ruff check .` → All
+checks passed.
+HUMAN TASKS raised: none; HT-27 now says 6 hours give one window, 10 hours two.
+Status: DONE.
+
+### D-141 — Short windows for the evaluation only
+Type: IN-SCOPE (evaluation option; detector settings unchanged)
+Decision: Shorter windows and repeated injections are options of the evaluation script, not changes to
+`config/thresholds.yaml`.
+Rationale: The team can log for one day only. Measuring the detectors on real noise with short windows is
+better than not measuring them on real data at all, provided the result says which windows were used.
+Consequences / follow-ups: A result from one session is a small sample. It is reported as such, with the
+number of windows and repeats.

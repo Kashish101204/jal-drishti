@@ -139,3 +139,65 @@ def test_too_little_data_is_reported(tmp_path, capsys):
     conn.close()
     assert main(["--db", str(db), "--device", "jd-node-01"]) == 1
     assert "at least" in capsys.readouterr().out
+
+
+# --- one logging session (S-37, D-139: the team cannot log for days) ------------------------------
+
+
+def _session_db(path, hours):
+    from backend import store
+    from tests.test_anomaly_events import store_series
+
+    conn = store.connect(path)
+    store_series(conn, series(hours=hours))
+    return conn
+
+
+def test_one_session_can_be_evaluated_with_shorter_windows(tmp_path):
+    """Windows that fit one session; repeats inject again on the same readings, while the run
+    without injections is counted once."""
+    from backend.ml.anomaly.inject import KINDS
+    from scripts.evaluate_detectors import evaluate_device
+
+    conn = _session_db(tmp_path / "s.sqlite", hours=7)
+    one = evaluate_device(conn, "jd-node-01", seed=3, window_hours=4, baseline_hours=2)
+    five = evaluate_device(conn, "jd-node-01", seed=3, window_hours=4, baseline_hours=2, repeats=5)
+    conn.close()
+    assert one["windows"] == 1 and one["hours"] == 4
+    assert all(one[k]["injected"] == 1 for k in KINDS)
+    assert all(five[k]["injected"] == 5 for k in KINDS)
+    assert five["hours"] == one["hours"] and five["clean_events"] == one["clean_events"]
+
+
+@pytest.mark.parametrize("window,baseline", [(3, 2), (4, 1)])
+def test_windows_too_short_for_injection_or_baseline_are_refused(tmp_path, window, baseline):
+    """An injected event starts 1 h after a window opens and 2 h before it ends, so a window must
+    be over 3 h; a baseline must hold `min_baseline_readings` readings (120 at one a minute)."""
+    from scripts.evaluate_detectors import evaluate_device
+
+    conn = _session_db(tmp_path / "s.sqlite", hours=7)
+    with pytest.raises(ValueError):
+        evaluate_device(conn, "jd-node-01", window_hours=window, baseline_hours=baseline)
+    conn.close()
+
+
+def test_results_with_shorter_windows_say_so(tmp_path, capsys):
+    from scripts.evaluate_detectors import main
+
+    db = tmp_path / "session.sqlite"
+    _session_db(db, hours=7).close()
+    target = tmp_path / "evaluation.md"
+    args = ["--db", str(db), "--window-hours", "4", "--baseline-hours", "2", "--repeats", "3"]
+    assert main([*args, "--write", "--out", str(target)]) == 0
+    shown = capsys.readouterr().out + target.read_text(encoding="utf-8")
+    assert "4 h windows against 2 h baselines" in shown
+    assert "24 h against 24 h" in shown and "3 repeats" in shown
+
+
+def test_too_short_windows_give_a_clear_message(tmp_path, capsys):
+    from scripts.evaluate_detectors import main
+
+    db = tmp_path / "session.sqlite"
+    _session_db(db, hours=7).close()
+    assert main(["--db", str(db), "--window-hours", "3", "--baseline-hours", "2"]) == 2
+    assert "longer than 3 h" in capsys.readouterr().out

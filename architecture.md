@@ -2298,15 +2298,16 @@ Open:
 - **HT-27 One logging session for the detector evaluation (F11; one day, mostly waiting).**
   The team cannot keep the node running for days (2026-11-13), so one session replaces the 3 days.
   1. After the calibration sitting, put the probes in ordinary water and leave the node logging for
-     at least 6 hours (8 or more is better). The laptop is not needed meanwhile: the node keeps every
+     at least 6 hours: that gives one 4-hour window after a 2-hour baseline. 10 hours gives two. The laptop is not needed meanwhile: the node keeps every
      reading on its SD card and uploads by itself when it has Wi-Fi. It needs USB power, and Wi-Fi at
      start-up for the clock.
   2. During it, do the HT-21 Wi-Fi outage test (hotspot off for 30 minutes, then on).
   3. Write down anything you do to the water or the probes (time, what).
   4. Afterwards, run `python -m backend.ingest.worker --once` and tell Claude Code. Claude Code then
-     evaluates the detectors on the real readings with injected events, using windows that fit one
-     session, and labels the result as such: the production setting (24 h against the previous
-     24 h) needs two days of data and stays unmeasured on real data.
+     runs `python -m scripts.evaluate_detectors --window-hours 4 --baseline-hours 2 --repeats 10
+     --write` (S-37): injected events on the real readings, and the table says which windows were
+     used. The production setting (24 h against the previous 24 h) needs two days of data and stays
+     unmeasured on real data.
 - **HT-33 Groundedness check (F19, §8.5; after HT-24; about 1 hour).**
   1. Approve the paid run: `python -m scripts.evaluate_rag --sheet --answers --yes` makes at least
      84 LLM calls (an estimate; tell Claude Code to run it).
@@ -2420,3 +2421,4 @@ Open:
 | 2026-11-13 | S-34 | Pilot location named (HT-22 closed); HT-23 dashboard step reported done by the team |
 | 2026-11-14 | S-35 | Human tasks re-planned for no lab access and no multi-day logging: bought TDS standard, one logging session; HT-13 and HT-30 not possible |
 | 2026-11-14 | S-36 | AI-assisted (Gemini) review of PDF, alert, bot and explainer texts applied; WQI class and period in the report language; 11 safe-word patterns; HT-23 native-speaker check still open |
+| 2026-11-14 | S-37 | Detector evaluation can use one logging session: shorter windows and repeated injections, labelled in the output |
