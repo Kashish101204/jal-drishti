@@ -28,9 +28,9 @@ from backend.genai.client import (
     load_llm_config,
 )
 from backend.genai.llm_log import log_llm_call
-from backend.genai.prompts import DISCLAIMER, LANGUAGES
+from backend.genai.prompts import DISCLAIMER, LANGUAGES, prompt_payload
 from backend.genai.templates import TEXT as G1_TEXT
-from backend.genai.templates import VERDICT_MEANING
+from backend.genai.templates import VERDICT_MEANING, template_report
 from backend.genai.tools import ToolContext, run_tool, tool_specs
 from backend.genai.validator import (
     STANDARD_NUMBERS,
@@ -40,6 +40,7 @@ from backend.genai.validator import (
 )
 from backend.results import NoDataError, build_structured_result
 from backend.structured_result import Verdict
+from backend.terms import verdict_word
 
 # §8.3: "unsafe-sounding questions ('can I drink it?') always get the deterministic verdict first".
 # Hindi "पीएच" (pH) must not count as "पी" (drink). Word lists await review (HT-23).
@@ -147,12 +148,35 @@ def _verdict(ctx: ToolContext) -> Verdict | None:
         return None
 
 
-def _verdict_line(verdict: Verdict | None, language: str) -> str:
-    if verdict is None:
+# The model's reply when the facts block already answers the whole question (S-41).
+NOTHING_MORE = "NOTHING_MORE"
+_AFTER_FACTS = (
+    "\n\n(Already shown to the person above your answer, from the system: the IS 10500 verdict, "
+    "each reading against its limit, and what to do. Do not repeat any of it. Answer only what the "
+    "question asks beyond that. If nothing remains, reply with exactly: " + NOTHING_MORE + ")"
+)
+
+
+def _drinking_facts(ctx: ToolContext, language: str) -> str:
+    """For "can I drink it?" (§8.3): the verdict, each reading against its limit and the fixed
+    advice for that verdict, all from code, in the person's language. A clear answer even when the
+    model is unavailable; the model only adds what the question asks beyond it."""
+    try:
+        result = build_structured_result(
+            ctx.conn, ctx.device_id, source=ctx.source, area_id=ctx.area.area_id
+        )
+    except NoDataError:
         return FALLBACK[language]
-    return G1_TEXT[language]["verdict_sentence"].format(
-        verdict=verdict.value, meaning=VERDICT_MEANING[language][verdict]
-    )
+    verdict = result.verdict
+    word = verdict_word(verdict, language)
+    if language == "en":
+        word = word.replace("_", " ")
+    report = template_report(result, prompt_payload(result, ctx.area.name), language)
+    t = G1_TEXT[language]
+    lines = [t["verdict_sentence"].format(verdict=word, meaning=VERDICT_MEANING[language][verdict])]
+    lines += [f"• {point}".replace("_", " ") for point in report.key_points]
+    lines += [t["advice_heading"], *(f"• {item}" for item in report.advice)]
+    return "\n".join(lines)
 
 
 def _compose(parts: list[str], language: str) -> str:
@@ -187,6 +211,19 @@ def _attempt(question, user, system, client, ctx, s, language, now_ts, tools_use
     cited: set[str] = set()
     for _ in range(s.max_tool_rounds):
         result = client.generate(system, user, tools=specs, turns=turns)
+        if not result.tool_calls and result.text.strip().strip(".") == NOTHING_MORE:
+            log_llm_call(
+                ctx.conn,
+                ts=now_ts,
+                task=f"G2:{language}",
+                system=system,
+                user=user,
+                output=result.text,
+                validation_passed=True,
+                latency_ms=result.latency_ms,
+                model=result.model,
+            )
+            return "", [], result.model  # the facts block already answers it
         if not result.tool_calls:
             allowed = STANDARD_NUMBERS.union(*(extract_numbers(t) for t in sources))
             problems = []
@@ -267,7 +304,8 @@ def answer_question(
         raise ValueError(f"language must be one of {sorted(LANGUAGES)}, not {language!r}")
     s = settings or load_llm_config().assistant
     now_ts = now_ts if now_ts is not None else int(time.time())
-    first = _verdict_line(_verdict(ctx), language) if is_drinking_question(question) else ""
+    drinking = is_drinking_question(question)
+    first = _drinking_facts(ctx, language) if drinking else ""
 
     if is_medical_question(question):
         return AssistantAnswer(
@@ -282,7 +320,7 @@ def answer_question(
     system = system_prompt(ctx, language, s)
     errors: list[str] = []
     tools_used: list[str] = []
-    user = question
+    user = question + _AFTER_FACTS if drinking else question
     for _ in range(1 + s.retries_after_validation_failure):
         try:
             text, problems, model = _attempt(
@@ -317,4 +355,6 @@ def answer_question(
         errors.extend(problems)
         listed = "\n".join(f"- {p}" for p in problems)
         user = f"{question}\n\nYour previous answer failed these checks:\n{listed}\nAnswer again."
+        if drinking:
+            user += _AFTER_FACTS
     return AssistantAnswer(fallback.text, "fallback", tuple(tools_used), tuple(errors), None)

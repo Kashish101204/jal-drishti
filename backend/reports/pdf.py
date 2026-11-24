@@ -36,7 +36,19 @@ from backend.genai.templates import TEXT as G1_TEXT
 from backend.genai.templates import VERDICT_MEANING, format_limit
 from backend.reports.texts import TEXT, public_text
 from backend.results import Area, area_for_device, build_structured_result, load_areas
-from backend.structured_result import DataSource, StructuredResult
+from backend.structured_result import DataSource, ParameterStatus, StructuredResult
+from backend.terms import (
+    event_type,
+    flag_text,
+    lab_name,
+    localize_dates,
+    status_word,
+    translate_basis,
+    translate_limitation,
+    translate_note,
+    translate_wqi_reason,
+    verdict_word,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FONT_DIR = Path(__file__).resolve().parent / "fonts"
@@ -101,11 +113,14 @@ def report_content(
         f"{t['area']}: {area_name}",
         f"{t['device']}: {result.device_id}",
         f"{t['period']}: "
-        + t["window"].format(
-            start=ist_text(result.window.start_ts), end=ist_text(result.window.end_ts)
+        + localize_dates(
+            t["window"].format(
+                start=ist_text(result.window.start_ts), end=ist_text(result.window.end_ts)
+            ),
+            lang,
         ),
-        f"{t['latest']}: {p['reading_time']}",
-        f"{t['generated']}: {ist_text(result.generated_at)}",
+        f"{t['latest']}: {localize_dates(p['reading_time'], lang)}",
+        f"{t['generated']}: {localize_dates(ist_text(result.generated_at), lang)}",
         f"{t['data']}: {t['data_synthetic'] if synthetic else t['data_real']}",
     )
 
@@ -132,11 +147,11 @@ def report_content(
         t["headings"][0],
         (t["inputs_intro"],),
         tuple(inputs),
-        (t["flags"].format(flags=", ".join(flags)) if flags else t["no_flags"],),
+        (t["flags"].format(flags=flag_text(flags, lang)) if flags else t["no_flags"],),
     )
 
     # 2. Derived chemistry with the basis of each value (§5.3).
-    basis = {d.name.value: public_text(d.basis) for d in result.derived}
+    basis = {d.name.value: translate_basis(public_text(d.basis), lang) for d in result.derived}
     derived = [t["cols_derived"]]
     for d in p["derived"]:
         derived.append(
@@ -144,7 +159,7 @@ def report_content(
                 t["derived"][d["name"]],
                 f"{d['value']} {d['unit']}",
                 basis[d["name"]],
-                d["limitation"],
+                translate_limitation(d["limitation"], lang),
             )
         )
     section2 = Section(t["headings"][1], (t["derived_intro"],), tuple(derived))
@@ -158,15 +173,19 @@ def report_content(
             (
                 name,
                 _value(r, t),
-                r["status"],
+                status_word(ParameterStatus(r["status"]), lang),
                 _limit(r["acceptable_limit"], r["unit"], t, g),
                 _limit(r["permissible_limit"], r["unit"], t, g),
-                r["note"] or "",
+                translate_note(r["note"], lang) if r["note"] else "",
             )
         )
     section3 = Section(
         t["headings"][2],
-        (t["verdict"].format(verdict=verdict.value, meaning=VERDICT_MEANING[lang][verdict]),),
+        (
+            t["verdict"].format(
+                verdict=verdict_word(verdict, lang), meaning=VERDICT_MEANING[lang][verdict]
+            ),
+        ),
         tuple(compliance),
         (t["limits_version"].format(version=result.limits_version),),
     )
@@ -178,7 +197,7 @@ def report_content(
         if w.get("rolling_24h_average") is not None:
             lines.append(t["wqi_avg"].format(avg=w["rolling_24h_average"]))
     else:
-        lines = [t["wqi_none"].format(reason=w["reason"])]
+        lines = [t["wqi_none"].format(reason=translate_wqi_reason(w["reason"], lang))]
     section4 = Section(t["headings"][3], (*lines, t["wqi_note"]))
 
     # 5. Events (F11/F12) and forecasts (F14), all numbers from the display JSON.
@@ -204,7 +223,7 @@ def report_content(
     ]
     if forecast_paragraphs:
         made = p["forecasts"][0]["made_at"]
-        forecast_paragraphs.append(t["forecast_note"].format(made=made))
+        forecast_paragraphs.append(t["forecast_note"].format(made=localize_dates(made, lang)))
     else:
         forecast_paragraphs = [t["forecasts"]]
     if p["events"]:
@@ -216,9 +235,9 @@ def report_content(
             confidence = e["cause_confidence"] or "-"
             events.append(
                 (
-                    e["from"],
-                    e["to"],
-                    e["type"],
+                    localize_dates(e["from"], lang),
+                    localize_dates(e["to"], lang),
+                    event_type(e["type"], lang),
                     ", ".join(t["fields"].get(f, f) for f in e["parameters"]),
                     cause,
                     CONFIDENCE_TEXT.get(lang, {}).get(confidence, confidence),
@@ -231,10 +250,12 @@ def report_content(
         section5 = Section(t["headings"][4], (t["no_events"], *forecast_paragraphs))
 
     # 6. Requires laboratory testing or additional sensors.
-    section6 = Section(t["headings"][5], (t["lab_intro"], ", ".join(result.not_assessed)))
+    labs = ", ".join(lab_name(name, lang) for name in result.not_assessed)
+    section6 = Section(t["headings"][5], (t["lab_intro"], labs))
 
     # 7. The G1 plain-language summary (validated, or the fixed template) with its disclaimer.
-    summary_lines = [line for line in render_text(summary.report, lang).split("\n") if line.strip()]
+    summary_text = localize_dates(render_text(summary.report, lang), lang)
+    summary_lines = [line for line in summary_text.split("\n") if line.strip()]
     if summary.source == "llm":
         source = t["summary_llm"].format(model=summary.model)
     else:

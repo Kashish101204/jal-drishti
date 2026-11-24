@@ -21,6 +21,7 @@ from backend.structured_result import (
     StructuredResult,
     Verdict,
 )
+from backend.terms import status_word
 
 # The verdict sentences of the F07 engine (D-048), written natively in Hindi and Punjabi.
 VERDICT_MEANING: dict[str, dict[Verdict, str]] = {
@@ -32,8 +33,8 @@ VERDICT_MEANING: dict[str, dict[Verdict, str]] = {
         ),
         Verdict.PERMISSIBLE_ONLY: (
             "कम से कम एक मापदंड IS 10500:2012 की स्वीकार्य सीमा से ऊपर है, लेकिन अनुमेय सीमा के "
-            "भीतर है, जो केवल तब लागू होती है जब कोई दूसरा जल स्रोत उपलब्ध न हो; प्रयोगशाला से "
-            "पुष्टि की सलाह दी जाती है।"
+            "भीतर है, जो केवल तब लागू होती है जब कोई दूसरा जल स्रोत उपलब्ध न हो। "
+            "बैक्टीरिया सहित अन्य मापदंडों की प्रयोगशाला जाँच अभी भी ज़रूरी है।"
         ),
         Verdict.EXCEEDED: (
             "IS 10500:2012 के अनुरूप नहीं: कम से कम एक मापदंड अपनी अनुमेय सीमा से बाहर है; "
@@ -51,8 +52,8 @@ VERDICT_MEANING: dict[str, dict[Verdict, str]] = {
         ),
         Verdict.PERMISSIBLE_ONLY: (
             "ਘੱਟੋ-ਘੱਟ ਇੱਕ ਮਾਪਦੰਡ IS 10500:2012 ਦੀ ਸਵੀਕਾਰਯੋਗ ਸੀਮਾ ਤੋਂ ਉੱਪਰ ਹੈ, ਪਰ ਮਨਜ਼ੂਰਸ਼ੁਦਾ ਸੀਮਾ "
-            "ਦੇ ਅੰਦਰ ਹੈ, ਜੋ ਸਿਰਫ਼ ਉਦੋਂ ਲਾਗੂ ਹੁੰਦੀ ਹੈ ਜਦੋਂ ਕੋਈ ਹੋਰ ਪਾਣੀ ਦਾ ਸਰੋਤ ਨਾ ਹੋਵੇ; "
-            "ਪ੍ਰਯੋਗਸ਼ਾਲਾ ਤੋਂ ਪੁਸ਼ਟੀ ਦੀ ਸਲਾਹ ਦਿੱਤੀ ਜਾਂਦੀ ਹੈ।"
+            "ਦੇ ਅੰਦਰ ਹੈ, ਜੋ ਸਿਰਫ਼ ਉਦੋਂ ਲਾਗੂ ਹੁੰਦੀ ਹੈ ਜਦੋਂ ਕੋਈ ਹੋਰ ਪਾਣੀ ਦਾ ਸਰੋਤ ਨਾ ਹੋਵੇ। "
+            "ਬੈਕਟੀਰੀਆ ਸਮੇਤ ਹੋਰ ਮਾਪਦੰਡਾਂ ਦੀ ਪ੍ਰਯੋਗਸ਼ਾਲਾ ਜਾਂਚ ਅਜੇ ਵੀ ਜ਼ਰੂਰੀ ਹੈ।"
         ),
         Verdict.EXCEEDED: (
             "IS 10500:2012 ਦੇ ਅਨੁਸਾਰ ਨਹੀਂ: ਘੱਟੋ-ਘੱਟ ਇੱਕ ਮਾਪਦੰਡ ਆਪਣੀ ਮਨਜ਼ੂਰਸ਼ੁਦਾ ਸੀਮਾ ਤੋਂ ਬਾਹਰ "
@@ -93,7 +94,6 @@ TEXT: dict[str, dict[str, Any]] = {
             ],
             Verdict.PERMISSIBLE_ONLY: [
                 "If another water source is available, prefer it for drinking.",
-                "Get a laboratory test to confirm the result.",
             ],
             Verdict.EXCEEDED: [
                 "Use another water source for drinking until a laboratory test confirms the "
@@ -131,7 +131,6 @@ TEXT: dict[str, dict[str, Any]] = {
             ],
             Verdict.PERMISSIBLE_ONLY: [
                 "यदि कोई दूसरा जल स्रोत उपलब्ध है, तो पीने के लिए उसे प्राथमिकता दें।",
-                "परिणाम की पुष्टि के लिए प्रयोगशाला जाँच कराएँ।",
             ],
             Verdict.EXCEEDED: [
                 "जब तक प्रयोगशाला जाँच से पानी की गुणवत्ता की पुष्टि न हो, पीने के लिए दूसरे जल "
@@ -168,7 +167,6 @@ TEXT: dict[str, dict[str, Any]] = {
             ],
             Verdict.PERMISSIBLE_ONLY: [
                 "ਜੇ ਕੋਈ ਹੋਰ ਪਾਣੀ ਦਾ ਸਰੋਤ ਉਪਲਬਧ ਹੈ, ਤਾਂ ਪੀਣ ਲਈ ਉਸ ਨੂੰ ਤਰਜੀਹ ਦਿਓ।",
-                "ਨਤੀਜੇ ਦੀ ਪੁਸ਼ਟੀ ਲਈ ਪ੍ਰਯੋਗਸ਼ਾਲਾ ਜਾਂਚ ਕਰਵਾਓ।",
             ],
             Verdict.EXCEEDED: [
                 "ਜਦੋਂ ਤੱਕ ਪ੍ਰਯੋਗਸ਼ਾਲਾ ਜਾਂਚ ਨਾਲ ਪਾਣੀ ਦੀ ਗੁਣਵੱਤਾ ਦੀ ਪੁਸ਼ਟੀ ਨਾ ਹੋਵੇ, ਪੀਣ ਲਈ ਕਿਸੇ ਹੋਰ "
@@ -213,7 +211,7 @@ def template_report(result: StructuredResult, payload: dict[str, Any], language:
                     label=label,
                     value=row["value"],
                     unit=unit,
-                    status=row["status"],
+                    status=status_word(ParameterStatus(row["status"]), language),
                     limit=format_limit(row["acceptable_limit"], t),
                 )
             )

@@ -1,6 +1,7 @@
 """The Telegram bot process (F10, blueprint §9.5, §9.6): command handlers plus the alert jobs.
 
-    python -m bot.main
+    python -m bot.main            # live: the processed store named in DATABASE_URL
+    python -m bot.main --demo     # SYNTHETIC demo database, every reply labelled synthetic
 
 Needs TELEGRAM_TOKEN and DATABASE_URL in .env (TELEGRAM_ADMIN_CHAT_IDS and TELEGRAM_TEST_GROUP_ID
 for admins and testing; LLM_PROVIDER for GenAI reports). Long polling, so no public URL is needed
@@ -10,6 +11,7 @@ checks the newest readings every minute and sends what the alert rules decide.
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import hashlib
 import logging
@@ -45,6 +47,9 @@ from backend.results import load_areas
 from bot import commands as cmd
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+# Written by scripts.make_demo_data (SYNTHETIC). Lets the team try every command before the node
+# has logged real data; replies and alerts then carry the synthetic banner (CLAUDE.md §8).
+DEMO_PATH = REPO_ROOT / "data" / "synthetic" / "demo.sqlite"
 # §9.2 resident commands, then the admin commands.
 COMMANDS = (
     "start",
@@ -234,31 +239,50 @@ def schedule_jobs(
     app.job_queue.run_daily(weekly_report, time=summary_time, days=(MONDAY,))
 
 
+def bot_context(*, demo: bool, thresholds: Thresholds, environ=os.environ) -> cmd.BotContext:
+    """Live: the store named in DATABASE_URL, labelled real. Demo: the SYNTHETIC demo database,
+    labelled synthetic, so nothing from it can pass for a real measurement."""
+    return cmd.BotContext(
+        db_path=DEMO_PATH if demo else store.sqlite_path_from_url(environ["DATABASE_URL"]),
+        areas=load_areas(),
+        admins=frozenset(
+            c.strip() for c in environ.get("TELEGRAM_ADMIN_CHAT_IDS", "").split(",") if c.strip()
+        ),
+        settings=load_alert_settings(thresholds),
+        llm_client=client_from_env(),
+        source="synthetic" if demo else "real",
+    )
+
+
 def main() -> None:
     from dotenv import load_dotenv
 
+    parser = argparse.ArgumentParser(description="JAL-DRISHTI Telegram bot (F10)")
+    parser.add_argument(
+        "--demo",
+        action="store_true",
+        help="answer from the SYNTHETIC demo database (python -m scripts.make_demo_data --days 30)",
+    )
+    args = parser.parse_args()
+    if args.demo and not DEMO_PATH.exists():
+        raise SystemExit("No demo database: run python -m scripts.make_demo_data --days 30 first.")
     load_dotenv(REPO_ROOT / ".env")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     # The HTTP library logs every request URL at INFO, and Telegram URLs contain the bot token.
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
     thresholds = load_thresholds()
-    ctx = cmd.BotContext(
-        db_path=store.sqlite_path_from_url(os.environ["DATABASE_URL"]),
-        areas=load_areas(),
-        admins=frozenset(
-            c.strip() for c in os.environ.get("TELEGRAM_ADMIN_CHAT_IDS", "").split(",") if c.strip()
-        ),
-        settings=load_alert_settings(thresholds),
-        llm_client=client_from_env(),
-        source="real",
-    )
+    ctx = bot_context(demo=args.demo, thresholds=thresholds)
     test_group = os.environ.get("TELEGRAM_TEST_GROUP_ID", "").strip() or None
     if ctx.settings.test_mode and test_group is None:
         log.warning("test_mode is on but TELEGRAM_TEST_GROUP_ID is empty: alerts go nowhere")
     app = build_application(os.environ["TELEGRAM_TOKEN"], ctx, test_group=test_group)
     schedule_jobs(app, ctx, test_group=test_group, thresholds=thresholds, limits=load_limits())
-    log.info("bot starting; test mode %s", "ON" if ctx.settings.test_mode else "OFF")
+    log.info(
+        "bot starting on %s data; test mode %s",
+        ctx.source.upper(),
+        "ON" if ctx.settings.test_mode else "OFF",
+    )
     app.run_polling()
 
 

@@ -33,6 +33,8 @@ from backend.alerts.settings import load_alert_settings
 from backend.genai.prompts import ist_text
 from backend.qc.thresholds import load_thresholds
 from backend.results import Area, build_structured_result
+from backend.structured_result import Verdict
+from backend.terms import verdict_word
 from tests.alert_helpers import AREA, DEVICE, LIMITS, STEP, T0, FakeChannel, no_sleep, run
 
 THRESHOLDS = load_thresholds()
@@ -346,7 +348,8 @@ def test_critical_message_follows_the_blueprint_design(conn):
 def test_alerts_are_written_in_hindi_and_punjabi(conn, language, script):
     d, result = critical_setup(conn)
     text = compose_alert(d, result, language, "Test tank")
-    assert script.search(text) and "EXCEEDED" in text and "5.8" in text
+    word = verdict_word(Verdict.EXCEEDED, language)  # S-41 (D-144): the verdict in the language
+    assert script.search(text) and word in text and "EXCEEDED" not in text and "5.8" in text
 
 
 def test_recovery_and_maintenance_messages(conn):

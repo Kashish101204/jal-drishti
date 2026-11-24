@@ -139,7 +139,9 @@ def test_verdict_first_even_without_an_llm(ctx):
     answer = answer_question(
         "क्या मैं यह पानी पी सकता हूँ?", language="hi", client=None, ctx=ctx, now_ts=1
     )
-    assert answer.text.startswith("IS 10500 निर्णय: ACCEPTABLE") and answer.source == "fallback"
+    # S-41: the verdict in Hindi words, then the readings and what to do, all from code (D-144)
+    assert answer.text.startswith("IS 10500 निर्णय: स्वीकार्य") and answer.source == "fallback"
+    assert "TDS" in answer.text and "क्या करें:" in answer.text
 
 
 @pytest.mark.parametrize(
@@ -228,3 +230,30 @@ def test_rate_limit_per_user():
 @pytest.mark.parametrize("question", ["My child has a fever after drinking it", "मुझे बुखार है"])
 def test_medical_words(question):
     assert is_medical_question(question)
+
+
+# --- S-41: a clear answer to "can I drink this water?" -------------------------------------------
+
+
+def test_a_drinking_answer_gives_the_readings_and_what_to_do(ctx):
+    answer, _ = ask(ctx, "Can I drink this water?", [("text", "NOTHING_MORE")])
+    lines = answer.text.split("\n")
+    assert lines[0].startswith("IS 10500 verdict: ACCEPTABLE.")
+    assert any(line.startswith("• pH") for line in lines)
+    assert any(line.startswith("• TDS") for line in lines)
+    assert "What to do:" in answer.text and "_" not in answer.text
+
+
+def test_nothing_more_from_the_model_leaves_the_facts_alone(ctx):
+    answer, _ = ask(ctx, "Can I drink this water?", [("text", "NOTHING_MORE")])
+    assert answer.source == "llm" and "NOTHING_MORE" not in answer.text
+
+
+def test_the_model_is_told_the_facts_are_already_shown(ctx):
+    _, client = ask(ctx, "Can I drink this water?", [("text", "NOTHING_MORE")])
+    assert "Do not repeat any of it" in client.calls[0]["user"]
+
+
+def test_other_questions_do_not_get_the_facts_block(ctx):
+    answer, client = ask(ctx, "What is the pH?", [LATEST, ("text", "The pH is 7.5.")])
+    assert not answer.text.startswith("IS 10500") and "Do not repeat" not in client.calls[0]["user"]

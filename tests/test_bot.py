@@ -12,7 +12,11 @@ from backend import store
 from backend.alerts import subscribers as subs
 from backend.alerts.log import quiet_mode_on
 from backend.alerts.settings import load_alert_settings
+from backend.qc.thresholds import load_thresholds
+from backend.reports.texts import TEXT as REPORT_TEXT
 from backend.results import Area
+from backend.structured_result import Verdict
+from backend.terms import verdict_word
 from bot import commands as cmd
 from bot.main import COMMANDS, build_application
 from tests.alert_helpers import AREA, DEVICE, run
@@ -118,9 +122,10 @@ def test_settings_need_a_subscription(ctx):
 def test_status_gives_the_verdict_first_in_the_subscriber_language(ctx):
     subscribe(ctx, lang="pa")
     text = cmd.status(ctx, USER).text
-    assert text.startswith("SYNTHETIC DEMO DATA")  # CLAUDE.md §8
-    assert GURMUKHI.search(text) and "ACCEPTABLE" in text
-    assert text.index("ACCEPTABLE") < text.index("WQI")
+    assert text.startswith(REPORT_TEXT["pa"]["banner"])  # CLAUDE.md §8, in Punjabi (S-41)
+    word = verdict_word(Verdict.ACCEPTABLE, "pa")
+    assert GURMUKHI.search(text) and word in text and "ACCEPTABLE" not in text
+    assert text.index(word) < text.index("WQI")
 
 
 def test_status_without_subscription_uses_the_only_area_in_english(ctx):
@@ -252,3 +257,20 @@ def test_chat_id_helper_lists_each_chat_once():
     person = NS(id=4242, type="private", title=None, first_name="Asha")
     updates = [NS(effective_chat=c) for c in (group, person, group)] + [NS(effective_chat=None)]
     assert describe(updates) == ["-100123\tsupergroup\tJD test group", "4242\tprivate\tAsha"]
+
+
+# --- S-41: --demo answers from the SYNTHETIC demo database, labelled synthetic ----------------
+
+
+def test_demo_mode_reads_the_synthetic_demo_and_labels_it(monkeypatch):
+    import bot.main as bot_main
+
+    monkeypatch.setattr(bot_main, "client_from_env", lambda: None)  # no LLM, no network
+    environ = {"TELEGRAM_ADMIN_CHAT_IDS": "11, 22", "DATABASE_URL": "sqlite:///data/live.sqlite"}
+    demo = bot_main.bot_context(demo=True, thresholds=load_thresholds(), environ=environ)
+    live = bot_main.bot_context(demo=False, thresholds=load_thresholds(), environ=environ)
+    assert demo.db_path == bot_main.DEMO_PATH and demo.source == "synthetic"
+    assert live.db_path == store.sqlite_path_from_url(environ["DATABASE_URL"])
+    assert live.source == "real"
+    assert demo.admins == live.admins == frozenset({"11", "22"})
+    assert cmd._banner(demo, "en") and not cmd._banner(live, "en")  # every demo reply is labelled

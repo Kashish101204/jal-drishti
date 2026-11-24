@@ -26,6 +26,7 @@ from backend.genai.prompts import DISCLAIMER, LANGUAGES, ist_text
 from backend.genai.tools import ToolContext
 from backend.qc.thresholds import load_thresholds
 from backend.reports.pdf import render_pdf, report_content, report_filename
+from backend.reports.texts import TEXT as REPORT_TEXT  # noqa: E402
 from backend.results import Area, NoDataError, build_structured_result
 from bot import texts
 from bot.trend_chart import render_trend_png
@@ -97,8 +98,11 @@ def _area_for(ctx: BotContext, chat_id: str) -> Area | None:
     return ctx.areas[0] if len(ctx.areas) == 1 else None
 
 
-def _banner(ctx: BotContext) -> str:
-    return SYNTHETIC_BANNER if ctx.source == "synthetic" else ""
+def _banner(ctx: BotContext, lang: str = "en") -> str:
+    """CLAUDE.md §8: synthetic data is always labelled, in the subscriber's language (S-41)."""
+    if ctx.source != "synthetic":
+        return ""
+    return SYNTHETIC_BANNER if lang == "en" else f"{REPORT_TEXT[lang]['banner']}\n\n"
 
 
 def _is_admin(ctx: BotContext, chat_id: str) -> bool:
@@ -204,7 +208,7 @@ def status(ctx: BotContext, chat_id: str) -> Reply:
             result = _result(ctx, conn, area)
         except NoDataError:
             return Reply(texts.UI[lang]["no_data"])
-    return Reply(_banner(ctx) + status_text(result, lang, area.name))
+    return Reply(_banner(ctx, lang) + status_text(result, lang, area.name))
 
 
 def report(ctx: BotContext, chat_id: str) -> Reply:
@@ -230,7 +234,7 @@ def report(ctx: BotContext, chat_id: str) -> Reply:
         result, lang=lang, period="daily", area_name=area.name, summary=outcome
     )
     pdf = (report_filename(result.device_id, "daily", result.reading.ts, lang), render_pdf(content))
-    return Reply(_banner(ctx) + render_text(outcome.report, lang), document=pdf)
+    return Reply(_banner(ctx, lang) + render_text(outcome.report, lang), document=pdf)
 
 
 def trend(ctx: BotContext, chat_id: str) -> Reply:
@@ -243,7 +247,7 @@ def trend(ctx: BotContext, chat_id: str) -> Reply:
     if png is None:
         return Reply(texts.UI[lang]["no_data"])
     caption = texts.UI[lang]["trend_caption"].format(area=area.name, time=ist_text(now))
-    return Reply(_banner(ctx) + caption, photo=png)
+    return Reply(_banner(ctx, lang) + caption, photo=png)
 
 
 def ask(ctx: BotContext, chat_id: str, question: str) -> Reply:
@@ -268,7 +272,7 @@ def ask(ctx: BotContext, chat_id: str, question: str) -> Reply:
         answer = answer_question(
             question, language=lang, client=ctx.llm_client, ctx=tool_ctx, now_ts=ctx.clock()
         )
-    return Reply(_banner(ctx) + answer.text)
+    return Reply(_banner(ctx, lang) + answer.text)
 
 
 # --- admin (§9.2) ------------------------------------------------------------------------------

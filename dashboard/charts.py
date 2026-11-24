@@ -13,7 +13,7 @@ import plotly.graph_objects as go
 from backend.compliance.limits import Is10500Limits
 from backend.wqi.index import CLASS_BANDS
 from dashboard import data
-from dashboard.i18n import t
+from dashboard.i18n import lang, t
 from dashboard.ui import FONT, INK, LINE, MUTED, SURFACE
 
 MEASURED = "#0d9488"
@@ -64,6 +64,8 @@ def _style(
         },
     )
     fig.update_xaxes(showgrid=False, linecolor=LINE, ticks="outside", tickcolor=LINE)
+    if lang() != "en":  # Plotly names months in English; numbers read in every language
+        fig.update_xaxes(tickformat="%H:%M<br>%d/%m/%Y", hoverformat="%d/%m/%Y %H:%M")
     fig.update_yaxes(title_text=y_title, gridcolor=GRID, zeroline=False, linecolor=LINE)
     return fig
 
@@ -116,7 +118,7 @@ def trend(
                     line={"width": 0},
                     fill=fill,
                     fillcolor=BAND,
-                    name=f"forecast band ({column})",
+                    name=t(f"chart.band_{column}"),
                     showlegend=False,
                 )
             )

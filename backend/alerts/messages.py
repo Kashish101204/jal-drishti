@@ -30,6 +30,7 @@ from backend.ml.attribution.rules import (
     THERMAL,
 )
 from backend.structured_result import StructuredResult
+from backend.terms import alert_severity, localize_dates, verdict_word
 from backend.wqi.index import WQI_NOTE
 
 MSG: dict[str, dict[str, Any]] = {
@@ -259,7 +260,7 @@ def _anomaly(d: AlertDecision, lang: str, explanation: str | None = None) -> str
         )
     else:
         cause_sentence = m["no_cause"]
-    since = ist_text(d.detail["since_ts"]) if "since_ts" in d.detail else "-"
+    since = localize_dates(ist_text(d.detail["since_ts"]), lang) if "since_ts" in d.detail else "-"
     return m["anomaly"].format(params=params, since=since, cause_sentence=cause_sentence)
 
 
@@ -390,9 +391,10 @@ def compose_alert(
     when = ist_text(decision.reading_ts or result.reading.ts)
     return "\n".join(
         [
-            f"[{decision.severity}] {title} - {m['area']}: {area_name}   {when}",
+            f"[{alert_severity(decision.severity, lang)}] {title} - {m['area']}: {area_name}"
+            f"   {localize_dates(when, lang)}",
             sentence,
-            f"{m['status']}: {verdict.value} - {VERDICT_MEANING[lang][verdict]}",
+            f"{m['status']}: {verdict_word(verdict, lang)} - {VERDICT_MEANING[lang][verdict]}",
             f"{m['readings']}: {readings_line(payload, lang)}",
             f"{m['what_to_do']}: {' '.join(t['advice'][verdict])}",
             m["note"],
@@ -415,8 +417,10 @@ def status_text(result: StructuredResult, lang: str, area_name: str) -> str:
     verdict = result.verdict
     return "\n".join(
         [
-            m["status_head"].format(area=area_name, time=ist_text(result.reading.ts)),
-            f"IS 10500: {verdict.value} - {VERDICT_MEANING[lang][verdict]}",
+            m["status_head"].format(
+                area=area_name, time=localize_dates(ist_text(result.reading.ts), lang)
+            ),
+            f"IS 10500: {verdict_word(verdict, lang)} - {VERDICT_MEANING[lang][verdict]}",
             f"{m['readings']}: {readings_line(payload, lang)}",
             wqi_line,
             DISCLAIMER[lang],

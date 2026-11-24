@@ -3468,3 +3468,99 @@ Context: A report's key points name each parameter's own status, so a correct EX
 "ACCEPTABLE" for pH.
 Decision: The check reads the headline and the verdict sentence only, the report's statement of the verdict.
 "UNACCEPTABLE" is not read as "ACCEPTABLE".
+
+---
+
+## Step S-41 — Hindi and Punjabi without English words; demo alerts; firmer assistant answers   (2026-11-24)
+Feature(s): F09 (dashboard), F10 (bot and alerts), F16 / F17 (templates, assistant), F22 (PDF reports)
+Blueprint sections: §8.2, §8.3, §9.2, §9.4, §10.1, §10.2
+Goal: The team ran the dashboard (2026-11-24) and asked for four things: no English words on the Hindi and
+Punjabi pages, something on the demo's empty Alerts page, assistant answers that do not sound unsure, and
+the advice "Get a laboratory test to confirm the result." removed everywhere ("it beats the point of my
+project; the panel might question it"). They also asked how to test the bot with the team.
+What was done:
+- New `backend/terms.py`, tests first (10 tests): Hindi and Punjabi words for everything the engines
+  produce in English: verdict and status words, alert and event severities, event types, rule classes,
+  quality flags, the 44 lab-test names and their 6 groups, month names, and the engines' fixed notes,
+  bases, limitations and WQI reasons (patterns that keep every number; an unknown sentence stays English).
+  Used by the PDF, alerts, bot, templates and every dashboard page. Plotly axes show day/month/year.
+- Demo alerts: a demo longer than 3 days replays the real alert engine over its last 7 days (D-146). The
+  30-day demo now has 15 alerts and 45 recorded messages; nothing was sent.
+- Assistant: for a drinking question, code writes the first part (verdict, each reading against its limit,
+  the fixed advice); the model is told not to repeat it and may answer `NOTHING_MORE` (D-147). Checked live
+  on the demo with Gemini (3 questions): English and Hindi answers state the verdict plainly; a compound
+  question added a cited explanation without repeating the facts.
+- Removed the advice line in all three languages and reworded the PERMISSIBLE_ONLY verdict sentence (D-145).
+- `python -m bot.main --demo` (D-148), test first.
+- Dashboard: a sensor fault's empty size shows a blank cell, not "None".
+- Checked in headless Edge on the rebuilt demo: Alerts (en, hi), Overview (hi), Analytics (hi), Compliance
+  (pa): no exceptions, no stray English apart from names, units and "IS 10500".
+- `data/reports/translation_review.csv` (git-ignored) brought up to date for HT-23: 43 rows refreshed from
+  the code, the removed line dropped, 171 new S-41 words appended (marked "S-41: new"); 359 rows.
+Files created / changed: backend/terms.py (new); tests/test_terms.py (new); backend/reports/{pdf,texts}.py;
+backend/genai/{templates,assistant}.py; backend/alerts/messages.py; backend/compliance/engine.py;
+bot/{texts,commands,main}.py; dashboard/{views,i18n,charts,data}.py; scripts/make_demo_data.py;
+tests/{test_alert_engine,test_assistant,test_bot,test_dashboard_ui}.py; architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 1041 passed, 0 failed, 0 skipped; `ruff check .` → All
+checks passed; `black --check .` → unchanged.
+HUMAN TASKS raised: HT-26 gains a step 0 that needs no hardware (bot on the demo). HT-23 now also covers
+the 171 new words.
+Status: DONE.
+
+### D-144 — Deterministic outputs show their words in the reader's language
+Type: IN-SCOPE (team's request, 2026-11-24). Supersedes the part of D-133 that kept verdict words and
+engine text in English.
+Context: Hindi and Punjabi pages, PDFs and alerts showed "PERMISSIBLE_ONLY", "WARNING", "spike", lab-test
+names and engine notes in English.
+Options considered: (A) translate at each place it is shown; (B) one shared table of words and sentence
+patterns used by every channel.
+Decision: B, `backend/terms.py`. English is returned unchanged. Sentence patterns keep every number from the
+English text, and a sentence without a pattern stays English rather than being guessed.
+Rationale: One wording per fact across dashboard, PDF, bot and alerts; numbers cannot change in translation.
+Exception: the G1 report keeps the English verdict keyword that the validator checks.
+Consequences / follow-ups: The new words are unreviewed (HT-23, added to the review sheet).
+
+### D-145 — The "confirm with a laboratory test" advice is removed
+Type: APPROVED (the team's instruction in chat, 2026-11-24). Supersedes the PERMISSIBLE_ONLY sentence of
+D-048.
+Context: The team said the line "Get a laboratory test to confirm the result." undermines the project in
+front of the panel.
+Decision: Removed from the PERMISSIBLE_ONLY advice in all three languages. The PERMISSIBLE_ONLY verdict
+sentence ended "laboratory confirmation recommended", the same message, and now says "Other parameters,
+including bacteria, still need laboratory testing." (a test requires every verdict sentence to mention
+laboratory testing; the new wording keeps it honest about what the node cannot measure).
+Kept: the list of the 44 parameters that need laboratory testing (CLAUDE.md §2); the footer disclaimer; the
+EXCEEDED and NOT_ASSESSABLE advice (beyond the permissible limit, or no valid reading at all); the alert
+note "confirm with laboratory testing", which is the blueprint's §9.4 template text and needs a proposal to
+change.
+Consequences / follow-ups: The report can say the node gives a verdict for what it measures, and names what
+it cannot measure.
+
+### D-146 — The demo replays the real alert engine
+Type: IN-SCOPE (team's request, 2026-11-24; CLAUDE.md §7, §8)
+Context: The demo's Alerts page was empty because no bot had run on it.
+Options considered: (A) write example rows into `alerts_log`; (B) run the real engine on the demo data.
+Decision: B. The engine judges the newest reading in its database, so it runs on an in-memory copy that
+receives readings, events and forecasts every 10 minutes in time order. Three SYNTHETIC subscribers and a
+SYNTHETIC test group; a recording channel counts messages and sends nothing; test mode stays on.
+Rationale: Invented rows would show alerts the system never decided. The replay shows what the real rules
+do: confirmation, cooldown, recovery.
+Consequences / follow-ups: Demos of 3 days or less are unchanged (and fast for tests).
+
+### D-147 — Drinking answers start with a fixed facts block
+Type: IN-SCOPE (§8.3 "deterministic verdict first"; extends D-142)
+Context: The model restated the verdict and hedged, which read as unsure.
+Decision: Code writes the verdict, each reading against its limit and the fixed advice. The model is told
+these are already shown, must not repeat them, and replies `NOTHING_MORE` when nothing is left to add; then
+only the facts block is shown.
+Rationale: The answer residents need is deterministic and confident; the model only adds explanation.
+Consequences / follow-ups: The validator still checks whatever the model adds.
+
+### D-148 — The bot can run on the demo database
+Type: IN-SCOPE (CLAUDE.md §8: synthetic data for developing a feature before its data exists)
+Context: The live store has 3 real readings (31 Oct), so the team could not try the commands
+meaningfully, and pointing DATABASE_URL at the demo would have labelled synthetic data as real.
+Decision: `python -m bot.main --demo` reads `data/synthetic/demo.sqlite` with source "synthetic": every
+reply and alert carries the banner. Test mode and the test group are unchanged.
+Rationale: The team can check every command, language and the PDF on a phone before the hardware day.
+Consequences / follow-ups: The real-sample alert (HT-26 step 2) still needs the node.

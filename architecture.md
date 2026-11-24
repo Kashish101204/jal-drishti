@@ -156,6 +156,8 @@ jal-drishti/
     compliance/engine.py          IS 10500 statuses, overall verdict, verdict sentences (F07)
     wqi/index.py                  reduced-parameter WQI, class, 24 h rolling average (F08)
     results.py                    builds the structured result for a device (used by F09/F10/F16/F22)
+    terms.py                      Hindi / Punjabi words for engine output: verdicts, statuses, severities,
+                                  events, flags, lab tests, dates, engine notes (S-41, D-144)
     ml/classify/rules.py          rule-based pollution class (P-22) and ML label generator (F13)
     ml/anomaly/detectors.py       EWMA, CUSUM, PELT, Isolation Forest, drift slope (F11)
     ml/anomaly/events.py          detections -> dated, attributed events; events table; CLI (F11)
@@ -716,7 +718,8 @@ jal-drishti/
     including E. coli and coliforms). "Organic carbon" is dropped; it is not an IS 10500 parameter.
 - **Verdict sentences (D-048):** none of them uses the word "safe" (tested), and each one points to
   laboratory testing. Example: EXCEEDED → "Does not meet IS 10500:2012: at least one parameter is beyond
-  its permissible limit; laboratory confirmation required."
+  its permissible limit; laboratory confirmation required." PERMISSIBLE_ONLY (S-41, D-145) no longer asks
+  to confirm the result; it says other parameters, including bacteria, still need laboratory testing.
 - **Tests (28):** `test_compliance.py`:
   - the limits file matches §6.1; the not-assessed list includes the key items, excludes organic
     carbon, has no duplicates and no measured parameters;
@@ -948,6 +951,14 @@ jal-drishti/
   minutes. A daily cycle and recurring scripted events. The real LSTM trains on all but the last day, then
   forecasts hourly through that day, so "forecast vs actual" shows readings the model never saw. Models go
   to `data/synthetic/models/`. It demonstrates the pipeline; it is not a claim of accuracy.
+- **Demo alerts (S-41, D-146):** a demo longer than 3 days replays the real alert engine over its last
+  7 days, every 10 minutes, on an in-memory copy that receives the readings in time order. Three
+  SYNTHETIC subscribers (one per language) and a SYNTHETIC test group; a recording channel counts the
+  messages and sends nothing. The 30-day demo: 15 alerts, 45 messages recorded, none sent.
+- **Hindi and Punjabi pages (S-41, D-144):** verdict and status words, severities, event types, the
+  lab-test list, quality flags, engine notes, dates and chart axes are translated through
+  `backend/terms.py`. Left in Latin script on purpose: product, device and model names, units, pH/TDS,
+  "IS 10500" and the language picker's "English".
 - **Tests (S-31 added `test_dashboard_ui.py`):** status from timestamps and never "Online" on a demo;
   thinning keeps only real rows and the extremes; gaps break the line; contributions add up to
   `compute_wqi`; statistics leave out flagged readings; correlation needs enough data; activity comes from
@@ -1171,6 +1182,9 @@ jal-drishti/
     - the /trend PNG for 24 h of demo data.
 - **Known limitations:**
   - Not yet run against Telegram (HT-25, HT-26).
+  - `python -m bot.main --demo` (S-41, D-148) answers from the SYNTHETIC demo database so the team can
+    try every command before the node has logged real data; every reply and alert then carries the
+    synthetic banner, and test mode still sends alerts only to the test group.
   - One device per area is used for /status, /report and /trend (the pilot has one).
   - Alerts are checked once a minute.
   - The daily-summary LLM call blocks the bot for its duration once a day.
@@ -1498,7 +1512,9 @@ jal-drishti/
 - **Viva notes:**
   - The model never reads the database. It asks for whitelisted functions, the backend checks the
     arguments, and the model can only repeat what came back.
-  - The verdict for "can I drink it?" is put first by code, so the AI cannot soften it.
+  - The verdict for "can I drink it?" is put first by code, so the AI cannot soften it. Since S-41
+    (D-147) code writes the whole first part: the verdict, each reading against its limit and the
+    fixed advice. The model adds only what the question asks beyond that, or nothing.
   - Medical questions never reach the AI; residents are sent to a doctor or the water authority.
   - Tool choice is measured on a fixed question set, as the blueprint's §8.9 asks.
 
@@ -2118,7 +2134,9 @@ what is on disk (no network).
 **Bot (F10):** after HT-25, run the ingestion worker and, in a second terminal,
 `python -m bot.main`. While `alerts.test_mode` is true in `config/thresholds.yaml`, alerts,
 summaries and broadcasts go only to `TELEGRAM_TEST_GROUP_ID`. Chat IDs for `.env`:
-`python -m scripts.telegram_chat_ids` (stop the bot first).
+`python -m scripts.telegram_chat_ids` (stop the bot first). Before the node has logged data:
+`python -m scripts.make_demo_data --days 30 --with-forecasts`, then `python -m bot.main --demo`
+(SYNTHETIC data, every reply labelled).
 
 ---
 
@@ -2328,6 +2346,10 @@ Open:
      `TELEGRAM_ADMIN_CHAT_IDS`.
   4. Tell Claude Code "HT-25 done" (no IDs or token needed in chat).
 - **HT-26 F10 live checks in the test group (after HT-25; about 1 hour, mostly waiting).**
+  0. No hardware needed (S-41): rebuild the demo (`python -m scripts.make_demo_data --days 30
+     --with-forecasts`, about 2 minutes) and start `python -m bot.main --demo`. Each member does step 1
+     below in a private chat; every reply must start with the SYNTHETIC banner. Post screenshots of
+     anything wrong in the group. Then stop the bot (Ctrl+C).
   Start the ingestion worker and `python -m bot.main` (test mode stays on).
   1. In a private chat with the bot, try /start, /subscribe (each language once), /status,
      /report, /trend, /language, /severity, /help, /stop. Admins: /stats, /mute on and off,
@@ -2421,3 +2443,4 @@ Open:
 | 2026-11-14 | S-38 | Fresh-clone check repeated on 714953c: README only, 1012 passed, demo and dashboard ok |
 | 2026-11-14 | S-39 | AI evaluations on Gemini: assistant tool calls 21/21; groundedness answers written for the team's grading; evaluation now names the real model |
 | 2026-11-14 | S-40 | G1 report evaluation script (§8.9 number consistency and verdict fidelity); run awaits approval (HT-34) |
+| 2026-11-24 | S-41 | Hindi and Punjabi outputs without English words (backend/terms.py); demo replays the alert engine (45 messages recorded, none sent); assistant drinking answers start with a fixed facts block; lab-confirmation line removed (D-145); bot --demo |

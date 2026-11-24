@@ -412,10 +412,15 @@ def test_pages_render_in_hindi_and_punjabi(demo_db, page, lang, sample):
         assert sample in markdown(at)
 
 
-def test_language_keeps_the_verdict_word_and_translates_its_meaning(demo_db):
+def test_hindi_shows_the_verdict_in_hindi_words(demo_db):
+    """S-41 (D-144, superseding the English verdict word of D-133 on the dashboard)."""
+    from backend.terms import VERDICT
+
     joined = markdown(run_page(demo_db, "Overview", lang="hi"))
     assert "IS 10500" in joined and re.search("[ऀ-ॿ]", joined)
-    assert "PERMISSIBLE ONLY" in joined or "EXCEEDED" in joined or "ACCEPTABLE" in joined
+    assert any(word in joined for word in VERDICT["hi"].values())
+    for keyword in ("PERMISSIBLE ONLY", "PERMISSIBLE_ONLY", "EXCEEDED", "ACCEPTABLE"):
+        assert keyword not in joined
 
 
 def test_documents_page_lists_the_cited_sources(demo_db):
@@ -566,3 +571,37 @@ def test_long_demo_is_labelled_synthetic_and_ends_inside_a_scripted_event(tmp_pa
     ).fetchone()[0]
     connection.close()
     assert latest != "ACCEPTABLE"  # the salt step is still going on at the last reading
+
+
+# --- S-41: the long demo replays the real alert engine ----------------------------------------
+
+
+@pytest.fixture(scope="module")
+def long_demo(tmp_path_factory) -> Path:
+    path = tmp_path_factory.mktemp("long_demo") / "demo.sqlite"
+    make_demo(path, days=4, end_ts=END_TS)
+    return path
+
+
+def test_long_demo_replays_the_alert_engine_in_time_order(long_demo):
+    from scripts.make_demo_data import DEMO_SUBSCRIBERS
+
+    connection = store.connect(long_demo)
+    rows = connection.execute(
+        "SELECT ts, severity, recipients, delivered, failed FROM alerts_log ORDER BY ts"
+    ).fetchall()
+    subscribers = {r[0] for r in connection.execute("SELECT chat_id FROM subscribers")}
+    last_reading = connection.execute("SELECT MAX(ts) FROM readings_clean").fetchone()[0]
+    connection.close()
+    assert rows, "the scripted events produce alerts"
+    assert {"CRITICAL", "WARNING"} & {r[1] for r in rows}
+    assert all(r[3] == r[2] and r[4] == 0 for r in rows)  # recorded by the demo channel
+    assert all(r[0] <= last_reading for r in rows)
+    assert subscribers == {chat_id for chat_id, _ in DEMO_SUBSCRIBERS}
+
+
+def test_the_alerts_page_shows_the_replayed_alerts_in_hindi(long_demo):
+    at = run_page(long_demo, "Alerts", lang="hi")
+    assert not any("No alerts" in i.value for i in at.info)
+    table = at.dataframe[0].value
+    assert "अलर्ट" in table.columns and "CRITICAL" not in " ".join(map(str, table.iloc[:, 2]))

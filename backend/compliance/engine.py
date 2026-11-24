@@ -52,8 +52,8 @@ VERDICT_TEXT: dict[Verdict, str] = {
     ),
     Verdict.PERMISSIBLE_ONLY: (
         "Above the IS 10500:2012 acceptable limit for at least one parameter, but within the "
-        "permissible limit that applies only when no alternative source exists; laboratory "
-        "confirmation recommended."
+        "permissible limit that applies only when no alternative source exists. Other "
+        "parameters, including bacteria, still need laboratory testing."
     ),
     Verdict.EXCEEDED: (
         "Does not meet IS 10500:2012: at least one parameter is beyond its permissible limit; "

@@ -20,6 +20,7 @@ import streamlit as st
 from backend import store
 from backend.alerts import subscribers as subs
 from backend.alerts.log import alert_stats, quiet_mode_on
+from backend.alerts.messages import CAUSE_TEXT, CONFIDENCE_TEXT
 from backend.alerts.settings import load_alert_settings
 from backend.calibration.history import calibration_set_for
 from backend.compliance.limits import Is10500Limits
@@ -28,7 +29,6 @@ from backend.genai.assistant import RATE_LIMITED, RateLimiter, answer_question
 from backend.genai.client import client_from_env, load_llm_config
 from backend.genai.g1_report import generate_g1_report
 from backend.genai.sensor_health import (
-    SENSOR_NAME,
     diagnose,
     list_entries,
     load_kb,
@@ -49,6 +49,21 @@ from backend.reports.texts import public_text
 from backend.results import Area, NoDataError, build_structured_result
 from backend.structured_result import COMPLIANCE_UNITS, DerivedName, Parameter, ParameterStatus
 from backend.structured_result import Verdict as VerdictEnum
+from backend.terms import (
+    alert_severity,
+    class_name,
+    event_type,
+    flag_text,
+    lab_group,
+    lab_name,
+    localize_dates,
+    severity_text,
+    translate_basis,
+    translate_limitation,
+    translate_note,
+    translate_wqi_reason,
+    verdict_word,
+)
 from dashboard import charts, data, i18n, ui
 from dashboard.i18n import LANGUAGE_NAMES, t
 
@@ -153,7 +168,33 @@ def _range_control(key: str, options: dict[str, int] = TREND_RANGES) -> str:
 
 
 def _verdict_label(verdict: VerdictEnum) -> tuple[str, str]:
-    return data.VERDICT_STYLE[verdict]
+    colour, label = data.VERDICT_STYLE[verdict]
+    return colour, label if i18n.lang() == "en" else verdict_word(verdict, i18n.lang())
+
+
+def _when(ts: int) -> str:
+    """A time in IST, with the month named in the chosen language."""
+    return localize_dates(data.ist_text(ts), i18n.lang())
+
+
+RULE_PARAMETER = {"ph": "param.pH", "tds": "param.TDS", "turbidity": "param.turbidity"}
+
+
+def _rule_text(rule_id: str) -> str:
+    """An alert rule such as "exceeded:ph" in words."""
+    kind, _, rest = rule_id.partition(":")
+    key = f"rule.{kind}"
+    if key not in i18n.STRINGS["en"]:
+        return rule_id
+    parameter = rest.split(":")[0]
+    if parameter in RULE_PARAMETER:
+        return f"{t(key)}: {t(RULE_PARAMETER[parameter])}"
+    return t(key)
+
+
+def _sensor_text(sensor: str) -> str:
+    key = f"sensor.{sensor}"
+    return t(key) if key in i18n.STRINGS["en"] else sensor
 
 
 def _show_verdict(ctx: Context, result, meta: str = "") -> None:
@@ -221,7 +262,7 @@ def _links(ctx: Context) -> list[ui.LinkStatus]:
             return t("status.demo_note")
         return t("status.no_data_note") if ts is None else i18n.ago(now - ts)
 
-    updated = data.ist_text(link.last_reading_ts) if link.last_reading_ts else t("status.none")
+    updated = _when(link.last_reading_ts) if link.last_reading_ts else t("status.none")
     return [
         ui.LinkStatus(
             "monitoring",
@@ -387,7 +428,7 @@ def _wqi_section(ctx: Context, result, key: str) -> None:
     w = result.wqi
     ui.section_head(t("wqi.heading"), t("wqi.subtitle"))
     if w is None or not w.computable:
-        reason = w.reason if w else t("status.none")
+        reason = translate_wqi_reason(w.reason, i18n.lang()) if w else t("status.none")
         ui.show(
             f'<div class="card"><div class="card-title">{ui.icon("info")}'
             f"{ui.esc(t('wqi.not_computable'))}</div>"
@@ -431,8 +472,11 @@ def _wqi_section(ctx: Context, result, key: str) -> None:
 def _lab_list(ctx: Context) -> None:
     with st.expander(t("lab.heading")):
         st.markdown(i18n.lab_intro())
+        lang = i18n.lang()
         for group, names in ctx.limits.not_assessed.items():
-            st.markdown(f"**{group}:** " + ", ".join(names))
+            st.markdown(
+                f"**{lab_group(group, lang)}:** " + ", ".join(lab_name(n, lang) for n in names)
+            )
 
 
 # ---------------------------------------------------------------- Overview
@@ -451,7 +495,7 @@ def overview(ctx: Context) -> None:
     _show_verdict(
         ctx,
         result,
-        t("verdict.meta", time=data.ist_text(result.reading.ts), n=_lab_count(ctx)),
+        t("verdict.meta", time=_when(result.reading.ts), n=_lab_count(ctx)),
     )
     _lab_list(ctx)
     ui.section_head(t("overview.sensors"), t("overview.sensors_note"))
@@ -511,6 +555,14 @@ def _activity(ctx: Context, end: int, limit: int = data.ACTIVITY_LIMIT) -> None:
             return t("activity.stored_detail", n=item.detail)
         if item.kind == "event":
             return _parameter_names(item.detail)
+        if item.kind == "alert":
+            level, _, rule = item.detail.partition(": ")
+            return f"{alert_severity(level, i18n.lang())}: {_rule_text(rule)}"
+        if item.kind == "maintenance":
+            sensor, _, status = item.detail.partition(": ")
+            key = f"maintenance.status.{status}"
+            words = t(key) if key in i18n.STRINGS["en"] else status
+            return f"{_sensor_text(sensor)}: {words}"
         return item.detail
 
     ui.activity_list(
@@ -518,7 +570,7 @@ def _activity(ctx: Context, end: int, limit: int = data.ACTIVITY_LIMIT) -> None:
             ACTIVITY_ICON[item.kind],
             t(f"activity.{item.kind}"),
             detail(item),
-            data.ist_text(item.ts) if ctx.source != "real" else i18n.ago(now - item.ts),
+            _when(item.ts) if ctx.source != "real" else i18n.ago(now - item.ts),
         )
         for item in items
     )
@@ -565,7 +617,7 @@ def _live_body(ctx: Context) -> None:
     r = result.reading
 
     # 1. The IS 10500 verdict FIRST (P-14).
-    _show_verdict(ctx, result, t("live.meta", time=data.ist_text(r.ts), device=ctx.device_id))
+    _show_verdict(ctx, result, t("live.meta", time=_when(r.ts), device=ctx.device_id))
 
     # 2. The four measured values.
     turb_field, turb_name, turb_unit = _turbidity(reading=r)
@@ -597,7 +649,8 @@ def _live_body(ctx: Context) -> None:
         with col:
             _chart(gauge, f"live-gauge-{i}")
     flags = r.flag_names()
-    st.caption(t("live.flags", flags=", ".join(flags) if flags else t("live.flags_none")))
+    shown = flag_text(flags, i18n.lang()) if flags else t("live.flags_none")
+    st.caption(t("live.flags", flags=shown))
 
     # 3. The WQI, after the verdict and always with its note (P-14).
     _wqi_section(ctx, result, "live")
@@ -637,9 +690,10 @@ def _live_body(ctx: Context) -> None:
         }
         for d in result.derived:
             st.markdown(
-                f"**{names.get(d.name, d.name)}: {d.value:.2f} {d.unit}**. {public_text(d.basis)}"
+                f"**{names.get(d.name, d.name)}: {d.value:.2f} {d.unit}**. "
+                + translate_basis(public_text(d.basis), i18n.lang())
             )
-            st.caption(d.limitation)
+            st.caption(translate_limitation(d.limitation, i18n.lang()))
     st.caption(i18n.disclaimer())
 
 
@@ -670,7 +724,7 @@ def trends(ctx: Context) -> None:
         return
     start = end - TREND_RANGES[span]
     df = data.load_series(ctx.conn, ctx.device_id, start, end)
-    st.caption(t("trends.caption", n=f"{len(df):,}", time=data.ist_text(end)))
+    st.caption(t("trends.caption", n=f"{len(df):,}", time=_when(end)))
     if df.empty:
         ui.empty_state("show_chart", t("trends.empty_title"), t("trends.empty_text"))
         return
@@ -757,7 +811,7 @@ def compliance(ctx: Context) -> None:
         result,
         t(
             "compliance.meta",
-            time=data.ist_text(result.reading.ts),
+            time=_when(result.reading.ts),
             version=result.limits_version,
         ),
     )
@@ -772,7 +826,7 @@ def compliance(ctx: Context) -> None:
             ui.pill(t(f"status.{row.status.value}"), STATUS_TONE[row.status]),
             _limit_text(row.limit_acceptable),
             _limit_text(row.limit_permissible),
-            row.note or "",
+            translate_note(row.note, i18n.lang()) if row.note else "",
         )
         for row in result.compliance
     ]
@@ -795,7 +849,12 @@ def compliance(ctx: Context) -> None:
 
     ui.section_head(t("lab.heading"), i18n.lab_intro())
     ui.info_cards(
-        ("biotech", group, ", ".join(names)) for group, names in ctx.limits.not_assessed.items()
+        (
+            "biotech",
+            lab_group(group, i18n.lang()),
+            ", ".join(lab_name(n, i18n.lang()) for n in names),
+        )
+        for group, names in ctx.limits.not_assessed.items()
     )
     st.caption(i18n.disclaimer())
 
@@ -834,7 +893,12 @@ def _calibration_summary(ctx: Context) -> None:
             (
                 "grain",
                 t("param.TDS"),
-                f"{tds_state}: k = {cals.tds.k:.4f}, offset = {cals.tds.offset:.2f} ppm",
+                t(
+                    "calibration.tds_line",
+                    state=tds_state,
+                    k=f"{cals.tds.k:.4f}",
+                    offset=f"{cals.tds.offset:.2f}",
+                ),
             ),
             ("blur_on", t("param.turbidity"), turbidity),
         ]
@@ -849,7 +913,18 @@ def calibration(ctx: Context) -> None:
     if history.empty:
         ui.empty_state("tune", t("calibration.empty_title"), t("calibration.empty_text"))
     else:
-        st.dataframe(history[["parameter", "time", "operator", "coefficients"]], hide_index=True)
+        table = history[["parameter", "ts", "operator", "coefficients"]].copy()
+        table["parameter"] = table["parameter"].map(
+            lambda p: t(RULE_PARAMETER.get(p, "param.pH")) if p in RULE_PARAMETER else p
+        )
+        table["ts"] = table["ts"].map(lambda ts: _when(int(ts)))
+        table.columns = [
+            t("col.parameter"),
+            t("col.time"),
+            t("col.operator"),
+            t("col.coefficients"),
+        ]
+        st.dataframe(table, hide_index=True)
 
 
 # ---------------------------------------------------------------- Reports and data export
@@ -1043,7 +1118,7 @@ def forecasting(ctx: Context) -> None:
                         "forecast.range",
                         low=f"{p['low']:.2f}",
                         high=f"{p['high']:.2f}",
-                        time=data.ist_text(int(p["target_ts"])),
+                        time=_when(int(p["target_ts"])),
                     ),
                 )
             )
@@ -1204,6 +1279,7 @@ def analytics(ctx: Context) -> None:
         return
     colour, label = _verdict_label(result.verdict)
     cls = classify_result(result)
+    class_shown = class_name(cls.value, i18n.lang()) if cls else t("analytics.no_class")
     c1, c2 = st.columns(2)
     with c1:  # the verdict first, as its own block (§7.2)
         ui.show(
@@ -1213,7 +1289,7 @@ def analytics(ctx: Context) -> None:
     with c2:
         ui.show(
             f'<div class="card"><div class="tile-label">{ui.esc(t("analytics.class"))}</div>'
-            f'<div class="tile-value">{ui.esc(cls.value if cls else t("analytics.no_class"))}</div>'
+            f'<div class="tile-value">{ui.esc(class_shown)}</div>'
             "</div>"
         )
     st.caption(i18n.class_note())
@@ -1235,6 +1311,7 @@ def analytics(ctx: Context) -> None:
 
     ui.section_head(t("analytics.classes"), t("analytics.classes_note"))
     classes = data.class_distribution(ctx.conn, ctx.device_id, start, end)
+    classes["class"] = classes["class"].map(lambda c: class_name(c, i18n.lang()))
     _chart(
         charts.class_bars(classes, t(f"range.{span}"), t("analytics.readings")),
         "analytics-classes",
@@ -1246,9 +1323,60 @@ def analytics(ctx: Context) -> None:
     if events.empty:
         st.info(t("analytics.no_events"))
     else:
-        events["parameters"] = events["parameters"].map(_parameter_names)
-        st.dataframe(events, width="stretch", hide_index=True)
+        st.dataframe(_events_shown(ctx, events, start, end), width="stretch", hide_index=True)
         explain(ctx, start, end)
+
+
+def _cause_text(cause: str | None) -> str:
+    if not cause:
+        return t("analytics.no_cause")
+    return cause if i18n.lang() == "en" else CAUSE_TEXT[i18n.lang()].get(cause, cause)
+
+
+def _events_shown(ctx: Context, events, start: int, end: int):
+    """The events table with readable parameter names, and in Hindi or Punjabi entirely: the
+    explanation comes from the event explainer's fixed template, which exists in all three."""
+    events["parameters"] = events["parameters"].map(_parameter_names)
+    lang = i18n.lang()
+    if lang == "en":
+        return events
+    found = list(reversed(store.events_between(ctx.conn, ctx.device_id, start, end, limit=200)))
+    explanations = [
+        explain_event(ctx.conn, ctx.device_id, e, lang, client=None).text for e in found
+    ]
+    shown = events.copy()
+    shown["from (IST)"] = [_when(e.ts_start) for e in found]
+    shown["to (IST)"] = [_when(e.ts_end) for e in found]
+    shown["type"] = shown["type"].map(lambda v: event_type(v, lang))
+    shown["severity"] = shown["severity"].map(lambda v: severity_text(v, lang))
+    shown["likely cause"] = [
+        (
+            CAUSE_TEXT[lang].get(e.cause_category, t("analytics.no_cause"))
+            if e.cause_category
+            else t("analytics.no_cause")
+        )
+        for e in found
+    ]
+    shown["confidence"] = [
+        CONFIDENCE_TEXT[lang].get(e.cause_confidence.value, "") if e.cause_confidence else ""
+        for e in found
+    ]
+    shown["explanation"] = explanations
+    shown.columns = [
+        t(key)
+        for key in (
+            "col.from",
+            "col.to",
+            "col.type",
+            "col.parameters",
+            "col.severity",
+            "col.size",
+            "col.cause",
+            "col.confidence",
+            "col.explanation",
+        )
+    ]
+    return shown
 
 
 def _parameter_analysis(ctx: Context, df, names: dict[str, str], span: str) -> None:
@@ -1335,8 +1463,8 @@ def explain(ctx: Context, start: int, end: int) -> None:
         t("analytics.event"),
         found,
         format_func=lambda e: (
-            f"{data.ist_text(e.ts_start)} · {_parameter_names(', '.join(e.parameters))} · "
-            f"{e.cause_category or t('analytics.no_cause')}"
+            f"{_when(e.ts_start)} · {_parameter_names(', '.join(e.parameters))} · "
+            f"{_cause_text(e.cause_category)}"
         ),
         key="g3_event",
     )
@@ -1382,7 +1510,24 @@ def alerts(ctx: Context) -> None:
     if history.empty:
         st.info(t("alerts.none"))
     else:
-        st.dataframe(history, width="stretch", hide_index=True)
+        lang = i18n.lang()
+        shown = history.copy()
+        shown["time (IST)"] = shown["time (IST)"].map(lambda v: localize_dates(v, lang))
+        shown["severity"] = shown["severity"].map(lambda v: alert_severity(v, lang))
+        shown["rule"] = shown["rule"].map(_rule_text)
+        shown.columns = [
+            t(key)
+            for key in (
+                "col.time",
+                "col.device",
+                "col.severity",
+                "col.rule",
+                "col.recipients",
+                "col.delivered",
+                "col.failed",
+            )
+        ]
+        st.dataframe(shown, width="stretch", hide_index=True)
     counts = subs.subscriber_counts(ctx.conn)
     total = counts["total"]
     ui.section_head(t("alerts.subscribers"))
@@ -1390,8 +1535,18 @@ def alerts(ctx: Context) -> None:
         [
             (t("alerts.active"), str(total["active"]), ""),
             (t("alerts.blocked"), str(total["blocked"]), ""),
-            (t("alerts.by_area"), _counts(counts["area"]), ""),
-            (t("alerts.by_language"), _counts(counts["language"]), ""),
+            (
+                t("alerts.by_area"),
+                _counts(
+                    {ctx.area_name if k == ctx.area_id else k: v for k, v in counts["area"].items()}
+                ),
+                "",
+            ),
+            (
+                t("alerts.by_language"),
+                _counts({LANGUAGE_NAMES.get(k, k): v for k, v in counts["language"].items()}),
+                "",
+            ),
         ]
     )
 
@@ -1464,7 +1619,7 @@ def maintenance(ctx: Context) -> None:
     for case in cases:
         checklist = make_checklist(case, kb, client=None, conn=ctx.conn)
         symptoms = ", ".join(s.replace("_", " ") for s in case.symptoms)
-        with st.expander(f"{SENSOR_NAME[case.sensor]}: {symptoms}"):
+        with st.expander(f"{_sensor_text(case.sensor)}: {symptoms}"):
             st.text(render_checklist(checklist))
             if st.button(t("maintenance.save"), key=f"save-{case.sensor}"):
                 entry_id = log_checklist(ctx.conn, checklist, ts=int(time.time()))
@@ -1478,15 +1633,19 @@ def maintenance(ctx: Context) -> None:
     st.dataframe(
         [
             {
-                "entry": e["id"],
-                "made": data.ist_text(e["ts"]),
-                "sensor": e["sensor"],
-                "symptoms": ", ".join(e["symptoms"]),
-                "checklist": ", ".join(e["checklist"]),
-                "order by": e["source"],
-                "status": e["status"],
-                "done by": e["done_by"] or "",
-                "note": e["note"] or "",
+                t("col.entry"): e["id"],
+                t("col.time"): _when(e["ts"]),
+                t("col.sensor"): _sensor_text(e["sensor"]),
+                t("col.symptoms"): ", ".join(e["symptoms"]),
+                t("col.checklist"): ", ".join(e["checklist"]),
+                t("col.order"): e["source"],
+                t("col.status"): (
+                    t(f"maintenance.status.{e['status']}")
+                    if f"maintenance.status.{e['status']}" in i18n.STRINGS["en"]
+                    else e["status"]
+                ),
+                t("maintenance.done_by"): e["done_by"] or "",
+                t("col.note"): e["note"] or "",
             }
             for e in entries
         ],

@@ -450,7 +450,8 @@ def events_table(
             "type": e.type.value,
             "parameters": ", ".join(e.parameters),
             "severity": e.severity or "",
-            "size (baseline SDs)": e.magnitude,
+            # A sensor fault has no size: shown as a blank cell, not "None".
+            "size (baseline SDs)": "" if e.magnitude is None else f"{e.magnitude:.1f}",
             "likely cause": e.cause_category or "none named",
             "confidence": e.cause_confidence.value if e.cause_confidence else "",
             "explanation": e.explanation or "",

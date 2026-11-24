@@ -16,6 +16,7 @@ The raw rows are then processed by the real pipeline, exactly like real data.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import math
 import time
 from pathlib import Path
@@ -23,9 +24,14 @@ from pathlib import Path
 import numpy as np
 
 from backend import store
+from backend.alerts import subscribers as subs
+from backend.alerts.channels.base import DeliveryResult, DeliveryStatus
+from backend.alerts.engine import process_device
+from backend.alerts.settings import load_alert_settings
 from backend.calibration.history import save_calibration
 from backend.calibration.ph import fit_ph
 from backend.calibration.tds import fit_tds, tds_polynomial_ppm
+from backend.compliance.limits import load_limits
 from backend.ingest.records import RawReading
 from backend.ml.anomaly.events import run_detection
 from backend.ml.forecast.models import DEMO_MODEL_DIR
@@ -34,6 +40,7 @@ from backend.ml.forecast.settings import load_forecast_settings
 from backend.ml.forecast.train import run_training
 from backend.pipeline import ProcessingPipeline
 from backend.qc.thresholds import load_thresholds
+from backend.results import area_for_device, load_areas
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEMO_PATH = REPO_ROOT / "data" / "synthetic" / "demo.sqlite"
@@ -44,6 +51,23 @@ V_CLEAR_MV = 2500.0  # same placeholder as the firmware (P-18)
 LONG_DEMO_DAYS = 3  # above this the demo uses the daily cycle and recent events (_long_demo_mv)
 DETECTION_DAYS = 14  # F11 runs on at most this many recent days, to keep a long build quick
 FORECAST_HOLDOUT_S = 86_400  # the last day is hidden from training (F14 "forecast vs actual")
+ALERT_REPLAY_DAYS = 7  # a long demo replays the alert engine over its last week (S-41)
+ALERT_STEP_S = 600  # ... every 10 minutes, as a worker checking new data would
+# SYNTHETIC subscribers and test group: alerts are recorded, never sent (no Telegram).
+DEMO_SUBSCRIBERS = (
+    ("demo-resident-en", "en"),
+    ("demo-resident-hi", "hi"),
+    ("demo-resident-pa", "pa"),
+)
+DEMO_ADMINS = ("demo-admin",)
+DEMO_TEST_GROUP = "demo-test-group"
+# What the replay copies in, step by step, and the time column of each.
+REPLAY_TABLES = (
+    ("readings_raw", "ts"),
+    ("readings_clean", "ts"),
+    ("compliance", "ts"),
+    ("wqi", "ts"),
+)
 
 
 def _event(hour: float, start: float, end: float) -> bool:
@@ -152,8 +176,89 @@ def make_demo(
         run_detection(conn, DEVICE, end_ts - days_back * 86_400)
     if forecasts:
         _forecast_the_last_day(conn, end_ts)
+    if days > LONG_DEMO_DAYS:
+        conn.commit()
+        _replay_alerts(conn, path, end_ts, min(days - 1, ALERT_REPLAY_DAYS))
     conn.close()
     return n
+
+
+class RecordingChannel:
+    """An alert channel that only counts messages: the demo never sends anything (CLAUDE.md §7)."""
+
+    def __init__(self):
+        self.sent = 0
+
+    async def send(self, recipient_id: str, text: str, *, lang: str) -> DeliveryResult:
+        self.sent += 1
+        return DeliveryResult(DeliveryStatus.SENT, 1)
+
+
+def _replay_alerts(conn, path: Path, end_ts: int, days: int) -> None:
+    """Run the real alert engine (F10) as if the worker had checked every ALERT_STEP_S.
+
+    The engine judges the newest reading in its database, so it runs on an in-memory copy that
+    receives the processed readings, events and forecasts step by step, never a reading from its
+    future. The alert log, the SYNTHETIC subscribers and any maintenance entries are then copied
+    into the demo database. Test mode stays on: everything goes to a SYNTHETIC test group."""
+    memory = store.connect(":memory:")
+    memory.execute("ATTACH DATABASE ? AS src", (str(path),))
+    memory.execute("INSERT INTO calibration_history SELECT * FROM src.calibration_history")
+    start = end_ts - days * 86_400
+    for table, column in REPLAY_TABLES:  # the history before the replay starts
+        memory.execute(
+            f"INSERT INTO {table} SELECT * FROM src.{table} WHERE {column} <= ?", (start,)
+        )
+    area = area_for_device(DEVICE, load_areas())
+    for chat_id, language in DEMO_SUBSCRIBERS:
+        subs.upsert_subscriber(
+            memory, chat_id, area_id=area.area_id, language=language, consent_ts=start
+        )
+    thresholds = load_thresholds()
+    settings = load_alert_settings(thresholds)
+    channel = RecordingChannel()
+    previous = start
+    for now in range(start + ALERT_STEP_S, end_ts + 1, ALERT_STEP_S):
+        for table, column in REPLAY_TABLES:
+            memory.execute(
+                f"INSERT INTO {table} SELECT * FROM src.{table} "
+                f"WHERE {column} > ? AND {column} <= ?",
+                (previous, now),
+            )
+        memory.execute(
+            "INSERT INTO events SELECT * FROM src.events WHERE ts_end > ? AND ts_end <= ?",
+            (previous, now),
+        )
+        memory.execute(
+            "INSERT INTO forecasts SELECT * FROM src.forecasts WHERE made_at > ? AND made_at <= ?",
+            (previous, now),
+        )
+        memory.commit()
+        asyncio.run(
+            process_device(
+                memory,
+                DEVICE,
+                area,
+                now,
+                channel=channel,
+                settings=settings,
+                thresholds=thresholds,
+                limits=load_limits(),
+                admins=DEMO_ADMINS,
+                test_group=DEMO_TEST_GROUP,
+                source="synthetic",
+                model_dir=DEMO_MODEL_DIR,
+            )
+        )
+        previous = now
+    for table in ("alerts_log", "subscribers", "maintenance_log"):
+        rows = memory.execute(f"SELECT * FROM {table}").fetchall()
+        if rows:
+            marks = ", ".join("?" * len(rows[0]))
+            conn.executemany(f"INSERT INTO {table} VALUES ({marks})", [tuple(r) for r in rows])
+    conn.commit()
+    memory.close()
+    print(f"alerts replayed: {channel.sent} messages recorded, none sent")
 
 
 def _train_on_all_but_the_last_day(conn, end_ts: int) -> None:
