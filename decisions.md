@@ -3630,3 +3630,22 @@ Rationale: Same honesty (the node does not replace a laboratory), same wording a
 no request that undercuts each alert.
 Consequences / follow-ups: The project report should show the alert with the new note and say it differs
 from the blueprint's template at the team's request.
+
+---
+
+## Step S-44 — Team results: Telegram setup and live command check   (2026-11-25)
+Feature(s): F10 (Telegram bot); HT-25, HT-26 step 0
+Blueprint sections: §9.2, §9.6
+Goal: Record the team's results.
+What was done:
+- HT-25 (team): bot token, test group ID and three admin chat IDs in `.env`. Claude Code checked the names
+  with `scripts/check_setup.py` and ran `scripts/telegram_chat_ids` (it found the group and three private
+  chats); no value was printed or put in chat by Claude Code.
+- HT-26 step 0 (team): `python -m bot.main --demo` on the rebuilt SYNTHETIC demo; the team reported "all
+  checks done" (commands, languages, PDF, broadcast to the test group) and no problems.
+Files created / changed: architecture.md; decisions.md; docs/evaluation.md; docs/final_checklist.md.
+Tests run: none needed (records only; no code changed since S-43: 1044 passed).
+HUMAN TASKS raised: none. HT-25 closed; HT-26 steps 2-3 (real-sample alert, recovery) wait for the node.
+Status: DONE. F10 stays PROTOTYPE until the real-sample alert is seen.
+
+No new decisions.

@@ -12,7 +12,7 @@ Blueprint §11 lists the test levels; §8.9 the GenAI metrics.
 | Detector tests (detection rate, false alarms, delay) | Pending real logs (HT-27); harness ready |
 | ML (vs baselines) | Not started (F13 ML part, F14) |
 | GenAI (number consistency, verdict fidelity, translation) | Measured on Gemini (S-42): validator pass on the first try 39/40 (98 %), verdict fidelity 100 %; only 40 of the 102 reports got an answer from the free API. Translation rating: HT-23 |
-| Alerts (test Telegram group) | Pending HT-25 / HT-26 |
+| Alerts (test Telegram group) | Commands, languages, PDF and broadcast checked live by the team on the SYNTHETIC demo (2026-11-25, no problems reported); a real-sample alert waits for the node (HT-26 steps 2-3) |
 | End to end (real sample to Telegram alert) | Pending HT-26 |
 | Security (rules test, secrets scan) | Automated in CI: Firebase rules emulator tests and gitleaks pass |
 

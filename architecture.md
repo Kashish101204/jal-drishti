@@ -273,7 +273,7 @@ jal-drishti/
 | F07 | IS 10500 compliance engine | Must | PROTOTYPE (built + tested incl. §6.1 example; limits checked against the IS 10500:2012 text and accepted by the team, D-129) |
 | F08 | Water Quality Index | Must | IMPLEMENTED (P-14 fixes; not computable until TDS is calibrated, P-15) |
 | F09 | Dashboard | Must / Should | IMPLEMENTED (all pages; Must pages shown on real data) |
-| F10 | Telegram bot and alert engine | Must | PROTOTYPE (built and tested offline; test mode on; live Telegram checks HT-25 / HT-26 pending) |
+| F10 | Telegram bot and alert engine | Must | PROTOTYPE (every command checked live by the team in the test group on the SYNTHETIC demo, 2026-11-25; test mode on; real-sample alert HT-26 steps 2-3 pending the node) |
 | F11 | Anomaly and change-point detection | Should | PROTOTYPE (built and tested on crafted series; real-log evaluation HT-27 pending) |
 | F12 | Source attribution (rule-based) | Should | IMPLEMENTED (§7.3 table, P-23; every rule tested) |
 | F13 | Pollution classification | Should / If time | IMPLEMENTED (rule-based, P-22); ML part FUTURE WORK (dropped by the team, D-130) |
@@ -2348,7 +2348,7 @@ Open:
      `TELEGRAM_ADMIN_CHAT_IDS`.
   4. Tell Claude Code "HT-25 done" (no IDs or token needed in chat).
 - **HT-26 F10 live checks in the test group (after HT-25; about 1 hour, mostly waiting).**
-  0. No hardware needed (S-41): rebuild the demo (`python -m scripts.make_demo_data --days 30
+  0. DONE (team, 2026-11-25: all checks done, no problems reported). No hardware needed (S-41): rebuild the demo (`python -m scripts.make_demo_data --days 30
      --with-forecasts`, about 2 minutes) and start `python -m bot.main --demo`. Each member does step 1
      below in a private chat; every reply must start with the SYNTHETIC banner. Post screenshots of
      anything wrong in the group. Then stop the bot (Ctrl+C).
@@ -2449,3 +2449,4 @@ Open:
 | 2026-11-25 | S-42 | G1 evaluated on Gemini: first run 51 % (a format slip: `limitations` as a list); prompt fixed; second run 39/40 first try (98 %), verdict fidelity 100 %; 62 reports unanswered (free-tier limit) |
 | 2026-11-25 | S-43 | Alert note reworded at the team's request (P-28): "not a substitute for laboratory testing" instead of "confirm with laboratory testing" |
 | 2026-11-25 | S-43 | HT-25 done by the team: Telegram token, test group and admin IDs set |
+| 2026-11-25 | S-44 | Team checked every bot command live in the test group on the SYNTHETIC demo (HT-26 step 0): no problems reported |
