@@ -11,7 +11,7 @@ Blueprint §11 lists the test levels; §8.9 the GenAI metrics.
 | Sensor validation (MAE, RMSE, R², repeatability, drift) | Pending calibration measurements (HT-11 to HT-13) |
 | Detector tests (detection rate, false alarms, delay) | Pending real logs (HT-27); harness ready |
 | ML (vs baselines) | Not started (F13 ML part, F14) |
-| GenAI (number consistency, verdict fidelity, translation) | Script ready (`scripts/evaluate_g1.py`, S-40): 102 reports, at most 204 calls; the run awaits the team's approval (HT-34). Translation rating: HT-23 |
+| GenAI (number consistency, verdict fidelity, translation) | Measured on Gemini (S-42): validator pass on the first try 39/40 (98 %), verdict fidelity 100 %; only 40 of the 102 reports got an answer from the free API. Translation rating: HT-23 |
 | Alerts (test Telegram group) | Pending HT-25 / HT-26 |
 | End to end (real sample to Telegram alert) | Pending HT-26 |
 | Security (rules test, secrets scan) | Automated in CI: Firebase rules emulator tests and gitleaks pass |
@@ -307,3 +307,38 @@ Notes: turbidity is not tested, because the dataset has none. Hourly steps: 48 i
   and the assistant puts the verdict first for any question about drinking (§8.3; D-142).
 - Groundedness and citations: not graded yet. The team fills in the sheet (HT-33).
 
+
+### G1 report evaluation, first run, 2026-11-25 (102 reports, model gemini-3.5-flash-lite)
+
+- Results: 3 real readings and 31 SYNTHETIC demo readings (chosen to cover every verdict), each in English, Hindi and Punjabi.
+- Number consistency (validator pass on the first try, §8.9): 28/55 (51 %); target above 95 %.
+- Passed after the one retry: 23; fixed template after two failures: 4.
+- No answer from the API: 47 (left out of the rate).
+- Verdict fidelity (the shown report names the engine's verdict and no other): 100 % of 102.
+- First try by language: en 14/21, hi 9/19, pa 5/15
+- Verdicts: ACCEPTABLE 42, EXCEEDED 30, PERMISSIBLE_ONLY 30
+- Most common validator problems: The JSON must have exactly the fields headline, verdict_sentence, key_points[], advice[] a (27); The text must be written in Hindi (Devanagari script); only 41% of its letters are. (1); The text must be written in Punjabi (Gurmukhi script); only 23% of its letters are. (1)
+- Limits: one run of one model; the demo readings are scripted SYNTHETIC data; the rate measures the validator's checks (numbers, verdict, safe words, laboratory mention, language), not readability, which needs the §8.9 survey.
+- Why the first run failed so often: 27 of the validator failures were one format slip. The model wrote
+  `limitations` as a one-item list, where §8.2 asks for one text (`{headline, verdict_sentence, key_points[],
+  advice[], limitations}`). The content was not the problem. Fixed in the prompt's "how to apply" block
+  (S-42): "headline", "verdict_sentence" and "limitations" are each one string, not a list. The validator
+  was not relaxed. The API errors were "503 overloaded" answers from the free tier, spread over the run.
+
+### G1 report evaluation, second run, 2026-11-25 (102 reports, model gemini-3.5-flash-lite)
+
+- Results: 3 real readings and 31 SYNTHETIC demo readings (chosen to cover every verdict), each in English, Hindi and Punjabi.
+- Number consistency (validator pass on the first try, §8.9): 39/40 (98 %); target above 95 %.
+- Passed after the one retry: 1; fixed template after two failures: 0.
+- No answer from the API: 62 (left out of the rate), after 62 reports were asked again once.
+- Verdict fidelity (the shown report names the engine's verdict and no other): 100 % of 102.
+- First try by language: en 17/17, hi 10/11, pa 12/12
+- Verdicts: ACCEPTABLE 42, EXCEEDED 30, PERMISSIBLE_ONLY 30
+- Most common validator problems: The text must be written in Hindi (Devanagari script); only 20% of its letters are. (1)
+- Limits: one run of one model; the demo readings are scripted SYNTHETIC data; the rate measures the validator's checks (numbers, verdict, safe words, laboratory mention, language), not readability, which needs the §8.9 survey.
+- Why only 40 reports were answered: besides scattered "503 overloaded" answers, every call from 00:31 IST
+  failed (93 in a row), most likely because the free tier's daily request limit ran out. The 62 reports without an answer
+  were asked again once and failed again; the reader saw the fixed template, which names the verdict by
+  construction. So the first-try rate rests on 40 reports (17 English, 11 Hindi, 12 Punjabi), and verdict
+  fidelity is 100 % both for those 40 AI-written reports and for the 62 templates.
+- To reach all 102 AI-written reports, the same command can be run again after the daily limit resets.

@@ -279,7 +279,7 @@ jal-drishti/
 | F13 | Pollution classification | Should / If time | IMPLEMENTED (rule-based, P-22); ML part FUTURE WORK (dropped by the team, D-130) |
 | F14 | LSTM forecasting | If time | PROTOTYPE (pipeline and outputs built; evaluated on public Indian river data against baselines; no results on this node, which needs several weeks of logging, HT-30) |
 | F15 | COD proxy | If time (conditional) | FUTURE WORK (dropped by the team, D-130; no lab COD data) |
-| F16 | LLM client and G1 reports | Must | PROTOTYPE (first real runs done with Gemini on synthetic data, 2026-11-02; validator pass rate and native-speaker review HT-23 pending) |
+| F16 | LLM client and G1 reports | Must | PROTOTYPE (validator pass on the first try 98 % on 40 reports and verdict fidelity 100 %, Gemini, S-42; native-speaker review HT-23 pending) |
 | F17 | Conversational assistant (G2) | Should | IMPLEMENTED (tool-call correctness 21/21 on Gemini, 2026-11-14; Telegram /ask seen live with HT-26) |
 | F18 | Anomaly explainer (G3) | Should | PROTOTYPE (built and tested with simulated LLM answers; no real LLM run yet, HT-24; Hindi and Punjabi texts and word lists in review, HT-23) |
 | F19 | RAG guidance (G4) | Should | PROTOTYPE (retrieval hit rate 81 %; groundedness sheet written with real answers, 2026-11-14; team grading HT-33 pending) |
@@ -2308,11 +2308,8 @@ Open:
   9. Document search (F19): `NOT_COVERED` in `backend/genai/assistant.py`, and the Hindi and
      Punjabi questions in `data/labelled/guidance_questions.json`.
   10. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
-- **HT-34 Approve the G1 report evaluation (F23, §8.9; 1 minute, then about 25 minutes of waiting).**
-  `python -m scripts.evaluate_g1` shows the run without sending anything: 102 reports (3 real and 31
-  SYNTHETIC readings, each in English, Hindi and Punjabi), at most 204 Gemini calls on the free tier,
-  4.5 s apart. If you agree, tell Claude Code "run the G1 evaluation"; it runs `--yes --write` and reports
-  the first-try pass rate (target above 95 %) and the verdict fidelity (target 100 %).
+- **HT-34 done (S-42):** G1 measured on Gemini; results in `docs/evaluation.md`. Optional: after the free
+  tier's daily limit resets, tell Claude Code "run G1 again" to get all 102 reports answered (40 were).
 - **HT-27 One logging session for the detector evaluation (F11; one day, mostly waiting).**
   The team cannot keep the node running for days (2026-11-13), so one session replaces the 3 days.
   1. After the calibration sitting, put the probes in ordinary water and leave the node logging for
@@ -2444,3 +2441,4 @@ Open:
 | 2026-11-14 | S-39 | AI evaluations on Gemini: assistant tool calls 21/21; groundedness answers written for the team's grading; evaluation now names the real model |
 | 2026-11-14 | S-40 | G1 report evaluation script (§8.9 number consistency and verdict fidelity); run awaits approval (HT-34) |
 | 2026-11-24 | S-41 | Hindi and Punjabi outputs without English words (backend/terms.py); demo replays the alert engine (45 messages recorded, none sent); assistant drinking answers start with a fixed facts block; lab-confirmation line removed (D-145); bot --demo |
+| 2026-11-25 | S-42 | G1 evaluated on Gemini: first run 51 % (a format slip: `limitations` as a list); prompt fixed; second run 39/40 first try (98 %), verdict fidelity 100 %; 62 reports unanswered (free-tier limit) |

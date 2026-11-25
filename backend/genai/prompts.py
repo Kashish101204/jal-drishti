@@ -237,6 +237,7 @@ How to apply these rules:
   counts, percentages, dates or list numbers that are not in the JSON. "IS 10500:2012" may always
   be written.
 - "key_points" and "advice" are lists of short sentences; "advice" gives practical next steps.
+- "headline", "verdict_sentence" and "limitations" are each one string, not a list.
 - If you mention the WQI, say that it does not replace the verdict.
 - "forecasts" (when present) are model predictions, not measurements: if you mention one, say it
   is a forecast; it never changes the verdict.

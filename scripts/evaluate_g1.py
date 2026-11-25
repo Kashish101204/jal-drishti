@@ -23,7 +23,7 @@ import sqlite3
 import sys
 import time
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -42,6 +42,8 @@ DEFAULT_SYNTHETIC = 31  # 31 demo + this node's 3 real readings = 34 results, 10
 DEFAULT_REAL_MAX = 10
 DEFAULT_GAP_S = 4.5  # about 13 calls a minute, under a free tier's per-minute limit
 PROBLEM_CHARS = 90  # validator messages are grouped by their start
+DEFAULT_API_RETRIES = 1  # a report that got no answer (e.g. 503 overloaded) is asked once more
+API_RETRY_WAIT_S = 60  # ... after this pause, once the first pass is over
 _VERDICT_WORD = {v: re.compile(rf"(?<![A-Za-z_]){v.value}(?![A-Za-z_])") for v in Verdict}
 
 
@@ -64,6 +66,7 @@ class Row:
     outcome: str  # first_try | retry | fallback | api_error
     verdict_ok: bool
     problems: tuple[str, ...]
+    reasked: bool = False  # asked again after an API error
 
 
 class Paced:
@@ -90,31 +93,48 @@ def verdict_matches(text: str, verdict: Verdict) -> bool:
     return named == {verdict}
 
 
-def evaluate(cases: list[Case], client) -> list[Row]:
-    rows = []
-    for case in cases:
-        out = generate_g1_report(
-            case.result, case.language, client=client, conn=case.conn, area_name=case.area_name
-        )
-        if out.source == "llm":
-            outcome = "first_try" if out.attempts == 1 else "retry"
-        elif any(e.startswith("LLM call failed") for e in out.errors):
-            outcome = "api_error"
-        else:
-            outcome = "fallback"
-        # The verdict statement only: the body rightly names each parameter's own status.
-        statement = f"{out.report.headline} {out.report.verdict_sentence}"
-        rows.append(
-            Row(
-                case.label,
-                case.language,
-                case.data,
-                case.result.verdict.value,
-                outcome,
-                verdict_matches(statement, case.result.verdict),
-                tuple(out.errors),
-            )
-        )
+def _evaluate_one(case: Case, client) -> Row:
+    out = generate_g1_report(
+        case.result, case.language, client=client, conn=case.conn, area_name=case.area_name
+    )
+    if out.source == "llm":
+        outcome = "first_try" if out.attempts == 1 else "retry"
+    elif any(e.startswith("LLM call failed") for e in out.errors):
+        outcome = "api_error"
+    else:
+        outcome = "fallback"
+    # The verdict statement only: the body rightly names each parameter's own status.
+    statement = f"{out.report.headline} {out.report.verdict_sentence}"
+    return Row(
+        case.label,
+        case.language,
+        case.data,
+        case.result.verdict.value,
+        outcome,
+        verdict_matches(statement, case.result.verdict),
+        tuple(out.errors),
+    )
+
+
+def evaluate(
+    cases: list[Case],
+    client,
+    *,
+    api_retries: int = 0,
+    wait_s: float = API_RETRY_WAIT_S,
+    sleep=time.sleep,
+) -> list[Row]:
+    """One report per case. A report that got no answer from the API (not a validator failure) is
+    asked again up to `api_retries` times, after a pause, so an overloaded API does not shrink the
+    sample. The validator is never relaxed: only "no answer" is re-asked."""
+    rows = [_evaluate_one(case, client) for case in cases]
+    for _ in range(api_retries):
+        failed = [i for i, row in enumerate(rows) if row.outcome == "api_error"]
+        if not failed:
+            break
+        sleep(wait_s)
+        for i in failed:
+            rows[i] = replace(_evaluate_one(cases[i], client), reasked=True)
     return rows
 
 
@@ -141,6 +161,7 @@ def summarize(rows: list[Row]) -> dict[str, Any]:
         "per_language": per_language,
         "verdicts": dict(Counter(r.verdict for r in rows)),
         "top_problems": problems.most_common(3),
+        "reasked": sum(r.reasked for r in rows),
     }
 
 
@@ -201,7 +222,8 @@ def write_results(
         f"{s['first_try']}/{answered} ({100 * s['first_try_rate']:.0f} %); target above 95 %.",
         f"- Passed after the one retry: {s['retry']}; fixed template after two failures: "
         f"{s['fallback']}.",
-        f"- No answer from the API: {s['api_error']} (left out of the rate).",
+        f"- No answer from the API: {s['api_error']} (left out of the rate), after "
+        f"{s.get('reasked', 0)} reports were asked again once.",
         f"- Verdict fidelity (the shown report names the engine's verdict and no other): "
         f"{100 * s['verdict_fidelity']:.0f} % of {s['runs']}.",
         "- First try by language: "
@@ -225,6 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--synthetic", type=int, default=DEFAULT_SYNTHETIC)
     parser.add_argument("--real", type=int, default=DEFAULT_REAL_MAX, help="at most this many")
     parser.add_argument("--gap-s", type=float, default=DEFAULT_GAP_S)
+    parser.add_argument("--api-retries", type=int, default=DEFAULT_API_RETRIES)
     parser.add_argument("--yes", action="store_true", help="make the API calls")
     parser.add_argument("--write", action="store_true", help="append to docs/evaluation.md")
     args = parser.parse_args(argv)
@@ -242,9 +265,9 @@ def main(argv: list[str] | None = None) -> int:
         runs = (len(real_ts) + len(demo_ts)) * len(LANGUAGES)
         print(
             f"This run writes {runs} reports ({len(real_ts)} real and {len(demo_ts)} SYNTHETIC "
-            f"readings, each in {len(LANGUAGES)} languages): at most {2 * runs} API calls (a "
-            "second "
-            "one only when the first answer fails the validator)."
+            f"readings, each in {len(LANGUAGES)} languages): at most "
+            f"{2 * runs * (1 + args.api_retries)} API calls (a second one only when the first "
+            "answer fails the validator; a report is asked again only when the API gave no answer)."
         )
         if not args.yes:
             print(
@@ -259,12 +282,12 @@ def main(argv: list[str] | None = None) -> int:
         area = area_for_device(args.device, load_areas())
         cases = build_cases(real_conn, args.device, real_ts, "real", area)
         cases += build_cases(demo_conn, args.device, demo_ts, "synthetic", area)
-        rows = evaluate(cases, Paced(client, args.gap_s))
+        rows = evaluate(cases, Paced(client, args.gap_s), api_retries=args.api_retries)
     finally:
         real_conn.close()
         demo_conn.close()
     summary = summarize(rows)
-    for key in ("runs", "first_try", "retry", "fallback", "api_error"):
+    for key in ("runs", "first_try", "retry", "fallback", "api_error", "reasked"):
         print(f"{key:10} {summary[key]}")
     print(f"first-try rate {100 * summary['first_try_rate']:.1f} %")
     print(f"verdict fidelity {100 * summary['verdict_fidelity']:.1f} %")

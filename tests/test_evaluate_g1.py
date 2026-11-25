@@ -162,3 +162,35 @@ def test_the_written_result_names_model_data_and_counts(tmp_path, monkeypatch):
     text = (tmp_path / "evaluation.md").read_text(encoding="utf-8")
     assert "gemini-test-model" in text and "SYNTHETIC" in text
     assert "No answer from the API" in text
+
+
+# --- S-42: a report that got no answer is asked again once, after a pause ------------------------
+
+
+def test_an_api_error_is_asked_again_after_a_pause(conn):
+    case = one_case(conn)
+    waits = []
+    client = ScriptedClient([LLMError("http_503", "ServerError"), good_answer(case.result, "en")])
+    (row,) = evaluate([case], client, api_retries=1, wait_s=60, sleep=waits.append)
+    assert row.outcome == "first_try" and row.reasked
+    assert waits == [60]
+
+
+def test_no_pause_when_nothing_failed_and_errors_can_stay_errors(conn):
+    ok, failing = one_case(conn, "ACCEPTABLE"), one_case(conn, "EXCEEDED")
+    waits = []
+    client = ScriptedClient(
+        [
+            good_answer(ok.result, "en"),
+            LLMError("http_503", "ServerError"),
+            LLMError("http_503", "ServerError"),
+        ]
+    )
+    rows = evaluate([ok, failing], client, api_retries=1, wait_s=60, sleep=waits.append)
+    assert [r.outcome for r in rows] == ["first_try", "api_error"]
+    assert [r.reasked for r in rows] == [False, True]
+    assert summarize(rows)["reasked"] == 1
+    again = one_case(conn, "ACCEPTABLE")
+    client = ScriptedClient([good_answer(again.result, "en")])
+    assert evaluate([again], client, sleep=waits.append)  # default: no re-asking needed
+    assert waits == [60]  # one pause, for the one failed report

@@ -3564,3 +3564,39 @@ Decision: `python -m bot.main --demo` reads `data/synthetic/demo.sqlite` with so
 reply and alert carries the banner. Test mode and the test group are unchanged.
 Rationale: The team can check every command, language and the PDF on a phone before the hardware day.
 Consequences / follow-ups: The real-sample alert (HT-26 step 2) still needs the node.
+
+---
+
+## Step S-42 — G1 report evaluation run on Gemini   (2026-11-25)
+Feature(s): F23 (Testing and evaluation); F16 (G1 reports); HT-34
+Blueprint sections: §8.2, §8.9
+Goal: Run the G1 evaluation, approved by the team with "whats remaining do it" (2026-11-24): free Gemini
+calls, through a wrapper that stopped unless LLM_PROVIDER was gemini and kept the laptop awake.
+What was done:
+- First run (102 reports, at most 204 calls): validator pass on the first try 28/55 (51 %), verdict fidelity
+  100 %, 47 reports without an API answer ("503 overloaded"). Recorded as it came out.
+- Cause, found with 3 diagnostic calls that printed the raw answers: 27 failures were the model writing
+  `limitations` as a one-item list instead of one string (§8.2 format). Fixed in the prompt's "how to apply"
+  block, test first (D-149). The validator was not changed. The same 3 calls then passed at once.
+- `scripts/evaluate_g1.py`, tests first (2 tests): a report with no API answer is asked again once after a
+  60 s pause (`--api-retries`, default 1); validator failures are never re-asked.
+- Second run: first try 39/40 (98 %, target above 95 %), one pass after the retry, no fallback, verdict
+  fidelity 100 %. From 00:31 IST every call failed (93 in a row), most likely the free tier's daily limit, so
+  62 of 102 reports got no answer even after re-asking (the reader saw the fixed template). Both runs are in
+  `docs/evaluation.md` with their causes.
+- About 320 G1 calls in total, all in `llm_log`.
+Files created / changed: backend/genai/prompts.py; scripts/evaluate_g1.py; tests/test_genai_report.py;
+tests/test_evaluate_g1.py; docs/evaluation.md; docs/final_checklist.md; architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 1043 passed, 0 failed, 0 skipped; `ruff check .` → All
+checks passed; `black --check .` → unchanged.
+HUMAN TASKS raised: none. HT-34 closed. Optional: a third run after the daily limit resets, for all 102.
+Status: DONE (sample of 40 AI-written reports stated wherever the rate is quoted).
+
+### D-149 — The prompt says which G1 fields are single strings
+Type: IN-SCOPE (prompt details, D-076; §8.2 output format unchanged)
+Context: §8.2 lists `key_points[]` and `advice[]` as lists and `limitations` as one value; Gemini wrote
+`limitations` as a list in 27 of 55 first answers, which the validator rightly rejects.
+Options considered: (A) let the parser join a list into one string; (B) state the format in the prompt.
+Decision: B: "headline", "verdict_sentence" and "limitations" are each one string, not a list.
+Rationale: A would relax the validator; B keeps the check strict and tells the model what it checks.
+Consequences / follow-ups: Re-measured in the second run (98 % first try).

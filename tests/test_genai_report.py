@@ -68,6 +68,8 @@ def test_prompt_follows_the_blueprint_rules(conn):
     assert "Write in Hindi" in system
     assert f"max {load_llm_config().g1.max_sentences} sentences" in system
     assert DISCLAIMER["hi"] in system
+    # S-42: Gemini returned "limitations" as a one-item list in 27 of 102 first answers.
+    assert '"limitations" are each one string, not a list' in system
     assert call["json_mode"] is True
     sent = json.loads(call["user"][call["user"].index("{") :])
     assert sent["verdict"] == result.verdict.value
