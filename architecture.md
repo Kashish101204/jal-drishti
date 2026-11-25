@@ -279,13 +279,13 @@ jal-drishti/
 | F13 | Pollution classification | Should / If time | IMPLEMENTED (rule-based, P-22); ML part FUTURE WORK (dropped by the team, D-130) |
 | F14 | LSTM forecasting | If time | PROTOTYPE (pipeline and outputs built; evaluated on public Indian river data against baselines; no results on this node, which needs several weeks of logging, HT-30) |
 | F15 | COD proxy | If time (conditional) | FUTURE WORK (dropped by the team, D-130; no lab COD data) |
-| F16 | LLM client and G1 reports | Must | PROTOTYPE (validator pass on the first try 98 % on 40 reports and verdict fidelity 100 %, Gemini, S-42; native-speaker review HT-23 pending) |
+| F16 | LLM client and G1 reports | Must | IMPLEMENTED (validator pass on the first try 98 % on 40 reports and verdict fidelity 100 %, Gemini, S-42; Hindi and Punjabi native-speaker reviewed, HT-23) |
 | F17 | Conversational assistant (G2) | Should | IMPLEMENTED (tool-call correctness 21/21 on Gemini, 2026-11-14; Telegram /ask seen live with HT-26) |
-| F18 | Anomaly explainer (G3) | Should | PROTOTYPE (built and tested with simulated LLM answers; no real LLM run yet, HT-24; Hindi and Punjabi texts and word lists in review, HT-23) |
+| F18 | Anomaly explainer (G3) | Should | PROTOTYPE (built and tested with simulated LLM answers; no real LLM run yet, HT-24; Hindi and Punjabi texts and word lists native-speaker reviewed, HT-23) |
 | F19 | RAG guidance (G4) | Should | PROTOTYPE (retrieval hit rate 81 %; groundedness sheet written with real answers, 2026-11-14; team grading HT-33 pending) |
 | F20 | Sensor-health assistant (G5) | Should | PROTOTYPE (built and tested with crafted faults and simulated LLM answers; knowledge base approved by the team, D-129; no real LLM run yet, HT-24) |
 | F21 | Voice notes (G6) | If time | FUTURE WORK (dropped by the team, D-130) |
-| F22 | PDF reports (EN / HI / PA) | Should | PROTOTYPE (built; numbers tested; rendering checked by Claude Code; native-speaker check HT-23 and Telegram delivery HT-26 pending) |
+| F22 | PDF reports (EN / HI / PA) | Should | IMPLEMENTED (numbers tested; rendering checked; Hindi and Punjabi native-speaker reviewed, HT-23; /report PDF delivered in the team's live test, HT-26 step 0; scheduled daily and weekly sends not yet seen live) |
 | F23 | Testing and evaluation | Must (ongoing) | PARTIAL (all automated tests pass; measured results in `docs/evaluation.md`; team ratings, live and real-log results pending) |
 | F24 | Hardening and handover | Must | PARTIAL (handover docs and fresh-clone check done; items needing the team are listed in `docs/final_checklist.md`) |
 
@@ -981,8 +981,8 @@ jal-drishti/
 - **Known limitations:**
   - The ingestion worker must run separately.
   - "Firebase sync" shows when the backend last stored a record, not a direct check of Firebase.
-  - Engine text (QC flag names, event tables, derived-value notes) stays in English in all languages.
-  - The Hindi and Punjabi labels await native-speaker review (HT-23).
+  - Engine text is translated through `backend/terms.py` (S-41); a sentence without a pattern stays
+    English rather than being guessed. Hindi and Punjabi labels were native-speaker reviewed (HT-23).
   - The first document search or assistant question after a start takes about 20 s (model load).
   - Guided calibration is through the CLI, not yet on the page.
 - **Viva notes:**
@@ -1069,7 +1069,7 @@ jal-drishti/
   - No real LLM output has been produced or evaluated yet. The §8.9 number-consistency rate (100+
     results) is F23 work and needs approval for the paid calls.
   - Hindi and Punjabi templates, the disclaimer and the "safe" word lists are written by Claude Code
-    and need native-speaker review (HT-23).
+    and were native-speaker reviewed by the team (HT-23, 2026-11-25).
   - The validator can only check numbers and keywords. It cannot judge whether the wording is
     misleading in some other way, so the team should read real outputs (HT-24).
   - Claude has no "JSON mode" switch: JSON is asked for in the prompt and checked by the parser.
@@ -1191,7 +1191,6 @@ jal-drishti/
   - One device per area is used for /status, /report and /trend (the pilot has one).
   - Alerts are checked once a minute.
   - The daily-summary LLM call blocks the bot for its duration once a day.
-  - Hindi and Punjabi texts need native-speaker review (HT-23).
   - Thresholds are PROVISIONAL.
 - **Viva notes:**
   - The bot never judges the water. It reads the statuses the IS 10500 engine stored and applies
@@ -1373,11 +1372,11 @@ jal-drishti/
 ### 5.14 PDF reports in English, Hindi and Punjabi (F22)
 
 - **Purpose and status:** daily and weekly reports a resident or official can keep or print
-  (§10.2). PROTOTYPE:
+  (§10.2). IMPLEMENTED:
   - built, and every number tested against the structured result;
   - Claude Code checked the rendering of real and demo reports with the Windows PDF renderer;
-  - a native-speaker check of the Hindi and Punjabi pages (HT-23) and delivery through Telegram
-    (HT-26) are pending.
+  - the Hindi and Punjabi pages were native-speaker reviewed (HT-23), and /report delivered the PDF in
+    the team's live Telegram test (HT-26 step 0); the scheduled daily and weekly sends are not yet seen live.
 - **Inputs:** the structured result for the period (24 h or 7 days), the G1 outcome (LLM or
   template), the fonts in `backend/reports/fonts/`.
 - **Outputs:** PDF bytes. Files are written to `data/reports/` (git-ignored) by the command line,
@@ -1610,7 +1609,7 @@ jal-drishti/
   its uncertainty (§8.4). PROTOTYPE:
   - built and tested with scripted LLM answers, including adversarial ones;
   - no real LLM run yet (API key, HT-24);
-  - the Hindi and Punjabi template sentences and word lists await native-speaker review
+  - the Hindi and Punjabi template sentences and word lists were native-speaker reviewed
     (HT-23).
 - **Inputs:** one event (F11) with its rule-based cause and confidence (F12); the readings from
   the 24 h before the event to its end (`readings_clean`); `attribution.baseline_hours` from
@@ -1670,7 +1669,7 @@ jal-drishti/
   reading, a likely sensor fault).
 - **Known limitations:**
   - The word lists that check the cause and the uncertainty can miss a correct wording (the
-    answer then falls back to the template) and need native-speaker review (HT-23).
+    answer then falls back to the template); they were native-speaker reviewed (HT-23).
   - The number check cannot tell whether a number is used correctly (e.g. before and during
     swapped).
   - Explanations are not stored; the alert and the llm_log hash record what was sent.
@@ -2274,7 +2273,8 @@ Open:
 - **HT-14 Repeatability and drift.** On three different days, measure buffer 6.86 for 5 minutes and
   run `window-stats` (SD = repeatability) and `validate`. Report the outputs; the drift per day is then
   computed and recorded.
-- **HT-23 Native-speaker review of the Hindi and Punjabi texts (F16; about 30 minutes).** For each
+- **HT-23 DONE (team, 2026-11-25):** the team reported the native-speaker check of the Hindi and Punjabi
+  texts done, with no corrections. Steps kept for reference. For each
   language, one fluent team member:
   1. Runs `python -m backend.genai.g1_report --lang hi --template-only` (then `--lang pa`) and
      reads the report. With `--db data/synthetic/demo.sqlite`, other verdicts can be seen too.
@@ -2293,9 +2293,10 @@ Open:
      language), done with Gemini, an AI-assisted review that covered all 316 keys and the class note.
   7. S-36: the texts of steps 1 to 5 were exported to `data/reports/translation_review.csv` and given an
      AI-assisted (Gemini) review; its corrections are applied (22 strings, 11 safe-word patterns).
-  - Still open for HT-23: a fluent teammate reads the Hindi and Punjabi dashboard pages, the PDFs in
-    `data/reports/` and the review sheet, and reports corrections or "approved". Until then all
-    documents say "AI-assisted review; native-speaker check pending", not "native-speaker reviewed".
+  - Done 2026-11-25 (no corrections reported; documents now say "native-speaker reviewed", D-140).
+    Before that: a fluent teammate was to read the Hindi and Punjabi dashboard pages, the PDFs in
+    `data/reports/` and the review sheet, and report corrections or "approved"; until then the
+    documents said "AI-assisted review; native-speaker check pending".
   6. Assistant (F17): the refusal and fallback texts and the word lists that recognise
      drinking and medical questions in `backend/genai/assistant.py` (`_DRINKING`,
      `_MEDICAL`), and the Hindi and Punjabi questions in
@@ -2450,3 +2451,4 @@ Open:
 | 2026-11-25 | S-43 | Alert note reworded at the team's request (P-28): "not a substitute for laboratory testing" instead of "confirm with laboratory testing" |
 | 2026-11-25 | S-43 | HT-25 done by the team: Telegram token, test group and admin IDs set |
 | 2026-11-25 | S-44 | Team checked every bot command live in the test group on the SYNTHETIC demo (HT-26 step 0): no problems reported |
+| 2026-11-25 | S-45 | HT-23 done: Hindi and Punjabi native-speaker reviewed by the team (no corrections); F16 and F22 IMPLEMENTED |

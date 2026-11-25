@@ -3,10 +3,10 @@
 Only labels and fixed sentences are here; every number comes from the store and enters through a
 {placeholder}. Sentences the system already has in three languages (verdict meanings, the WQI note,
 the laboratory list's introduction) come from the alert and report tables, so one fact never has
-two wordings. Technical text from the engines (QC flag names, event tables, derived-value notes)
-stays in English, as it does in the PDF reports. The verdict words stay in English everywhere, as
-in the alerts and G1 reports. AI-assisted (Gemini) reviews were applied on 2026-11-13 (S-33);
-a native-speaker check is still to come (HT-23).
+two wordings. Verdict words and technical text from the engines (QC flag names, event tables,
+derived-value notes) are translated through backend/terms.py (S-41, D-144). AI-assisted (Gemini)
+reviews were applied on 2026-11-13 (S-33), and the texts were native-speaker reviewed on 2026-11-25
+(HT-23).
 """
 
 from __future__ import annotations

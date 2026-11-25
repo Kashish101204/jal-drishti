@@ -5,7 +5,7 @@ The engine writes its notes in English (they are part of the structured result).
 here only replace known sentences, keep every number, and leave an unknown sentence in English
 rather than drop it. Units, acronyms and formula symbols (pH, TDS, NTU, mg/L, IS 10500) stay in
 Latin letters. The G1 report keeps the English verdict keyword: the validator checks that exact word
-(see decisions.md D-144). The Hindi and Punjabi wording awaits native-speaker review (HT-23).
+(see decisions.md D-144). The Hindi and Punjabi wording was native-speaker reviewed (HT-23).
 """
 
 from __future__ import annotations

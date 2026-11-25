@@ -5,7 +5,7 @@ validator twice (§8.8 "Fallback"). Every sentence is fixed text with numbers fi
 same display JSON the LLM receives, so a template report always passes the validator (tested for
 every verdict and language).
 
-The Hindi and Punjabi wording awaits native-speaker review (HT-23).
+The Hindi and Punjabi wording was native-speaker reviewed (HT-23, 2026-11-25).
 """
 
 from __future__ import annotations

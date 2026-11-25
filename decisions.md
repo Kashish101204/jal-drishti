@@ -3649,3 +3649,32 @@ HUMAN TASKS raised: none. HT-25 closed; HT-26 steps 2-3 (real-sample alert, reco
 Status: DONE. F10 stays PROTOTYPE until the real-sample alert is seen.
 
 No new decisions.
+
+---
+
+## Step S-45 — Native-speaker check reported done   (2026-11-25)
+Feature(s): F16, F22 (and the Hindi / Punjabi texts of F09, F10, F17, F18, F19); HT-23
+Blueprint sections: §8.2 ("native writing"), §10.2, §11 (translation review)
+Goal: The team reported "native speaker check done" (2026-11-25).
+What was done:
+- No corrections were reported, and the review sheet's correction columns are empty (359 rows), so nothing
+  in the texts changed. Recorded as "check done, no corrections"; if the reviewer did note something, it can
+  still be applied.
+- As D-140 said, the wording "AI-assisted review; native-speaker check pending" became "native-speaker
+  reviewed" in architecture.md, the final checklist, docs/evaluation.md and the code comments. Comments that
+  still said engine text and verdict words stay in English (out of date since S-41) were corrected too.
+- F16 and F22 are now IMPLEMENTED: their tests exist, the full suite passes and their HUMAN TASK checks are
+  reported (F16: G1 measured in S-42; F22: rendering, numbers, native-speaker check, PDF delivered in the
+  live Telegram test). The numeric translation ratings of F23 (20 Hindi + 20 Punjabi outputs) were not done
+  and are not claimed.
+Files created / changed: architecture.md; decisions.md; docs/evaluation.md; docs/final_checklist.md; comments
+in backend/alerts/messages.py, backend/genai/{anomaly_explainer,assistant,prompts,templates,validator}.py,
+backend/reports/texts.py, backend/terms.py, bot/texts.py, dashboard/i18n.py, tests/test_reports_pdf.py;
+descriptions in data/labelled/{assistant,guidance}_questions.json.
+Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 1044 passed, 0 failed, 0 skipped (a comment was
+then wrapped for ruff E501; `pytest tests/test_alert_engine.py` → 36 passed); `ruff check .` → All checks passed;
+`black --check .` → unchanged.
+HUMAN TASKS raised: none. HT-23 closed.
+Status: DONE.
+
+No new decisions; applies D-140.

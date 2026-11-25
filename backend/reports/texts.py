@@ -1,8 +1,8 @@
 """Fixed texts of the PDF reports in English, Hindi and Punjabi (F22, blueprint §10.2).
 
 Only labels and fixed sentences are here; every number comes from the structured result. Hindi and
-Punjabi await native-speaker review (HT-23). Technical notes from the engine (QC flag names,
-derived-value bases and limitations) stay in English in all three reports.
+Punjabi were native-speaker reviewed (HT-23). Technical notes from the engine (QC flag names,
+derived-value bases and limitations) are translated through backend/terms.py (S-41, D-144).
 No digits appear in these texts except "IS 10500:2012" and the section numbers, so the test that
 every number traces back to the structured result stays exact.
 """

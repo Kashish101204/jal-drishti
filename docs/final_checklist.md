@@ -10,7 +10,7 @@ account, people, or physical work that Claude Code cannot do, and it has not bee
 | Every number in every output traces to the structured result | Done | Tests for G1, the PDF, alerts and the assistant (`test_reports_pdf.py`, `test_genai_report.py`, `test_assistant.py`). |
 | Verdicts come only from the IS 10500 engine; laboratory list always shown | Done | `test_compliance.py`, `test_dashboard.py`; ML and AI code never writes a verdict. |
 | ML results reported against baselines, including negative results | Part | Forecasting on public Indian river data, against 3 baselines, with the LSTM's losses reported (`docs/evaluation.md`). **Team:** one logging session for the detectors (HT-27). Forecasting on this node is not possible within the project (no multi-day logging; HT-30). |
-| GenAI validator pass rate, translation ratings and RAG groundedness measured | Part | Retrieval hit rate measured; assistant tool-call correctness measured on Gemini (21/21); G1 validator pass on the first try 39/40 (98 %) and verdict fidelity 100 % (S-42, 40 of 102 reports answered by the free API); groundedness answers written. **Team:** grade the groundedness sheet (HT-33), native-speaker ratings (HT-23). |
+| GenAI validator pass rate, translation ratings and RAG groundedness measured | Part | Retrieval hit rate measured; assistant tool-call correctness measured on Gemini (21/21); G1 validator pass on the first try 39/40 (98 %) and verdict fidelity 100 % (S-42, 40 of 102 reports answered by the free API); groundedness answers written. Hindi and Punjabi native-speaker reviewed (HT-23, 2026-11-25). **Team:** grade the groundedness sheet (HT-33); optional numeric ratings of 20 Hindi + 20 Punjabi outputs. |
 | Telegram alerts demonstrated live, with cooldown, recovery and delivery log | Part | Bot and test group set up (HT-25); every command checked live on the SYNTHETIC demo (HT-26 step 0, 2026-11-25). **Team:** real-sample alert, cooldown and recovery on the hardware day (HT-26 steps 2-3). |
 | Report updated: each feature marked; public and synthetic data labelled | Part | `architecture.md` section 4 is the source for those labels, and the data is labelled throughout. **Team:** the project report itself. |
 | Demo video recorded as a fallback | Not yet | `docs/demo_script.md` is ready; most of it runs without hardware or accounts. **Team:** record it. |
@@ -28,8 +28,8 @@ account, people, or physical work that Claude Code cannot do, and it has not bee
 
 | Status | Features |
 |---|---|
-| IMPLEMENTED | F00, F02, F03, F05, F08, F09, F12, F13 (rule-based), F17 |
-| PROTOTYPE: built and tested, real-world check pending | F01, F04, F06, F07, F10, F11, F14, F16, F18, F19, F20, F22 |
+| IMPLEMENTED | F00, F02, F03, F05, F08, F09, F12, F13 (rule-based), F16, F17, F22 |
+| PROTOTYPE: built and tested, real-world check pending | F01, F04, F06, F07, F10, F11, F14, F18, F19, F20 |
 | PARTIAL | F23 (tests done; team ratings and live results pending), F24 (handover and fresh-clone check done; team items above remain) |
 | FUTURE WORK: dropped by the team, 2026-11-02 | F13 ML classifier, F15 COD proxy, F21 voice notes, SMS adapter demo, OTA updates |
 

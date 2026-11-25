@@ -13,7 +13,7 @@ plus two format checks: valid JSON with exactly the five §8.2 fields (parse_rep
 requested language (§8.2 rule 4). Digits written in Devanagari (०-९) or Gurmukhi (੦-੯) are read as
 numbers too, so an invented number cannot hide in Hindi or Punjabi digits.
 
-The Hindi and Punjabi word lists await native-speaker review (HT-23).
+The Hindi and Punjabi word lists were native-speaker reviewed (HT-23, 2026-11-25).
 """
 
 from __future__ import annotations

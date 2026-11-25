@@ -11,7 +11,7 @@
 Alerts are fixed templates (§9.4 allows "fixed templates"; decisions.md D-082): the verdict
 sentence, numbers and advice are the ones the G1 templates use, built from the same display JSON,
 so every channel says the same thing. Messages for admins (MAINTENANCE) are English only.
-The Hindi and Punjabi wording awaits native-speaker review (HT-23).
+The Hindi and Punjabi wording was native-speaker reviewed (HT-23, 2026-11-25).
 """
 
 from __future__ import annotations
@@ -204,7 +204,8 @@ _ROW_NAME = {"ph": "pH", "tds": "TDS", "turbidity": "turbidity"}  # keys of the 
 # Reading fields of F11 events -> the parameter names used for labels.
 _FIELD = {"ph": "ph", "tds_ppm": "tds", "turb_rel": "turbidity", "temp_c": "temperature"}
 
-# §7.3 cause categories (F12) and confidence words. Hindi and Punjabi await review (HT-23).
+# §7.3 cause categories (F12) and confidence words. Hindi and Punjabi: native-speaker reviewed
+# (HT-23).
 CAUSE_TEXT: dict[str, dict[str, str]] = {
     "hi": {
         SALT: "घुले हुए नमक का प्रवेश (खारा या औद्योगिक बहाव, भूजल का मिलना)",

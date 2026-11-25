@@ -2,7 +2,7 @@
 
 The report is built in two steps: the content (pure, tested here for structure and numbers) and
 the PDF drawing (ReportLab with Noto fonts and HarfBuzz shaping). F22 "Done when": all three
-languages render correctly (native-speaker check, HT-23) and every number matches the structured
+languages render correctly (native-speaker reviewed, HT-23) and every number matches the structured
 result (tested here).
 """
 

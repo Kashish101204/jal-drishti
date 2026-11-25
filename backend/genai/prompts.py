@@ -38,7 +38,7 @@ SCRIPT_HINT: dict[str, str] = {
 }
 
 # §8.8 Transparency: "Every GenAI message carries the line: automated advisory, not a substitute
-# for laboratory testing". Hindi and Punjabi wording awaits native-speaker review (HT-23).
+# for laboratory testing". Hindi and Punjabi wording native-speaker reviewed (HT-23).
 DISCLAIMER: dict[str, str] = {
     "en": "Automated advisory, not a substitute for laboratory testing.",
     "hi": "यह स्वचालित सलाह है, प्रयोगशाला जाँच का विकल्प नहीं।",

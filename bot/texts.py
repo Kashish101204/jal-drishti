@@ -1,7 +1,7 @@
 """Bot interface texts in English, Hindi and Punjabi (F10, blueprint §9.2).
 
-Admin replies are English only (the project team). The Hindi and Punjabi wording awaits
-native-speaker review (HT-23).
+Admin replies are English only (the project team). The Hindi and Punjabi wording was
+native-speaker reviewed (HT-23, 2026-11-25).
 """
 
 from __future__ import annotations

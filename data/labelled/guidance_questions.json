@@ -1,5 +1,5 @@
 {
-  "_comment": "F19 evaluation set (blueprint §8.5: 30 to 50 test questions with expected source clauses). Written by Claude Code from the fetched documents; expected pages are PDF page numbers. 'expected': null means the documents do not cover it and the search should refuse. Hindi and Punjabi need native-speaker review (HT-23).",
+  "_comment": "F19 evaluation set (blueprint §8.5: 30 to 50 test questions with expected source clauses). Written by Claude Code from the fetched documents; expected pages are PDF page numbers. 'expected': null means the documents do not cover it and the search should refuse. Hindi and Punjabi native-speaker reviewed (HT-23).",
   "questions": [
     {
       "id": "en01",

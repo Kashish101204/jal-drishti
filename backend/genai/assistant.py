@@ -43,7 +43,7 @@ from backend.structured_result import Verdict
 from backend.terms import verdict_word
 
 # §8.3: "unsafe-sounding questions ('can I drink it?') always get the deterministic verdict first".
-# Hindi "पीएच" (pH) must not count as "पी" (drink). Word lists await review (HT-23).
+# Hindi "पीएच" (pH) must not count as "पी" (drink). Word lists native-speaker reviewed (HT-23).
 _DRINKING = re.compile(
     r"\b(?:drink\w*|potable|safe\w*|cook\w*)\b"
     r"|पी(?:ने|ना|नी|या|एं|एँ|यें|ऊं|ऊँ)|पी सक|सुरक्षित"

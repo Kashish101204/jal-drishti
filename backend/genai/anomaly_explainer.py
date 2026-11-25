@@ -75,7 +75,7 @@ LABEL = {
 UNIT = {"ph": "", "tds": "mg/L", "turbidity": "%", "temperature": "°C"}
 
 # Words that show each §7.3 category is named (and, for the others, that it is not). They follow
-# the category texts used in alerts (CAUSE_TEXT); Hindi and Punjabi await review (HT-23).
+# the category texts used in alerts (CAUSE_TEXT); Hindi and Punjabi native-speaker reviewed (HT-23).
 CAUSE_WORDS: dict[str, dict[str, tuple[str, ...]]] = {
     SALT: {"en": ("salt", "saline"), "hi": ("नमक", "लवण", "खारा"), "pa": ("ਲੂਣ", "ਨਮਕ", "ਖਾਰਾ")},
     RUNOFF: {"en": ("runoff", "run-off", "sediment"), "hi": ("सतही", "गाद"), "pa": ("ਸਤਹੀ", "ਗਾਰ")},
@@ -100,7 +100,7 @@ UNCERTAIN_WORDS: dict[str, tuple[str, ...]] = {
 }
 
 # The fixed template (fallback): what the readings did, then the rule's category with its
-# uncertainty. Hindi and Punjabi await review (HT-23).
+# uncertainty. Hindi and Punjabi native-speaker reviewed (HT-23).
 TEMPLATE: dict[str, dict[str, str]] = {
     "en": {
         "compared": "Compared with the previous {hours} hours, {changes}.",
