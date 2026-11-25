@@ -11,7 +11,7 @@ Blueprint §11 lists the test levels; §8.9 the GenAI metrics.
 | Sensor validation (MAE, RMSE, R², repeatability, drift) | Pending calibration measurements (HT-11 to HT-13) |
 | Detector tests (detection rate, false alarms, delay) | Pending real logs (HT-27); harness ready |
 | ML (vs baselines) | Not started (F13 ML part, F14) |
-| GenAI (number consistency, verdict fidelity, translation) | Measured on Gemini (S-42): validator pass on the first try 39/40 (98 %), verdict fidelity 100 %; only 40 of the 102 reports got an answer from the free API. Translation: native-speaker reviewed by the team (2026-11-25, no corrections); numeric ratings of 20 + 20 outputs not done |
+| GenAI (number consistency, verdict fidelity, translation) Measured on Gemini (S-46, all 102 reports answered): validator pass on the first try 93/102 (91 %, below the 95 % aim), verdict fidelity 100 %; every failure was a Hindi or Punjabi text written mostly in English, caught by the validator. Translation: native-speaker reviewed by the team (2026-11-25, no corrections); numeric ratings of 20 + 20 outputs not done |
 | Alerts (test Telegram group) | Commands, languages, PDF and broadcast checked live by the team on the SYNTHETIC demo (2026-11-25, no problems reported); a real-sample alert waits for the node (HT-26 steps 2-3) |
 | End to end (real sample to Telegram alert) | Pending HT-26 |
 | Security (rules test, secrets scan) | Automated in CI: Firebase rules emulator tests and gitleaks pass |
@@ -342,3 +342,25 @@ Notes: turbidity is not tested, because the dataset has none. Hourly steps: 48 i
   construction. So the first-try rate rests on 40 reports (17 English, 11 Hindi, 12 Punjabi), and verdict
   fidelity is 100 % both for those 40 AI-written reports and for the 62 templates.
 - To reach all 102 AI-written reports, the same command can be run again after the daily limit resets.
+
+### G1 report evaluation, third run, 2026-11-25 (102 reports, model gemini-3.5-flash-lite)
+
+- Results: 3 real readings and 31 SYNTHETIC demo readings (chosen to cover every verdict), each in English, Hindi and Punjabi.
+- Number consistency (validator pass on the first try, §8.9): 93/102 (91 %); target above 95 %.
+- Passed after the one retry: 7; fixed template after two failures: 2.
+- No answer from the API: 0 (left out of the rate), after 5 reports were asked again once.
+- Verdict fidelity (the shown report names the engine's verdict and no other): 100 % of 102.
+- First try by language: en 34/34, hi 28/34, pa 31/34
+- Verdicts: ACCEPTABLE 42, EXCEEDED 30, PERMISSIBLE_ONLY 30
+- Most common validator problems: The text must be written in Punjabi (Gurmukhi script); only 30% of its letters are. (2); The text must be written in Hindi (Devanagari script); only 26% of its letters are. (1); The text must be written in Hindi (Devanagari script); only 17% of its letters are. (1)
+- Limits: one run of one model; the demo readings are scripted SYNTHETIC data; the rate measures the validator's checks (numbers, verdict, safe words, laboratory mention, language), not readability, which needs the §8.9 survey.
+- This is the first run in which every report got an answer (the API re-asked 5 reports after
+  "503 overloaded" and all 5 then answered, `--api-retries 2`), so it is the result to quote: 91 % on the
+  first try, below the §8.9 aim of 95 %. The second run's 98 % rested on 40 reports.
+- All 9 first-try failures were the language check: asked for Hindi or Punjabi, the model wrote mostly in
+  English (17 % to 30 % of the letters in the right script). English was 34/34. The one retry fixed 7;
+  the other 2 readers got the fixed template in their language. No report ever reached a reader in the
+  wrong language, with a changed number or with another verdict.
+- Not changed after this run: tuning the prompt on the same 102 cases and measuring again on them would
+  overstate the result. A fix (repeating the language instruction next to the data) needs a new set of
+  readings to be measured fairly.

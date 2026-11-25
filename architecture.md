@@ -221,6 +221,9 @@ jal-drishti/
   scripts/fetch_public_sources.py downloads and checks the files in data/public/SOURCES.json (S-26)
   scripts/evaluate_rag.py         F19 hit rate and refusals; groundedness sheet -> docs/evaluation.md
   scripts/evaluate_forecast_public.py  F14 on public Indian river data -> docs/evaluation.md
+  scripts/evaluate_g1.py          F16 number consistency and verdict fidelity (§8.9) -> docs/evaluation.md
+  scripts/make_rating_sheets.py   §8.9 translation-rating sheet and readability survey forms (S-46)
+  scripts/score_human_ratings.py  scores the two filled-in sheets -> docs/evaluation.md (S-46)
   config/README.md                config files added by later features
   config/database.rules.json      Firebase Realtime Database security rules (F02)
   config/thresholds.yaml          QC thresholds (F05) and alert-rule settings (F10), each with its source
@@ -279,7 +282,7 @@ jal-drishti/
 | F13 | Pollution classification | Should / If time | IMPLEMENTED (rule-based, P-22); ML part FUTURE WORK (dropped by the team, D-130) |
 | F14 | LSTM forecasting | If time | PROTOTYPE (pipeline and outputs built; evaluated on public Indian river data against baselines; no results on this node, which needs several weeks of logging, HT-30) |
 | F15 | COD proxy | If time (conditional) | FUTURE WORK (dropped by the team, D-130; no lab COD data) |
-| F16 | LLM client and G1 reports | Must | IMPLEMENTED (validator pass on the first try 98 % on 40 reports and verdict fidelity 100 %, Gemini, S-42; Hindi and Punjabi native-speaker reviewed, HT-23) |
+| F16 | LLM client and G1 reports | Must | IMPLEMENTED (validator pass on the first try 91 % on 102 reports, below the 95 % aim, and verdict fidelity 100 %, Gemini, S-46; Hindi and Punjabi native-speaker reviewed, HT-23) |
 | F17 | Conversational assistant (G2) | Should | IMPLEMENTED (tool-call correctness 21/21 on Gemini, 2026-11-14; Telegram /ask seen live with HT-26) |
 | F18 | Anomaly explainer (G3) | Should | PROTOTYPE (built and tested with simulated LLM answers; no real LLM run yet, HT-24; Hindi and Punjabi texts and word lists native-speaker reviewed, HT-23) |
 | F19 | RAG guidance (G4) | Should | PROTOTYPE (retrieval hit rate 81 %; groundedness sheet written with real answers, 2026-11-14; team grading HT-33 pending) |
@@ -2312,8 +2315,8 @@ Open:
   9. Document search (F19): `NOT_COVERED` in `backend/genai/assistant.py`, and the Hindi and
      Punjabi questions in `data/labelled/guidance_questions.json`.
   10. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
-- **HT-34 done (S-42):** G1 measured on Gemini; results in `docs/evaluation.md`. Optional: after the free
-  tier's daily limit resets, tell Claude Code "run G1 again" to get all 102 reports answered (40 were).
+- **HT-34 done (S-42, S-46):** G1 measured on Gemini; the third run answered all 102 reports (91 % on the
+  first try). Results in `docs/evaluation.md`.
 - **HT-27 One logging session for the detector evaluation (F11; one day, mostly waiting).**
   The team cannot keep the node running for days (2026-11-13), so one session replaces the 3 days.
   1. After the calibration sitting, put the probes in ordinary water and leave the node logging for
@@ -2327,6 +2330,20 @@ Open:
      --write` (S-37): injected events on the real readings, and the table says which windows were
      used. The production setting (24 h against the previous 24 h) needs two days of data and stays
      unmeasured on real data.
+- **HT-35 Translation ratings (F23, §8.9 "Native speaker rates 20 Hindi and 20 Punjabi outputs (1 to 5)";
+  about 1 hour per language).** Made by `python -m scripts.make_rating_sheets --yes` (S-46).
+  1. Open `data/labelled/translation_ratings.csv` in Excel. The guide is in
+     `data/labelled/ratings_and_survey_HOWTO.txt`.
+  2. A native speaker of each language rates each AI-written report 1 to 5, marks "Meaning wrong?"
+     yes/no against the English reference, and adds initials.
+  3. Save and tell Claude Code "ratings done"; it runs `python -m scripts.score_human_ratings --write`.
+- **HT-36 Readability survey (F23, §8.9 "Short survey of 5 to 10 non-technical people vs a plain
+  template"; about 2 hours including finding people).**
+  1. Print `data/reports/readability_survey_<language>_form1.pdf` and `..._form2.pdf`.
+  2. Give each person (not the team; family, neighbours, campus staff) one form in the language
+     they read best, alternating form 1 and form 2. Do not say which report is AI-written.
+  3. Type the answers into `data/labelled/readability_responses.csv` (P1, P2, ...; no names).
+  4. Tell Claude Code "survey done"; it scores both sheets into `docs/evaluation.md`.
 - **HT-33 Groundedness check (F19, §8.5; about 1 hour).** The answers are in (S-39).
   1. Open `data/labelled/groundedness_sheet.csv` (Excel). For each of the 44 rows, compare the answer with the
      retrieved passages and fill in grounded (yes/partly/no), right source (yes/no) and your name.
@@ -2452,3 +2469,4 @@ Open:
 | 2026-11-25 | S-43 | HT-25 done by the team: Telegram token, test group and admin IDs set |
 | 2026-11-25 | S-44 | Team checked every bot command live in the test group on the SYNTHETIC demo (HT-26 step 0): no problems reported |
 | 2026-11-25 | S-45 | HT-23 done: Hindi and Punjabi native-speaker reviewed by the team (no corrections); F16 and F22 IMPLEMENTED |
+| 2026-11-25 | S-46 | G1 third run, all 102 answered: 91 % first try (aim 95 %; failures were Hindi/Punjabi written in English), verdict fidelity 100 %. §8.9 human evaluations prepared: translation-rating sheet (20 hi + 20 pa AI-written reports), blind A/B readability survey forms in 3 languages, scoring script (HT-35, HT-36) |

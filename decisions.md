@@ -3678,3 +3678,62 @@ HUMAN TASKS raised: none. HT-23 closed.
 Status: DONE.
 
 No new decisions; applies D-140.
+
+---
+
+## Step S-46 — G1 complete sample; sheets for the §8.9 human evaluations   (2026-11-25)
+Feature(s): F16 (G1 reports), F23 (Testing and evaluation); HT-34, HT-35, HT-36
+Blueprint sections: §8.9 (number consistency; "Readability: Short survey of 5 to 10 non-technical people vs
+a plain template. Rated clearer"; "Translation quality: Native speaker rates 20 Hindi and 20 Punjabi outputs
+(1 to 5). Report mean")
+Goal: The team asked to "run G1 again" (all 102 reports answered) and to "prepare the ratings and survey
+sheets" (2026-11-25).
+What was done:
+- G1 third run (free Gemini, the same wrapper; `--api-retries 2`): all 102 reports answered (5 re-asked after
+  "503 overloaded"). First try 93/102 (91 %, below the 95 % aim); 7 passed after the retry, 2 fell back to
+  the template; verdict fidelity 100 %. All 9 failures were Hindi or Punjabi texts written mostly in English,
+  caught by the language check. Recorded as the result to quote (D-152).
+- `scripts/make_rating_sheets.py`, tests first (8 tests): the ratings sheet (20 readings, the node's 3 real
+  ones first, then SYNTHETIC demo readings covering every verdict; an AI-written G1 report in Hindi and in
+  Punjabi for each, next to the English fixed report), the survey forms (D-151) and the response sheet, plus
+  a how-to for the team. Rows already made are never regenerated, so typed ratings are safe.
+- `scripts/score_human_ratings.py`, tests first (3 tests): mean rating per language with n and the
+  "meaning wrong" count; survey answers mapped through the form key; invalid cells listed, not counted.
+- Generated with Gemini: 20/20 Hindi and 20/20 Punjabi AI-written reports (3 real and 17
+  SYNTHETIC readings; 10 ACCEPTABLE, 5 PERMISSIBLE_ONLY, 5 EXCEEDED per language), and the 3 survey texts;
+  about 60 free calls. The texts are kept as the model wrote them (for example a Punjabi typo in pa-01,
+  and a Hindi survey text that does not say TDS is above the acceptable limit): finding such things is
+  what the ratings and the survey are for.
+- Survey forms checked as rendered pages (Hindi and Punjabi, one A4 page each).
+- The new sheets are git-ignored (they will hold ratings, initials and answers); results go to
+  `docs/evaluation.md`.
+Files created / changed: scripts/make_rating_sheets.py (new); scripts/score_human_ratings.py (new);
+tests/test_human_ratings.py (new); .gitignore; docs/evaluation.md; docs/final_checklist.md; architecture.md;
+decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 1055 passed, 0 failed, 0 skipped (1 h:
+the laptop throttled while idle); `ruff check .` → All checks passed; `black --check .` → unchanged.
+HUMAN TASKS raised: HT-35 (translation ratings), HT-36 (readability survey). HT-34 closed.
+Status: DONE (the evaluations themselves wait for HT-35 and HT-36).
+
+### D-151 — The readability survey is blind and balanced
+Type: IN-SCOPE (implements §8.9 "vs a plain template")
+Context: §8.9 compares the AI-written report with a plain template. People tend to favour whichever text
+they read first, or one they are told is AI-written.
+Decision: One reading, the same facts in both texts. The forms call them "Report A" and "Report B" and never
+say which is which; form 1 shows the AI text as A, form 2 as B, handed out alternately. Questions: which is
+easier, 1-5 ease of each, what the reader would do, words not understood. The reading is a PERMISSIBLE_ONLY
+demo reading (the advice matters there), labelled SYNTHETIC on the form.
+Rationale: Removes order and label bias; a reading where something must be done tests understanding.
+Consequences / follow-ups: One reading and one AI text per language: the report must state this limit.
+
+### D-152 — The complete G1 run is the result to quote; no prompt tuning on the same cases
+Type: IN-SCOPE (CLAUDE.md §8: report results plainly, including negative ones)
+Context: The second run gave 98 % on the 40 reports the API answered; the third answered all 102 and gave
+91 %, below the 95 % aim.
+Options considered: (A) quote 98 %; (B) change the prompt and re-run on the same 102 cases until above 95 %;
+(C) quote 91 % with its cause.
+Decision: C. The likely fix (repeating the language instruction next to the data) is noted, not applied: tuning
+on the evaluation cases and measuring on them again would overstate the result.
+Rationale: The complete sample is the honest number; every failure was caught and no reader saw a wrong
+number, a wrong verdict or the wrong language.
+Consequences / follow-ups: If the team wants the fix, measure it on readings not used here.

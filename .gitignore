@@ -72,3 +72,8 @@ node_modules/
 .idea/
 .DS_Store
 Thumbs.db
+# §8.9 human evaluations (S-46): sheets the team fills in; results go to docs/evaluation.md
+data/labelled/translation_ratings.csv
+data/labelled/readability_responses.csv
+data/labelled/readability_survey_texts.csv
+data/labelled/ratings_and_survey_HOWTO.txt
