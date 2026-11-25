@@ -605,3 +605,17 @@ def test_telegram_documents_get_the_same_429_and_403_handling():
         )
     )
     assert result.status == DeliveryStatus.BLOCKED
+
+
+# --- P-28: the alert footnote does not ask residents to confirm the result -----------------------
+
+
+def test_the_alert_note_is_a_disclaimer_not_a_request_to_confirm():
+    from backend.alerts.messages import MSG
+
+    lab = {"en": "laboratory testing", "hi": "प्रयोगशाला जाँच", "pa": "ਪ੍ਰਯੋਗਸ਼ਾਲਾ ਜਾਂਚ"}
+    confirm = {"en": "confirm", "hi": "पुष्टि", "pa": "ਪੁਸ਼ਟੀ"}
+    for lang in ("en", "hi", "pa"):
+        note = MSG[lang]["note"]
+        assert lab[lang] in note  # still honest: the node does not replace a laboratory
+        assert confirm[lang] not in note

@@ -3600,3 +3600,33 @@ Options considered: (A) let the parser join a list into one string; (B) state th
 Decision: B: "headline", "verdict_sentence" and "limitations" are each one string, not a list.
 Rationale: A would relax the validator; B keeps the check strict and tells the model what it checks.
 Consequences / follow-ups: Re-measured in the second run (98 % first try).
+
+---
+
+## Step S-43 — Alert note reworded   (2026-11-25)
+Feature(s): F10 (alert messages)
+Blueprint sections: §9.4 (alert template)
+Goal: The team asked to change the alert note ("change the alert footnote", 2026-11-25) after Claude Code
+pointed out that it still asked residents to confirm the result with a laboratory, the message removed in D-145.
+What was done (test first; the test failed before the change):
+- The note on every alert, in all three languages: "Automated advisory from a single sensor node (pilot);
+  not a substitute for laboratory testing." It still names laboratory testing; it no longer asks the
+  reader to confirm the result.
+- `data/reports/translation_review.csv` (git-ignored): the note's row updated for HT-23.
+Files created / changed: backend/alerts/messages.py; tests/test_alert_engine.py; architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 1044 passed, 0 failed, 0 skipped; `ruff check .` → All
+checks passed; `black --check .` → unchanged.
+HUMAN TASKS raised: none.
+Status: DONE.
+
+### D-150 — The alert note says "not a substitute", not "confirm"
+Type: APPROVED (P-28, approved by the team in chat, 2026-11-25). Changes the §9.4 template's note line.
+Context: §9.4's template ends "Note: automated advisory from a single sensor node; confirm with laboratory
+testing." The team removed the same request elsewhere (D-145). Claude Code named the conflict with the
+blueprint and the replacement wording; the team approved it.
+Options considered: (A) keep the §9.4 wording; (B) the dashboard footer's wording.
+Decision: B, in English, Hindi and Punjabi.
+Rationale: Same honesty (the node does not replace a laboratory), same wording as the dashboard footer, and
+no request that undercuts each alert.
+Consequences / follow-ups: The project report should show the alert with the new note and say it differs
+from the blueprint's template at the team's request.

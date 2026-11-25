@@ -1182,6 +1182,9 @@ jal-drishti/
     - the /trend PNG for 24 h of demo data.
 - **Known limitations:**
   - Not yet run against Telegram (HT-25, HT-26).
+  - The alert note differs from the §9.4 template at the team's request (P-28): "Automated advisory
+    from a single sensor node (pilot); not a substitute for laboratory testing." instead of "...;
+    confirm with laboratory testing."
   - `python -m bot.main --demo` (S-41, D-148) answers from the SYNTHETIC demo database so the team can
     try every command before the node has logged real data; every reply and alert then carries the
     synthetic banner, and test mode still sends alerts only to the test group.
@@ -2442,3 +2445,4 @@ Open:
 | 2026-11-14 | S-40 | G1 report evaluation script (§8.9 number consistency and verdict fidelity); run awaits approval (HT-34) |
 | 2026-11-24 | S-41 | Hindi and Punjabi outputs without English words (backend/terms.py); demo replays the alert engine (45 messages recorded, none sent); assistant drinking answers start with a fixed facts block; lab-confirmation line removed (D-145); bot --demo |
 | 2026-11-25 | S-42 | G1 evaluated on Gemini: first run 51 % (a format slip: `limitations` as a list); prompt fixed; second run 39/40 first try (98 %), verdict fidelity 100 %; 62 reports unanswered (free-tier limit) |
+| 2026-11-25 | S-43 | Alert note reworded at the team's request (P-28): "not a substitute for laboratory testing" instead of "confirm with laboratory testing" |

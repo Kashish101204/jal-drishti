@@ -4,7 +4,8 @@
     Status: {verdict_sentence}                  <- from the deterministic engine
     Readings: pH {pH}, TDS {tds}, turbidity {turb} (relative)
     What to do: {advice}
-    Note: automated advisory from a single sensor node; confirm with laboratory testing.
+    Note: automated advisory from a single sensor node (pilot); not a substitute for laboratory
+    testing.                                   <- §9.4 note, reworded by the team (P-28)
     Reply /status for latest values or /ask to ask a question.
 
 Alerts are fixed templates (§9.4 allows "fixed templates"; decisions.md D-082): the verdict
@@ -81,7 +82,11 @@ MSG: dict[str, dict[str, Any]] = {
         "no_cause": "No likely cause could be named.",
         "relative": "(relative)",
         "temperature": "temperature",
-        "note": "Automated advisory from a single sensor node; confirm with laboratory testing.",
+        # §9.4 said "confirm with laboratory testing"; reworded at the team's request (P-28).
+        "note": (
+            "Automated advisory from a single sensor node (pilot); not a substitute for "
+            "laboratory testing."
+        ),
         "footer": "Reply /status for the latest values or /ask to ask a question.",
         "status_head": "{area}: data from {time}, single sensor node",
         "wqi": "WQI {value} ({cls}). {note}",
@@ -130,7 +135,7 @@ MSG: dict[str, dict[str, Any]] = {
         "no_cause": "कोई संभावित कारण पहचाना नहीं जा सका।",
         "relative": "(सापेक्ष)",
         "temperature": "तापमान",
-        "note": "यह एक ही सेंसर नोड पर आधारित स्वचालित सलाह है; प्रयोगशाला जाँच से पुष्टि करें।",
+        "note": "यह एक ही सेंसर नोड (पायलट) पर आधारित स्वचालित सलाह है, प्रयोगशाला जाँच का विकल्प नहीं।",
         "footer": "ताज़ा मानों के लिए /status भेजें, या सवाल पूछने के लिए /ask।",
         "status_head": "{area}: {time} का डेटा, एक ही सेंसर नोड",
         "wqi": "WQI {value} ({cls})। {note}",
@@ -183,7 +188,7 @@ MSG: dict[str, dict[str, Any]] = {
         "no_cause": "ਕੋਈ ਸੰਭਾਵਿਤ ਕਾਰਨ ਪਛਾਣਿਆ ਨਹੀਂ ਜਾ ਸਕਿਆ।",
         "relative": "(ਸਾਪੇਖ)",
         "temperature": "ਤਾਪਮਾਨ",
-        "note": "ਇਹ ਇੱਕੋ ਸੈਂਸਰ ਨੋਡ ਉੱਤੇ ਆਧਾਰਿਤ ਸਵੈਚਾਲਿਤ ਸਲਾਹ ਹੈ; ਪ੍ਰਯੋਗਸ਼ਾਲਾ ਜਾਂਚ ਨਾਲ ਪੁਸ਼ਟੀ ਕਰੋ।",
+        "note": "ਇਹ ਇੱਕੋ ਸੈਂਸਰ ਨੋਡ (ਪਾਇਲਟ) ਉੱਤੇ ਆਧਾਰਿਤ ਸਵੈਚਾਲਿਤ ਸਲਾਹ ਹੈ, ਪ੍ਰਯੋਗਸ਼ਾਲਾ ਜਾਂਚ ਦਾ ਬਦਲ ਨਹੀਂ।",
         "footer": "ਤਾਜ਼ਾ ਮੁੱਲਾਂ ਲਈ /status ਭੇਜੋ, ਜਾਂ ਸਵਾਲ ਪੁੱਛਣ ਲਈ /ask।",
         "status_head": "{area}: {time} ਦਾ ਡੇਟਾ, ਇੱਕੋ ਸੈਂਸਰ ਨੋਡ",
         "wqi": "WQI {value} ({cls})। {note}",
