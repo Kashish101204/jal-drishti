@@ -2336,7 +2336,9 @@ Open:
   A first PRELIMINARY model needs about a week of unbroken logging, a full one 21 days. F14 stays
   PROTOTYPE: evaluated on public Indian river data (`docs/evaluation.md`) and demonstrated on the
   labelled synthetic demo.
-- **HT-25 Telegram setup (F10 team prerequisites; about 15 minutes).**
+- **HT-25 DONE (team, 2026-11-25):** bot token, test group ID and three admin IDs are in `.env`
+  (names checked with `scripts/check_setup.py`; the token answered the chat-ID helper). Steps kept
+  for reference:
   1. In Telegram, open @BotFather, send /newbot and follow the steps. Put the token in `.env` as
      `TELEGRAM_TOKEN=` (never in chat).
   2. Create a private group (e.g. "JAL-DRISHTI test"), add the bot and all team members.
@@ -2446,3 +2448,4 @@ Open:
 | 2026-11-24 | S-41 | Hindi and Punjabi outputs without English words (backend/terms.py); demo replays the alert engine (45 messages recorded, none sent); assistant drinking answers start with a fixed facts block; lab-confirmation line removed (D-145); bot --demo |
 | 2026-11-25 | S-42 | G1 evaluated on Gemini: first run 51 % (a format slip: `limitations` as a list); prompt fixed; second run 39/40 first try (98 %), verdict fidelity 100 %; 62 reports unanswered (free-tier limit) |
 | 2026-11-25 | S-43 | Alert note reworded at the team's request (P-28): "not a substitute for laboratory testing" instead of "confirm with laboratory testing" |
+| 2026-11-25 | S-43 | HT-25 done by the team: Telegram token, test group and admin IDs set |
