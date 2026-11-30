@@ -217,3 +217,54 @@ def test_forecasting_and_retraining_run_for_every_device_despite_one_failure():
         "jd-node-01",
         "jd-node-02",
     }
+
+
+# --- S-47: scheduled jobs run in the scheduler's own threads ------------------------------------
+
+
+def test_every_scheduled_job_works_from_another_thread(tmp_path):
+    """APScheduler runs jobs in pool threads, and a SQLite connection may only be used by the
+    thread that opened it. The worker once shared the main thread's connection: its first pass
+    worked and every scheduled poll after it failed, so no new reading arrived (2026-11-30)."""
+    import threading
+
+    from backend.ingest.worker import scheduled_jobs
+    from backend.qc.thresholds import load_thresholds
+
+    path = tmp_path / "store.sqlite"
+    store.connect(path).close()
+    source = FakeSource()
+    source.add("jd-node-01", T0)
+    calls = []
+    jobs = scheduled_jobs(
+        path,
+        source,
+        load_thresholds(),
+        ["jd-node-01"],
+        anomaly_every_s=900,
+        forecast_every_s=3600,
+        detect=lambda conn, device_id: calls.append(
+            ("detect", conn.execute("SELECT 1").fetchone()[0])
+        )
+        or [],
+        forecast=lambda conn, device_id, now_ts: calls.append(("forecast", 1)) or [],
+        retrain=lambda conn, device_id, now_ts: calls.append(("retrain", 1)) or {},
+    )
+    errors = []
+
+    def run(job):
+        try:
+            job()
+        except Exception as exc:  # the bug surfaced as sqlite3.ProgrammingError
+            errors.append(exc)
+
+    for job, _trigger in jobs:
+        thread = threading.Thread(target=run, args=(job,))
+        thread.start()
+        thread.join()
+    assert errors == []
+    connection = store.connect(path)
+    assert connection.execute("SELECT COUNT(*) FROM readings_raw").fetchone()[0] == 1
+    connection.close()
+    assert [name for name, _ in calls] == ["detect", "forecast", "retrain"]
+    assert [trigger for _job, trigger in jobs][0] == {"seconds": 30}

@@ -472,6 +472,10 @@ jal-drishti/
     detect an open database.
 - **Known limitations:**
   - Only a few minutes of real data so far. Continuous upload needs a 2.4 GHz network that stays on.
+  - Fixed in S-47: the continuous worker shared one SQLite connection with APScheduler's job threads,
+    so every poll after the first failed (`sqlite3.ProgrammingError`). Each scheduled job now opens
+    its own connection (`with_store`, `scheduled_jobs`); a test runs every job from another thread.
+  - A network drop makes one poll fail with a logged traceback; the next poll recovers by itself.
   - Firmware (F01) does not exist, so the "firmware → Firebase" hop is simulated by the tests writing
     as a device.
   - A row older than the watermark is picked up only by `--resync`.
@@ -2374,8 +2378,12 @@ Open:
   1. In a private chat with the bot, try /start, /subscribe (each language once), /status,
      /report, /trend, /language, /severity, /help, /stop. Admins: /stats, /mute on and off,
      /broadcast hello.
-  2. Real-sample alert: put the pH probe in the pH 4.01 buffer for 5 minutes. Within about 3
-     minutes a "[CRITICAL]" message should reach the test group, once in each language.
+  2. DONE (team, 2026-11-30, with vinegar in tap water instead of the buffer, which the team does not
+     have): pH fell to about 4.5, the first two readings were flagged as sudden jumps, and a
+     "[CRITICAL]" alert went to the test group at 16:05 (2 of the 3 language messages delivered; one
+     failed while the laptop's hotspot connection dropped). Original step: put the pH probe in the
+     pH 4.01 buffer for 5 minutes. Within about 3 minutes a "[CRITICAL]" message should reach the
+     test group, once in each language.
   3. Rinse and put the probe back in normal water. About 30 minutes later a "[INFO] Back to
      normal" message should arrive, once per language, and nothing in between (cooldown).
   4. Report: did each step happen, how do the messages look on a phone, and any wording issues.
@@ -2470,3 +2478,4 @@ Open:
 | 2026-11-25 | S-44 | Team checked every bot command live in the test group on the SYNTHETIC demo (HT-26 step 0): no problems reported |
 | 2026-11-25 | S-45 | HT-23 done: Hindi and Punjabi native-speaker reviewed by the team (no corrections); F16 and F22 IMPLEMENTED |
 | 2026-11-25 | S-46 | G1 third run, all 102 answered: 91 % first try (aim 95 %; failures were Hindi/Punjabi written in English), verdict fidelity 100 %. §8.9 human evaluations prepared: translation-rating sheet (20 hi + 20 pa AI-written reports), blind A/B readability survey forms in 3 languages, scoring script (HT-35, HT-36) |
+| 2026-11-30 | S-47 | Hardware day started: live data on the dashboard; worker fix (scheduled polls failed after the first, SQLite thread error); first real CRITICAL alert to the test group (vinegar test, HT-26 step 2) |

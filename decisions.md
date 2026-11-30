@@ -3737,3 +3737,44 @@ on the evaluation cases and measuring on them again would overstate the result.
 Rationale: The complete sample is the honest number; every failure was caught and no reader saw a wrong
 number, a wrong verdict or the wrong language.
 Consequences / follow-ups: If the team wants the fix, measure it on readings not used here.
+
+---
+
+## Step S-47 — Hardware day: live data, worker fix, first real alert   (2026-11-30)
+Feature(s): F02 (ingestion worker), F10 (alerts), F09 (dashboard); HT-26 step 2
+Blueprint sections: §4.4, §9.3
+Goal: The team started the hardware day and asked to see the node live on the dashboard and to get
+Telegram alerts automatically.
+What was done:
+- The node (powered over a USB cable that carries no data, so no serial monitor) joined the hotspot and
+  uploaded readings; `python -m backend.ingest.worker --once` pulled them in. Tap water: pH about 7.5
+  (initial equation), TDS about 160-250 ppm (uncorrected), 22.6 C, relative turbidity about 1 %. The team
+  ran the dashboard (Live database) and the bot (`python -m bot.main`, real data, test mode on).
+- Bug found and fixed, test first: the continuous worker opened its SQLite connection in the main thread
+  and APScheduler ran the polls in pool threads, so every poll after the first raised
+  `sqlite3.ProgrammingError` and no new reading arrived. Claude Code first took the stalled window for
+  Windows "QuickEdit" selection mode and said so to the team; the worker's own log then showed the real
+  cause. Each scheduled job now opens and closes its own connection (`with_store`, `scheduled_jobs`); the
+  new test runs every scheduled job from another thread. The worker was restarted on the fixed code
+  (hidden, logs in `data/logs/`, git-ignored) and has polled correctly since, including through hotspot
+  drops (one logged connection error per failed poll, then recovery).
+- Alerts seen live in the test group: MAINTENANCE "no data for 15 minutes" (caused by the stalled worker)
+  and its INFO recovery; then the team's vinegar test (pH about 4.5): the first two readings were flagged
+  as sudden jumps, and a CRITICAL "pH limit exceeded" alert was sent at 16:05 (2 of 3 language messages
+  delivered; 1 failed while the laptop's internet, on the same hotspot, dropped). A pinch of salt raised
+  TDS only to about 250 ppm, below the 500 mg/L limit, so correctly no WARNING.
+Files created / changed: backend/ingest/worker.py; tests/test_ingest_worker.py; architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 1056 passed, 0 failed, 0 skipped;
+`ruff check .` → All checks passed; `black --check .` → unchanged.
+HUMAN TASKS raised: none new. HT-26 step 2 done (vinegar instead of the buffer); step 3 (recovery) next.
+Status: DONE.
+
+### D-153 — Each scheduled worker job opens its own database connection
+Type: IN-SCOPE (bug fix inside F02)
+Context: SQLite connections belong to the thread that opened them; APScheduler runs jobs in pool threads.
+Options considered: (A) `check_same_thread=False` with a lock; (B) a single-thread executor; (C) one
+connection per job run.
+Decision: C.
+Rationale: The simplest to explain and to test; no shared state between threads; SQLite's own locking
+handles two jobs writing at once.
+Consequences / follow-ups: A connection is opened every 30 s, which costs nothing noticeable.

@@ -26,7 +26,10 @@ import logging
 import os
 import sqlite3
 import time
+from collections.abc import Callable
+from contextlib import closing
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Protocol
 
 from pydantic import ValidationError
@@ -197,6 +200,53 @@ def retrain_all(
     return summary
 
 
+def with_store(path: Path | str, job: Callable[[sqlite3.Connection], object]) -> Callable[[], None]:
+    """One scheduled run on its own connection, opened and closed in the thread that runs it.
+
+    APScheduler runs jobs in pool threads, and a SQLite connection may only be used by the thread
+    that opened it. Sharing the main thread's connection made every poll after the first fail
+    (S-47)."""
+
+    def run() -> None:
+        with closing(store.connect(path)) as conn:
+            job(conn)
+
+    return run
+
+
+def scheduled_jobs(
+    path: Path | str,
+    source: ReadingSource,
+    thresholds,
+    devices: list[str],
+    *,
+    anomaly_every_s: int,
+    forecast_every_s: int,
+    detect=None,
+    forecast=None,
+    retrain=None,
+) -> list[tuple[Callable[[], None], dict]]:
+    """The worker's recurring jobs, each with its interval: poll Firebase and process (§4.4),
+    anomaly events (F11/F12), forecasts (F14) and the daily retraining check."""
+    from backend.pipeline import ProcessingPipeline
+
+    def ingest(conn: sqlite3.Connection) -> None:
+        ingest_once(source, conn, ProcessingPipeline(conn, thresholds))
+
+    return [
+        (with_store(path, ingest), {"seconds": POLL_INTERVAL_S}),
+        (
+            with_store(path, lambda conn: detect_all(conn, devices, run=detect)),
+            {"seconds": anomaly_every_s},
+        ),
+        (
+            with_store(path, lambda conn: forecast_all(conn, devices, run=forecast)),
+            {"seconds": forecast_every_s},
+        ),
+        (with_store(path, lambda conn: retrain_all(conn, devices, run=retrain)), {"hours": 24}),
+    ]
+
+
 def main(argv: list[str] | None = None) -> None:
     from apscheduler.schedulers.blocking import BlockingScheduler
     from dotenv import load_dotenv
@@ -215,36 +265,29 @@ def main(argv: list[str] | None = None) -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     load_dotenv()
-    conn = store.connect(store.sqlite_path_from_url(os.environ["DATABASE_URL"]))
+    path = store.sqlite_path_from_url(os.environ["DATABASE_URL"])
     source = FirebaseSource(create_app_from_env())
-    pipeline = ProcessingPipeline(
-        conn, load_thresholds()
-    )  # calibrate, QC, chemistry -> readings_clean
-
+    thresholds = load_thresholds()
     devices = [d for area in load_areas() for d in area.devices]
-    ingest_once(source, conn, pipeline, full_resync=args.resync)
-    detect_all(conn, devices)
-    retrain_all(conn, devices)
-    forecast_all(conn, devices)
+    with closing(store.connect(path)) as conn:  # the first pass, in this thread
+        # calibrate, QC, chemistry -> readings_clean
+        ingest_once(source, conn, ProcessingPipeline(conn, thresholds), full_resync=args.resync)
+        detect_all(conn, devices)
+        retrain_all(conn, devices)
+        forecast_all(conn, devices)
     if args.once:
         return
     scheduler = BlockingScheduler()
-    scheduler.add_job(
-        lambda: ingest_once(source, conn, pipeline), "interval", seconds=POLL_INTERVAL_S
-    )
-    # F11/F12: anomaly events every `anomaly.run_every_s` (config/thresholds.yaml).
-    scheduler.add_job(
-        lambda: detect_all(conn, devices),
-        "interval",
-        seconds=load_anomaly_settings().run_every_s,
-    )
-    # F14: forecasts every `forecast.run_every_s`; a daily check retrains what is due (weekly).
-    scheduler.add_job(
-        lambda: forecast_all(conn, devices),
-        "interval",
-        seconds=load_forecast_settings().run_every_s,
-    )
-    scheduler.add_job(lambda: retrain_all(conn, devices), "interval", hours=24)
+    # F11/F12 every `anomaly.run_every_s` and F14 every `forecast.run_every_s` (config files).
+    for job, interval in scheduled_jobs(
+        path,
+        source,
+        thresholds,
+        devices,
+        anomaly_every_s=load_anomaly_settings().run_every_s,
+        forecast_every_s=load_forecast_settings().run_every_s,
+    ):
+        scheduler.add_job(job, "interval", **interval)
     log.info("polling every %d s; Ctrl+C to stop", POLL_INTERVAL_S)
     scheduler.start()
 
