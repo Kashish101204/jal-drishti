@@ -224,6 +224,13 @@ jal-drishti/
   scripts/evaluate_g1.py          F16 number consistency and verdict fidelity (§8.9) -> docs/evaluation.md
   scripts/make_rating_sheets.py   §8.9 translation-rating sheet and readability survey forms (S-46)
   scripts/score_human_ratings.py  scores the two filled-in sheets -> docs/evaluation.md (S-46)
+  cloud/streamlit_app.py          Streamlit Community Cloud entry point: secrets, services, dashboard (P-30)
+  cloud/runtime.py                cloud collector (Firebase every 30 s) and bot thread, once per process
+  cloud/package_demo.py           rebuilds the SYNTHETIC demo and packs cloud/demo.sqlite.gz
+  cloud/demo.sqlite.gz            the packed 30-day SYNTHETIC demo (forecasts, replayed alerts)
+  cloud/demo_models/*.json        descriptions of the demo's forecast models (no weights)
+  cloud/requirements.txt          slim dependencies, every package pinned (no PyTorch, no ChromaDB)
+  docs/deploy_cloud.md            the team's steps to publish the free link
   config/README.md                config files added by later features
   config/database.rules.json      Firebase Realtime Database security rules (F02)
   config/thresholds.yaml          QC thresholds (F05) and alert-rule settings (F10), each with its source
@@ -290,7 +297,7 @@ jal-drishti/
 | F21 | Voice notes (G6) | If time | FUTURE WORK (dropped by the team, D-130) |
 | F22 | PDF reports (EN / HI / PA) | Should | IMPLEMENTED (numbers tested; rendering checked; Hindi and Punjabi native-speaker reviewed, HT-23; /report PDF delivered in the team's live test, HT-26 step 0; scheduled daily and weekly sends not yet seen live) |
 | F23 | Testing and evaluation | Must (ongoing) | PARTIAL (all automated tests pass; measured results in `docs/evaluation.md`; team ratings, live and real-log results pending) |
-| F24 | Hardening and handover | Must | PARTIAL (handover docs and fresh-clone check done; items needing the team are listed in `docs/final_checklist.md`) |
+| F24 | Hardening and handover | Must | PARTIAL (handover docs and fresh-clone check done; free cloud link built and checked locally, publishing it is HT-37; items needing the team are listed in `docs/final_checklist.md`) |
 
 ---
 
@@ -1889,6 +1896,39 @@ jal-drishti/
 
 ---
 
+### 5.20 Free cloud link (F24, P-30)
+
+- **Purpose and status:** one public link that shows the working system with the laptop off (team's
+  request, 2026-11-30). PROTOTYPE: built, unit-tested and run locally exactly as Streamlit Community
+  Cloud runs it; the team publishes it (HT-37).
+- **How it works:** the node already uploads to Firebase. The cloud process reads Firebase itself:
+  `cloud/streamlit_app.py` copies the app's secrets into the environment names the code reads,
+  `cloud/runtime.start()` (once per process) unpacks the SYNTHETIC demo, runs the first collection
+  pass, schedules the collector (every 30 s) and anomaly detection (every 15 min), and starts the
+  Telegram bot in a background thread; then the same dashboard is drawn.
+- **Inputs:** Firebase `/readings` (as the laptop's worker); secrets by name (§8).
+- **Outputs:** the dashboard at `https://<name>.streamlit.app`; Telegram messages (test mode as configured).
+- **Key files:** `cloud/*`, `docs/deploy_cloud.md`; small hooks in `backend/ingest/source.py` (key from a
+  secret), `backend/ingest/worker.py` (`scheduled_jobs(..., forecasting=False)`), `bot/main.py`
+  (`run_polling(app, in_thread=True)`), `bot/commands.py` and `dashboard/views.py` (document search optional).
+- **Tests:** `tests/test_cloud.py` (13): secrets → environment without overwriting; key from a secret;
+  demo unpacked once and synthetic only; model descriptions shipped; services once per process; bot only
+  with a token and not with RUN_BOT=0; Firebase failure tolerated; no forecast training; bot polling from a
+  thread; document search optional; every requirement pinned; absolute store path.
+- **Known limitations:**
+  - Free tier: the app sleeps after about 12 h without visitors; the next visit wakes it in 1-2 minutes.
+    No Telegram alerts while it sleeps. No service-level guarantee.
+  - Alert history and subscribers reset when the app restarts; readings are re-read from Firebase.
+  - Not in the cloud build: document search and the assistant's guideline lookup (memory), forecast
+    training (PyTorch). Forecasting shows the stored SYNTHETIC demo forecasts.
+  - One bot copy at a time: the laptop must not run `python -m bot.main` while the cloud app does
+    (or set `RUN_BOT = "0"` in the secrets).
+- **Viva notes:**
+  - The hardware did not change: the cloud app reads the same Firebase data the laptop read.
+  - Free hosting sleeps, so the system is "always available on visit", not "always on"; this is stated.
+  - The cloud build leaves out only the heavy parts; verdicts, numbers and alerts use the same code.
+  - Every library is pinned to the tested version (an unpinned server library broke a test run).
+
 ## 6. Data model
 
 **Structured result (F03, schema version 1.1.0)**: built. Full definition in
@@ -2000,6 +2040,10 @@ Backend (`.env`, template `.env.example`):
 `FIREBASE_PROJECT_ID`, `FIREBASE_DATABASE_URL`, `GOOGLE_APPLICATION_CREDENTIALS`, `DATABASE_URL`,
 `TELEGRAM_TOKEN`, `TELEGRAM_ADMIN_CHAT_IDS`, `TELEGRAM_TEST_GROUP_ID`, `LLM_PROVIDER`,
 `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`.
+
+Cloud app (P-30, the Streamlit Secrets box, names only): the same names, plus
+`FIREBASE_SERVICE_ACCOUNT_JSON` (the key file's JSON text, instead of `GOOGLE_APPLICATION_CREDENTIALS`)
+and optional `RUN_BOT` (`0` keeps the bot on the laptop). `DATABASE_URL` is set by the app itself.
 
 Document-search settings: `rag:` in `config/llm.yaml`. The embedding model (about 470 MB) is
 downloaded once from Hugging Face into the user's cache; no token is needed.
@@ -2146,6 +2190,10 @@ summaries and broadcasts go only to `TELEGRAM_TEST_GROUP_ID`. Chat IDs for `.env
 `python -m scripts.telegram_chat_ids` (stop the bot first). Before the node has logged data:
 `python -m scripts.make_demo_data --days 30 --with-forecasts`, then `python -m bot.main --demo`
 (SYNTHETIC data, every reply labelled).
+
+**Free cloud link (P-30):** follow `docs/deploy_cloud.md` (main file `cloud/streamlit_app.py`,
+Python 3.11, secrets by name). To try the cloud build locally: install `cloud/requirements.txt` in a
+new environment and run `streamlit run cloud/streamlit_app.py` with `RUN_BOT=0`.
 
 ---
 
@@ -2334,6 +2382,10 @@ Open:
      --write` (S-37): injected events on the real readings, and the table says which windows were
      used. The production setting (24 h against the previous 24 h) needs two days of data and stays
      unmeasured on real data.
+- **HT-37 Publish the free cloud link (F24, P-30; about 20 minutes).** Follow `docs/deploy_cloud.md`:
+  sign in at share.streamlit.io with GitHub, create the app (main file `cloud/streamlit_app.py`, Python
+  3.11), paste the secrets yourselves, deploy, make it public, stop the laptop's bot. Tell Claude Code
+  the link (it is not a secret) and what each page shows.
 - **HT-35 Translation ratings (F23, §8.9 "Native speaker rates 20 Hindi and 20 Punjabi outputs (1 to 5)";
   about 1 hour per language).** Made by `python -m scripts.make_rating_sheets --yes` (S-46).
   1. Open `data/labelled/translation_ratings.csv` in Excel. The guide is in
@@ -2479,3 +2531,4 @@ Open:
 | 2026-11-25 | S-45 | HT-23 done: Hindi and Punjabi native-speaker reviewed by the team (no corrections); F16 and F22 IMPLEMENTED |
 | 2026-11-25 | S-46 | G1 third run, all 102 answered: 91 % first try (aim 95 %; failures were Hindi/Punjabi written in English), verdict fidelity 100 %. §8.9 human evaluations prepared: translation-rating sheet (20 hi + 20 pa AI-written reports), blind A/B readability survey forms in 3 languages, scoring script (HT-35, HT-36) |
 | 2026-11-30 | S-47 | Hardware day started: live data on the dashboard; worker fix (scheduled polls failed after the first, SQLite thread error); first real CRITICAL alert to the test group (vinegar test, HT-26 step 2) |
+| 2026-12-01 | S-48 | Free cloud link (P-30): Streamlit Community Cloud entry point, cloud collector and bot thread, packed SYNTHETIC demo, slim fully pinned requirements; checked locally as the cloud runs it (HT-37 to publish) |

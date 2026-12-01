@@ -1148,9 +1148,12 @@ def forecasting(ctx: Context) -> None:
 
 
 def _guidance():
-    """F19 document search, or None until the index is built. Imported here: ChromaDB is heavy."""
-    from backend.genai.rag.index import default_search
-
+    """F19 document search, or None until the index is built. Imported here: ChromaDB is heavy,
+    and the slim cloud build (P-30) leaves it out, so search is then reported as unavailable."""
+    try:
+        from backend.genai.rag.index import default_search
+    except ImportError:
+        return None
     return default_search()
 
 

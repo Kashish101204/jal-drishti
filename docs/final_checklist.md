@@ -22,7 +22,7 @@ account, people, or physical work that Claude Code cannot do, and it has not bee
 | IS 10500:2012 values | Table 1 limits and the not-assessed names were checked against the text; accepted by the team. Any later BIS amendments are not included. |
 | WQI class boundaries | Not checked against a primary source. |
 | Benson-Krause coefficients | Not checked against a primary source (HT-17). |
-| API free-tier and pricing terms | Not checked. |
+| API free-tier and pricing terms | Hosting checked on 2026-11-30 (S-48): Hugging Face Docker Spaces now need a paid plan (their docs); Streamlit Community Cloud is free (docs: one private app at a time, apps from private repositories can be made public; forum posts: sleep after about 12 h without visitors). LLM API terms not checked. |
 
 ## Features
 

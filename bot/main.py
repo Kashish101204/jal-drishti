@@ -254,6 +254,17 @@ def bot_context(*, demo: bool, thresholds: Thresholds, environ=os.environ) -> cm
     )
 
 
+def run_polling(app: Application, *, in_thread: bool = False) -> None:
+    """Long polling (§9.6). The cloud app (P-30) runs the bot in a background thread: a new thread
+    has no event loop, and signal handlers can only be set in the main thread, so it gets its own
+    loop and no stop signals."""
+    if in_thread:
+        asyncio.set_event_loop(asyncio.new_event_loop())
+        app.run_polling(stop_signals=None, close_loop=False)
+    else:
+        app.run_polling()
+
+
 def main() -> None:
     from dotenv import load_dotenv
 
@@ -283,7 +294,7 @@ def main() -> None:
         ctx.source.upper(),
         "ON" if ctx.settings.test_mode else "OFF",
     )
-    app.run_polling()
+    run_polling(app)
 
 
 if __name__ == "__main__":

@@ -225,26 +225,32 @@ def scheduled_jobs(
     detect=None,
     forecast=None,
     retrain=None,
+    forecasting: bool = True,
 ) -> list[tuple[Callable[[], None], dict]]:
     """The worker's recurring jobs, each with its interval: poll Firebase and process (§4.4),
-    anomaly events (F11/F12), forecasts (F14) and the daily retraining check."""
+    anomaly events (F11/F12), forecasts (F14) and the daily retraining check. The cloud app
+    (P-30) runs without PyTorch, so it leaves the two forecasting jobs out."""
     from backend.pipeline import ProcessingPipeline
 
     def ingest(conn: sqlite3.Connection) -> None:
         ingest_once(source, conn, ProcessingPipeline(conn, thresholds))
 
-    return [
+    jobs = [
         (with_store(path, ingest), {"seconds": POLL_INTERVAL_S}),
         (
             with_store(path, lambda conn: detect_all(conn, devices, run=detect)),
             {"seconds": anomaly_every_s},
         ),
-        (
-            with_store(path, lambda conn: forecast_all(conn, devices, run=forecast)),
-            {"seconds": forecast_every_s},
-        ),
-        (with_store(path, lambda conn: retrain_all(conn, devices, run=retrain)), {"hours": 24}),
     ]
+    if forecasting:
+        jobs += [
+            (
+                with_store(path, lambda conn: forecast_all(conn, devices, run=forecast)),
+                {"seconds": forecast_every_s},
+            ),
+            (with_store(path, lambda conn: retrain_all(conn, devices, run=retrain)), {"hours": 24}),
+        ]
+    return jobs
 
 
 def main(argv: list[str] | None = None) -> None:

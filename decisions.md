@@ -3778,3 +3778,67 @@ Decision: C.
 Rationale: The simplest to explain and to test; no shared state between threads; SQLite's own locking
 handles two jobs writing at once.
 Consequences / follow-ups: A connection is opened every 30 s, which costs nothing noticeable.
+
+---
+
+## Step S-48 — Free cloud link on Streamlit Community Cloud   (2026-12-01)
+Feature(s): F24 (deployment), F09 (dashboard), F02 (collector), F10 (bot)
+Blueprint sections: §12.4 / F24 ("deployment on a laptop or Raspberry Pi"), §2.1, §4.4, §9.6
+Goal: The team cannot keep the laptop on 24/7, has no budget, and wants to submit one link that shows
+the working system connected to the hardware, without running commands (2026-11-30).
+What was done:
+- P-29 (Hugging Face Spaces) was approved, then not built: the Hugging Face docs now say "Gradio and
+  Docker Spaces run on compute and require a paid plan to create: PRO for personal accounts". P-30
+  (Streamlit Community Cloud) was proposed with its limits and approved.
+- Tests first (13 in `tests/test_cloud.py`): secrets to environment names without overwriting; the
+  Firebase key from a secret; the demo unpacked once; the packaged demo holds only SYNTHETIC
+  subscribers and calibrations, stored forecasts and no LLM log; services start once per process,
+  the bot only with a token and not with RUN_BOT=0; a Firebase failure leaves the dashboard working;
+  the cloud collector leaves out forecast training; the bot polls from a background thread (own event
+  loop, no signal handlers); document search optional; the slim requirements use the tested pins and
+  no PyTorch, ChromaDB or sentence-transformers; an absolute store path.
+- `cloud/` (new): `streamlit_app.py` (entry point: secrets → environment, `runtime.start()`, then the
+  same dashboard), `runtime.py` (collector and bot once per process), `package_demo.py` (rebuilds the
+  30-day SYNTHETIC demo and packs it), `demo.sqlite.gz` (7.1 MB), `requirements.txt` (39 packages,
+  every package pinned, see below), `demo_models/` (the descriptions of the demo's
+  three forecast models, so the Forecasting page can name them; no weights).
+- Small changes: `create_app_from_env` accepts FIREBASE_SERVICE_ACCOUNT_JSON; `scheduled_jobs(...,
+  forecasting=False)`; `bot.main.run_polling(app, in_thread=...)`; the dashboard and the bot report
+  document search as unavailable when ChromaDB is not installed.
+- `docs/deploy_cloud.md`: the team's setup steps (GitHub sign-in, main file `cloud/streamlit_app.py`,
+  Python 3.11, the secrets by name, making the app public) and what differs from the laptop version.
+- Checked locally as Streamlit Cloud would run it: a clean Python 3.11 environment with only
+  `cloud/requirements.txt` (no PyTorch, ChromaDB or sentence-transformers), `streamlit run
+  cloud/streamlit_app.py` against the real Firebase with an empty store and RUN_BOT=0: the first pass
+  fetched all 104 real readings; Overview, Live (English and Hindi), Forecasting (demo), Analytics, AI
+  Assistant, Document Intelligence, Alerts and Reports (Hindi) drew without an exception. The first run
+  logged server errors: pip had chosen starlette 1.10 (not pinned), while the tested `.venv` has 0.52.1.
+  `cloud/requirements.txt` now pins the whole Linux dependency tree (109 packages) to the tested versions;
+  rerun: no server error.
+Files created / changed: cloud/{__init__,runtime,streamlit_app,package_demo}.py, cloud/requirements.txt,
+cloud/demo.sqlite.gz (new); docs/deploy_cloud.md (new); tests/test_cloud.py (new); backend/ingest/source.py;
+backend/ingest/worker.py; bot/main.py; bot/commands.py; dashboard/views.py; architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 1069 passed, 0 failed, 0 skipped (wall
+clock 7 h 43 min: the laptop slept during the run); `ruff check .` → All checks passed; `black --check .` →
+unchanged.
+HUMAN TASKS raised: HT-37 (deploy the app: about 20 minutes, see docs/deploy_cloud.md).
+Status: DONE for the code; the link exists once the team completes HT-37.
+
+### D-154 — P-29 approved, not built: Hugging Face Docker Spaces need a paid plan
+Type: APPROVED (P-29, approved by the team in chat, 2026-11-30), then withdrawn before any code
+Context: The proposal relied on Hugging Face's free CPU tier. Checking the current docs before building
+showed that creating a Docker Space now needs a PRO subscription, and the team has no budget.
+Decision: Not built; P-30 proposed instead.
+Consequences / follow-ups: none.
+
+### D-155 — The public link runs on Streamlit Community Cloud
+Type: APPROVED (P-30, approved by the team in chat, 2026-11-30)
+Context: One free link, the laptop off, the node already uploading to Firebase.
+Options considered: (A) Streamlit Community Cloud with a slim build; (B) the laptop plus a temporary
+tunnel link; (C) no link.
+Decision: A. The cloud process collects from Firebase every 30 s and runs the bot in a thread; the demo
+ships packed; document search and forecast training stay on the laptop version.
+Rationale: Free, a fixed link, the same dashboard code, and no change to the hardware or Firebase.
+Consequences / follow-ups: The app sleeps after about 12 h without visitors (no alerts while asleep);
+alert history and subscribers reset on restart; only one bot copy at a time (RUN_BOT=0 to keep the
+laptop's). The report describes it as a cloud prototype on a free tier.
