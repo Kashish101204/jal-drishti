@@ -285,3 +285,30 @@ def test_the_forecast_models_are_described_in_the_cloud(tmp_path):
     target = tmp_path / "models"
     assert runtime.install_demo_models(target=target) == len(shipped)
     assert runtime.install_demo_models(target=target) == 0  # already there
+
+
+# --- S-49: say in the log which secrets arrived (names only) or why they could not be read -------
+
+
+def test_secrets_are_reported_by_name_and_a_broken_box_is_named_not_shown():
+    environ = {}
+    assert runtime.load_secrets(lambda: {"TELEGRAM_TOKEN": "t"}, environ) == (
+        ["TELEGRAM_TOKEN"],
+        None,
+    )
+
+    def broken():
+        raise ValueError("Invalid TOML near line 7: GEMINI_API_KEY = 'abc")  # may quote a secret
+
+    assert runtime.load_secrets(broken, {}) == ([], "ValueError")  # the message is never kept
+
+
+def test_start_logs_what_is_missing(tmp_path, monkeypatch, caplog):
+    import logging
+
+    monkeypatch.setattr(runtime, "DEMO_GZ", tmp_path / "missing.gz")
+    caplog.set_level(logging.INFO, logger="jal_drishti.cloud")
+    runtime.start({}, secrets_report=([], "ValueError"))
+    text = caplog.text
+    assert "could not be read (ValueError)" in text
+    assert "FIREBASE_DATABASE_URL is not set" in text and "TELEGRAM_TOKEN is not set" in text

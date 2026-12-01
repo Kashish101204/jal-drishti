@@ -16,11 +16,8 @@ import streamlit as st  # noqa: E402
 
 from cloud import runtime  # noqa: E402
 
-try:
-    runtime.copy_secrets(st.secrets)
-except Exception:  # no Secrets box filled in (or a local run without .streamlit/secrets.toml)
-    pass
-runtime.start()
+# The Secrets box -> environment names; the log reports names only, never values.
+runtime.start(secrets_report=runtime.load_secrets(lambda: st.secrets))
 
 from dashboard import app as dashboard_app  # noqa: E402
 

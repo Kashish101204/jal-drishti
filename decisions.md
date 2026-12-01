@@ -3842,3 +3842,29 @@ Rationale: Free, a fixed link, the same dashboard code, and no change to the har
 Consequences / follow-ups: The app sleeps after about 12 h without visitors (no alerts while asleep);
 alert history and subscribers reset on restart; only one bot copy at a time (RUN_BOT=0 to keep the
 laptop's). The report describes it as a cloud prototype on a free tier.
+
+---
+
+## Step S-49 — Cloud app says which secrets arrived   (2026-12-01)
+Feature(s): F24 (cloud link, P-30)
+Blueprint sections: §12.4
+Goal: The team's first cloud deploy showed "0 readings stored"; its log said only
+`cloud services: {'collector': False, 'bot': False}` with no reason.
+What was done (tests first, 2 tests):
+- Diagnosis: Firebase is reachable and holds all 104 real readings (checked from the laptop); both
+  services off without an error means FIREBASE_DATABASE_URL and TELEGRAM_TOKEN never reached the app,
+  i.e. the Secrets box was empty, unsaved or unreadable, which `cloud/streamlit_app.py` silently ignored.
+- `runtime.load_secrets()` reports the names copied, or the error TYPE when the box cannot be read (the
+  message is dropped: a TOML error can quote a line that contains a key). `runtime.start()` logs those
+  names and a warning for each missing essential setting ("FIREBASE_DATABASE_URL is not set: the
+  collector is off").
+- Also seen in the team's logs: the first deploy used Python 3.14 (Advanced settings skipped) and
+  compiled numpy/pandas/scipy from source; the redeploy on Python 3.11 installed all 109 pinned packages
+  from wheels in seconds.
+Files created / changed: cloud/runtime.py; cloud/streamlit_app.py; tests/test_cloud.py; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q -x` → 1071 passed, 0 failed,
+0 skipped; `ruff check .` → All checks passed; `black --check .` → unchanged.
+HUMAN TASKS raised: none new (HT-37 continues: fill the Secrets box and reboot the app).
+Status: DONE.
+
+No new decisions; implements P-30 (D-155).

@@ -52,6 +52,18 @@ def copy_secrets(secrets: Mapping, environ: MutableMapping[str, str] | None = No
     return copied
 
 
+def load_secrets(
+    get_secrets: Callable[[], Mapping], environ: MutableMapping[str, str] | None = None
+) -> tuple[list[str], str | None]:
+    """Copy the Secrets box into the environment. Returns (names copied, error type or None).
+    A broken box (for example a TOML syntax error) is reported by its error TYPE only: the error
+    message can quote a line of the box, which may contain a key."""
+    try:
+        return copy_secrets(get_secrets(), environ), None
+    except Exception as exc:
+        return [], type(exc).__name__
+
+
 def unpack_demo(packed: Path | None = None, target: Path | None = None) -> bool:
     """Unpack the SYNTHETIC demo database if it is not there yet. True when it was unpacked."""
     packed = DEMO_GZ if packed is None else packed
@@ -155,8 +167,10 @@ def start(
     source_factory: Callable | None = None,
     scheduler_factory: Callable | None = None,
     bot_starter: Callable | None = None,
+    secrets_report: tuple[list[str], str | None] | None = None,
 ) -> dict[str, bool]:
-    """Start the collector and the bot once per process. Returns what is running."""
+    """Start the collector and the bot once per process. Returns what is running. The log says
+    which secrets arrived (names only) and what is missing, so a setup mistake is visible."""
     environ = os.environ if environ is None else environ
     with _lock:
         if _status:
@@ -165,6 +179,19 @@ def start(
             level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s"
         )
         logging.getLogger("httpx").setLevel(logging.WARNING)  # Telegram URLs contain the token
+        if secrets_report is not None:
+            names, error = secrets_report
+            if error:
+                log.warning(
+                    "the app's Secrets could not be read (%s): check the Secrets box "
+                    "(quotes, and ''' around the JSON)",
+                    error,
+                )
+            else:
+                log.info("secrets received (names only): %s", ", ".join(sorted(names)) or "none")
+        for name, part in (("FIREBASE_DATABASE_URL", "collector"), ("TELEGRAM_TOKEN", "bot")):
+            if not environ.get(name):
+                log.warning("%s is not set: the %s is off (add it to the Secrets box)", name, part)
         environ.setdefault("DATABASE_URL", f"sqlite:///{LIVE_PATH.as_posix()}")
         LIVE_PATH.parent.mkdir(parents=True, exist_ok=True)
         unpack_demo()
