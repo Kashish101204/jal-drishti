@@ -33,8 +33,11 @@ start again empty after a restart (readings never get lost: they are in Firebase
    - App URL: pick a name, for example `jal-drishti-tiet` (the link becomes `https://<name>.streamlit.app`)
 3. Open **Advanced settings**:
    - **Python version: 3.11**
-   - **Secrets:** paste the block below and fill in your own values. Type them here only, never in
-     a chat, a file in the repository or a screenshot.
+   - **Secrets (easiest):** on the laptop run `python -m scripts.make_cloud_secrets`. It writes the
+     whole block, correctly formatted, to `.streamlit/secrets.toml` (git-ignored) and prints only the
+     names. Open that file, select all, copy, and paste it into the Secrets box.
+   - **Secrets (by hand):** paste the block below and fill in your own values. Type them here only,
+     never in a chat, a file in the repository or a screenshot.
 
    ```toml
    FIREBASE_DATABASE_URL = "the same value as in your .env"

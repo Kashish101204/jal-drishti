@@ -224,6 +224,7 @@ jal-drishti/
   scripts/evaluate_g1.py          F16 number consistency and verdict fidelity (§8.9) -> docs/evaluation.md
   scripts/make_rating_sheets.py   §8.9 translation-rating sheet and readability survey forms (S-46)
   scripts/score_human_ratings.py  scores the two filled-in sheets -> docs/evaluation.md (S-46)
+  scripts/make_cloud_secrets.py   writes the Streamlit Secrets block from .env + key file, names only (P-31)
   cloud/streamlit_app.py          Streamlit Community Cloud entry point: secrets, services, dashboard (P-30)
   cloud/runtime.py                cloud collector (Firebase every 30 s) and bot thread, once per process
   cloud/package_demo.py           rebuilds the SYNTHETIC demo and packs cloud/demo.sqlite.gz
@@ -2532,3 +2533,4 @@ Open:
 | 2026-11-25 | S-46 | G1 third run, all 102 answered: 91 % first try (aim 95 %; failures were Hindi/Punjabi written in English), verdict fidelity 100 %. §8.9 human evaluations prepared: translation-rating sheet (20 hi + 20 pa AI-written reports), blind A/B readability survey forms in 3 languages, scoring script (HT-35, HT-36) |
 | 2026-11-30 | S-47 | Hardware day started: live data on the dashboard; worker fix (scheduled polls failed after the first, SQLite thread error); first real CRITICAL alert to the test group (vinegar test, HT-26 step 2) |
 | 2026-12-01 | S-48 | Free cloud link (P-30): Streamlit Community Cloud entry point, cloud collector and bot thread, packed SYNTHETIC demo, slim fully pinned requirements; checked locally as the cloud runs it (HT-37 to publish) |
+| 2026-12-03 | S-50 | P-31: `scripts/make_cloud_secrets.py` builds the Streamlit Secrets block from .env and the key file (git-ignored output, names-only printing); checked locally: the cloud entry point fetched all 104 readings with it |

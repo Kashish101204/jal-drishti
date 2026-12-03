@@ -3868,3 +3868,37 @@ HUMAN TASKS raised: none new (HT-37 continues: fill the Secrets box and reboot t
 Status: DONE.
 
 No new decisions; implements P-30 (D-155).
+
+---
+
+## Step S-50 — Script that writes the cloud Secrets block   (2026-12-03)
+Feature(s): F24 (cloud link)
+Blueprint sections: §12.4
+Goal: The team's cloud app still had no keys (hand-formatting `.env` lines as TOML is error-prone), and the
+team offered to paste its keys into the chat; Claude Code declined (CLAUDE.md §7) and proposed P-31.
+What was done (tests first, 3 tests + 1 for the log):
+- `scripts/make_cloud_secrets.py`: reads `.env` and the Firebase key file named by
+  GOOGLE_APPLICATION_CREDENTIALS, writes `.streamlit/secrets.toml` (newly git-ignored) with every value as
+  a quoted TOML string, the key as JSON text in FIREBASE_SERVICE_ACCOUNT_JSON, and without DATABASE_URL and
+  GOOGLE_APPLICATION_CREDENTIALS; checks the result parses as TOML and that the key has the
+  service-account fields; prints names only (a test asserts no value appears in the output).
+- Run on the team's files: all 8 names written, none missing. Checked locally with that file only (bot off,
+  throwaway store): the cloud entry point connected to Firebase through the JSON secret and fetched all
+  104 real readings.
+- Log fix: the cloud log reported "secrets received: none" because Streamlit already puts root-level
+  secrets into the environment; it now reports the names in the box.
+Files created / changed: scripts/make_cloud_secrets.py (new); tests/test_make_cloud_secrets.py (new);
+cloud/runtime.py; tests/test_cloud.py; .gitignore; docs/deploy_cloud.md; architecture.md; decisions.md.
+Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q -x` → 1075 passed, 0 failed,
+0 skipped; `ruff check .` → All checks passed; `black --check .` → unchanged.
+HUMAN TASKS raised: none new (HT-37: paste the file into the Secrets box, save, reboot).
+Status: DONE.
+
+### D-156 — A local script formats the cloud secrets; keys never pass through chat
+Type: APPROVED (P-31; the team ran the proposed command after the explanation, 2026-12-03)
+Context: CLAUDE.md §7 allows only `scripts/check_setup.py` to load `.env`; this script also reads it and
+the key file, so it needed the team's approval.
+Decision: The script writes a git-ignored file and prints names only; the team copies the file into the
+Secrets box themselves.
+Consequences / follow-ups: `.streamlit/secrets.toml` holds real keys on the laptop; it is git-ignored and
+gitleaks runs in CI.

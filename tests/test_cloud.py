@@ -312,3 +312,13 @@ def test_start_logs_what_is_missing(tmp_path, monkeypatch, caplog):
     text = caplog.text
     assert "could not be read (ValueError)" in text
     assert "FIREBASE_DATABASE_URL is not set" in text and "TELEGRAM_TOKEN is not set" in text
+
+
+def test_names_already_set_by_streamlit_are_still_reported():
+    """Locally and on the cloud, Streamlit puts root-level secrets into the environment itself."""
+    environ = {"FIREBASE_DATABASE_URL": "already there"}
+    names, error = runtime.load_secrets(
+        lambda: {"FIREBASE_DATABASE_URL": "x", "a": {"b": 1}}, environ
+    )
+    assert (names, error) == (["FIREBASE_DATABASE_URL"], None)
+    assert environ["FIREBASE_DATABASE_URL"] == "already there"

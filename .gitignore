@@ -77,3 +77,5 @@ data/labelled/translation_ratings.csv
 data/labelled/readability_responses.csv
 data/labelled/readability_survey_texts.csv
 data/labelled/ratings_and_survey_HOWTO.txt
+# Streamlit secrets made by scripts/make_cloud_secrets.py (P-31): real keys, never committed
+.streamlit/secrets.toml

@@ -55,11 +55,14 @@ def copy_secrets(secrets: Mapping, environ: MutableMapping[str, str] | None = No
 def load_secrets(
     get_secrets: Callable[[], Mapping], environ: MutableMapping[str, str] | None = None
 ) -> tuple[list[str], str | None]:
-    """Copy the Secrets box into the environment. Returns (names copied, error type or None).
-    A broken box (for example a TOML syntax error) is reported by its error TYPE only: the error
-    message can quote a line of the box, which may contain a key."""
+    """Copy the Secrets box into the environment. Returns (names in the box, error type or None).
+    The names are reported whether or not this call copied them: Streamlit itself already puts
+    root-level secrets into the environment when it reads the box. A broken box (for example a
+    TOML syntax error) is reported by its error TYPE only: the message can quote a key."""
     try:
-        return copy_secrets(get_secrets(), environ), None
+        secrets = get_secrets()
+        copy_secrets(secrets, environ)
+        return [k for k, v in secrets.items() if isinstance(v, str | int | float | bool)], None
     except Exception as exc:
         return [], type(exc).__name__
 
