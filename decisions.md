@@ -3902,3 +3902,40 @@ Decision: The script writes a git-ignored file and prints names only; the team c
 Secrets box themselves.
 Consequences / follow-ups: `.streamlit/secrets.toml` holds real keys on the laptop; it is git-ignored and
 gitleaks runs in CI.
+
+## Step S-51 — Assistant's name removed from the commit history   (2026-12-05)
+Feature(s): F24 (Hardening and handover)
+Blueprint sections: not covered (CLAUDE.md §3.1: rewriting git history, force-pushing)
+Goal: The team asked for the repository to show only the team.
+What was done:
+- Every one of the 54 commits ended with a "Co-Authored-By: Claude ..." line, which GitHub shows as a
+  co-author. That line was removed from all 54 messages with `git filter-branch --msg-filter`; nothing
+  else changed: same files (no difference between the old and new main), same author, same dates.
+- Backups before the rewrite: local branch `backup/before-p33` and a bundle of the full history outside the
+  repository folder. main was force-pushed with `--force-with-lease`.
+- Commit IDs changed. Old IDs quoted in earlier records now map as: 714953c → 47a6bdd (S-37),
+  c7d5619 → d4cd6c3 (S-28), ee283bf → 847fd74 (S-50). The old records are left as written (append-only).
+- New commits no longer carry the co-author line. Mentions of the assistant inside the documents
+  (CLAUDE.md, decisions.md, architecture.md and others) and "Claude" as an LLM provider in the code are
+  unchanged (option A).
+- Record correction reported by the team (2026-12-04): the acid test on 30 Nov 2026 used lemon juice, not
+  vinegar as S-47 and the change history say.
+Files created / changed: decisions.md; architecture.md (git history rewritten, no file contents changed).
+Tests run: `git log --format=%B | grep -ci "co-authored-by:.*claude"` → 0; `git rev-list --count main` →
+54 before and after; `git diff backup/before-p33 main --stat` → empty.
+HUMAN TASKS raised: team members with an older copy of the repository re-download it, or run
+`git fetch origin` then `git reset --hard origin/main` (this discards their local commits).
+Status: DONE.
+
+### D-157 — Remove the co-author line from the commit history
+Type: APPROVED (P-33 option A, approved by the team, 2026-12-05)
+Context: GitHub listed the AI assistant as a co-author on every commit through the commit-message line.
+Options considered: A) rewrite the 54 commit messages and force-push; B) A plus removing the assistant's
+mentions from the documents and untracking CLAUDE.md and the report prompt; C) keep the history, stop the
+line on future commits.
+Decision: A.
+Rationale: Removes the visible co-author tag with no change to any file; B would also edit past
+append-only records.
+Consequences / follow-ups: Commit IDs changed; the public repository may serve the old commits by direct
+link for some time, and existing clones keep the old history until re-downloaded. The report's AI-use
+disclosure (Section 1.8) stays as the team wrote it.
