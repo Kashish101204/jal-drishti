@@ -3983,6 +3983,8 @@ What was done:
 - Facts checked against the code: 55 test modules, about 20k lines of Python and 11k lines of tests,
   the Protocol interfaces, the seven assistant tools and schema version 1.1.0.
 - Kept the team's own GitHub edit (6b86f91, "Update README"), which removed the Team section.
+- Follow-up the same day: the AI validation flow is an image (docs/images/ai_validation_flow.png) instead of a
+  Mermaid block, which did not render; the Telegram screenshots got their own table row.
 Files created / changed: README.md; decisions.md; architecture.md.
 Tests run: `ruff check .` → All checks passed; documentation-only change, the full suite runs in CI on push.
 HUMAN TASKS raised: none (the team confirmed the Streamlit app is public).

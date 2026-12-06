@@ -82,17 +82,9 @@ if self.verdict != expected:
 
 Every AI-written report passes a deterministic validator before anyone sees it:
 
-```mermaid
-flowchart LR
-    R[Structured result] --> P[Prompt in JSON mode]
-    P --> L[LLM: Gemini or Claude]
-    L --> V{Validator}
-    V -- pass --> U[Shown to the user]
-    V -- fail --> Y[Retry once with the errors]
-    Y --> V2{Validator}
-    V2 -- pass --> U
-    V2 -- fail --> T[Fixed template report]
-```
+<p align="center">
+  <img src="docs/images/ai_validation_flow.png" alt="AI validation flow: structured result, prompt in JSON mode, LLM (Gemini or Claude), validator; pass shows the text to the user, fail retries once with the errors, and a second failure falls back to a fixed template report" width="820">
+</p>
 
 - **Validator checks:** every number must appear in the input; the verdict keyword must be exact, with no other
   verdict named; no "safe" or "drinkable" claim (word lists in all three languages) unless the verdict is
@@ -120,16 +112,21 @@ flowchart LR
     <td align="center"><sub>Assistant answering in Punjabi from the <code>get_latest</code> tool</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/reports_cloud.png" alt="Reports page of the public cloud app previewing a daily report"></td>
-    <td align="center">
-      <img src="docs/images/telegram_alert_hindi.jpg" alt="Automatic CRITICAL alert in Hindi in the Telegram group" width="190">
-      &nbsp;
-      <img src="docs/images/telegram_can_i_drink.jpg" alt="Telegram bot answering Can I drink this water with the verdict and each reading against its limit" width="190">
-    </td>
+    <td colspan="2"><img src="docs/images/reports_cloud.png" alt="Reports page of the public cloud app previewing a daily report"></td>
   </tr>
   <tr>
-    <td align="center"><sub>Daily report on the public cloud app</sub></td>
-    <td align="center"><sub>Telegram: automatic CRITICAL alert in Hindi (real) and "Can I drink this water?" (synthetic demo)</sub></td>
+    <td colspan="2" align="center"><sub>Daily water-quality report on the public cloud app</sub></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/images/telegram_alert_hindi.jpg" alt="Automatic CRITICAL alert in Hindi in the Telegram group" width="300"></td>
+    <td align="center" width="50%"><img src="docs/images/telegram_can_i_drink.jpg" alt="Telegram bot answering Can I drink this water with the verdict and each reading against its limit" width="300"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Automatic <b>CRITICAL</b> alert in Hindi (real reading, 30 Nov 2026)</sub></td>
+    <td align="center"><sub>"Can I drink this water?": the verdict comes from code, not the AI (synthetic demo)</sub></td>
   </tr>
 </table>
 
