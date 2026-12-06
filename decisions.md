@@ -3939,3 +3939,32 @@ append-only records.
 Consequences / follow-ups: Commit IDs changed; the public repository may serve the old commits by direct
 link for some time, and existing clones keep the old history until re-downloaded. The report's AI-use
 disclosure (Section 1.8) stays as the team wrote it.
+
+## Step S-52 — README with screenshots, sensor-node photo and live app link   (2026-12-06)
+Feature(s): F24 (Hardening and handover)
+Blueprint sections: §13 (handover)
+Goal: The team asked for a README that gives anyone opening the repository a clear picture of the project,
+with screenshots of the dashboard and Telegram, a photo of the node and the deployed link.
+What was done:
+- README.md rewritten: overview with the live-app link and badges (CI, tests, languages), the problem and
+  idea, the golden rule, the architecture diagram, dashboard and Telegram screenshots, the real lemon-juice
+  test chart, features, measured results, hardware pins, tech stack, the existing how-to-run sections,
+  status and limitations, documentation links and the team.
+- Images added under docs/images/: sensor_node.jpg (the team's photo, re-encoded without EXIF so no location
+  or device data is published), dashboard_live.png, dashboard_charts.png, assistant_punjabi.png,
+  reports_cloud.png, telegram_alert_hindi.jpg, telegram_can_i_drink.jpg (synthetic demo, labelled),
+  architecture.png, lemon_test_ph.png (drawn from the stored real readings of 30 Nov 2026).
+- Every number in the README is taken from docs/evaluation.md and earlier step records.
+Files created / changed: README.md; docs/images/ (9 files, new); decisions.md; architecture.md.
+Tests run: `ruff check .` → All checks passed; documentation-only change, the full suite runs in CI on push.
+HUMAN TASKS raised: make the Streamlit app public (Share → "This app is public and searchable"), otherwise
+visitors who follow the README link see a sign-in page.
+Status: DONE.
+
+### D-158 — README images live in docs/images and the node photo is published without metadata
+Type: IN-SCOPE
+Context: The repository is public; phone photos carry EXIF data such as location.
+Decision: Store README images in docs/images/; re-encode the node photo without EXIF; label synthetic
+screenshots as synthetic.
+Rationale: Keeps the README self-contained in the repository and avoids publishing location data.
+Consequences / follow-ups: About 1.9 MB of images added to the repository.

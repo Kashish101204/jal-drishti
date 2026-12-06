@@ -2535,3 +2535,4 @@ Open:
 | 2026-12-01 | S-48 | Free cloud link (P-30): Streamlit Community Cloud entry point, cloud collector and bot thread, packed SYNTHETIC demo, slim fully pinned requirements; checked locally as the cloud runs it (HT-37 to publish) |
 | 2026-12-03 | S-50 | P-31: `scripts/make_cloud_secrets.py` builds the Streamlit Secrets block from .env and the key file (git-ignored output, names-only printing); checked locally: the cloud entry point fetched all 104 readings with it |
 | 2026-12-05 | S-51 | P-33: "Co-Authored-By" line removed from all 54 commit messages (history rewritten, files unchanged, force-pushed); team correction: the 30 Nov acid test used lemon juice, not vinegar |
+| 2026-12-06 | S-52 | README rewritten for visitors: live-app link, architecture diagram, dashboard and Telegram screenshots, node photo (EXIF removed), real lemon-juice test chart, results, team |
