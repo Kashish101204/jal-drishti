@@ -207,15 +207,3 @@ yourselves (never commit them, or paste them anywhere). Then see `architecture.m
 - [docs/deploy_cloud.md](docs/deploy_cloud.md): deploying the free cloud app
 - `docs/blueprint/JAL-DRISHTI_Software_Blueprint.pdf`: the design source of truth
 
-## Team
-
-Capstone Project, **CPG 2026-109**, Computer Science and Engineering Department,
-Thapar Institute of Engineering and Technology, Patiala. Mentor: **Dr. Rajesh Kumar**.
-
-| Name | Roll number |
-|---|---|
-| Chahat Jindal | 102303831 |
-| Kashish Gupta | 102303830 |
-| Bhavika Gupta | 102303820 |
-| Ritvik Bajaj | 102303821 |
-| Manas Saini | 102483075 |
