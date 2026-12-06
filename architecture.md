@@ -2536,3 +2536,4 @@ Open:
 | 2026-12-03 | S-50 | P-31: `scripts/make_cloud_secrets.py` builds the Streamlit Secrets block from .env and the key file (git-ignored output, names-only printing); checked locally: the cloud entry point fetched all 104 readings with it |
 | 2026-12-05 | S-51 | P-33: "Co-Authored-By" line removed from all 54 commit messages (history rewritten, files unchanged, force-pushed); team correction: the 30 Nov acid test used lemon juice, not vinegar |
 | 2026-12-06 | S-52 | README rewritten for visitors: live-app link, architecture diagram, dashboard and Telegram screenshots, node photo (EXIF removed), real lemon-juice test chart, results, team |
+| 2026-12-06 | S-53 | README reorganised around the software: at-a-glance table, verdict invariant from the schema, AI safety flow (Mermaid), repository layout, testing and CI; hardware moved to a short section |

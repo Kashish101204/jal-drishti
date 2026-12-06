@@ -3968,3 +3968,24 @@ Decision: Store README images in docs/images/; re-encode the node photo without 
 screenshots as synthetic.
 Rationale: Keeps the README self-contained in the repository and avoids publishing location data.
 Consequences / follow-ups: About 1.9 MB of images added to the repository.
+
+## Step S-53 — README reorganised around the software   (2026-12-06)
+Feature(s): F24 (Hardening and handover)
+Blueprint sections: §13 (handover)
+Goal: The team asked for a README that leads with the software rather than the hardware.
+What was done:
+- README.md restructured: the dashboard screenshot replaces the node photo at the top; new sections "At a
+  glance" (codebase size, tests, CI, interfaces, data contract), "The core design rule" with the verdict
+  invariant quoted from backend/structured_result.py, "Architecture" (ingestion, pipeline, analytics,
+  outputs), "The AI layer" (validator flow as a Mermaid diagram, provider-agnostic client, tool calling, RAG),
+  "Repository layout", "Testing and CI" and a tech-stack table by layer. The hardware moved to a short
+  "The sensor node" section near the end with a smaller photo and the pin table.
+- Facts checked against the code: 55 test modules, about 20k lines of Python and 11k lines of tests,
+  the Protocol interfaces, the seven assistant tools and schema version 1.1.0.
+- Kept the team's own GitHub edit (6b86f91, "Update README"), which removed the Team section.
+Files created / changed: README.md; decisions.md; architecture.md.
+Tests run: `ruff check .` → All checks passed; documentation-only change, the full suite runs in CI on push.
+HUMAN TASKS raised: none (the team confirmed the Streamlit app is public).
+Status: DONE.
+
+No new decisions; documentation only.
