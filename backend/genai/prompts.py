@@ -27,7 +27,7 @@ from backend.structured_result import (
 )
 from backend.wqi.index import WQI_NOTE
 
-IST = timezone(timedelta(hours=5, minutes=30))  # CLAUDE.md §6: displayed in IST
+IST = timezone(timedelta(hours=5, minutes=30))  # project rules §6: displayed in IST
 
 # §8.2: English, Hindi and Punjabi, each written natively.
 LANGUAGES: dict[str, str] = {"en": "English", "hi": "Hindi", "pa": "Punjabi"}

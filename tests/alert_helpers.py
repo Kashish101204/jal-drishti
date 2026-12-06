@@ -1,7 +1,7 @@
 """SYNTHETIC processed readings, a fake alert channel and settings for the F10 tests.
 
 Readings are judged by the real IS 10500 engine (F07), so every status below is the engine's.
-Nothing here talks to Telegram (CLAUDE.md §5.1).
+Nothing here talks to Telegram (project rules §5.1).
 """
 
 from __future__ import annotations

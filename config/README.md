@@ -1,6 +1,6 @@
 # Configuration
 
-Versioned, non-secret configuration (blueprint §12.1, CLAUDE.md §6). Files are added by the
+Versioned, non-secret configuration (blueprint §12.1, project rules §6). Files are added by the
 feature that first needs them:
 
 | File | Added in | Contents |

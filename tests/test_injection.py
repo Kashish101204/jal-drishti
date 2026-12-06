@@ -1,6 +1,6 @@
 """Synthetic event injection and detector scoring (F11, blueprint §7.6, §11). Written before the
 code. The harness adds spikes, steps and drifts to (real) logs and measures detection rate, false
-alarms and delay. Only results on REAL logs may go into docs/evaluation.md (CLAUDE.md §8).
+alarms and delay. Only results on REAL logs may go into docs/evaluation.md (project rules §8).
 """
 
 import numpy as np

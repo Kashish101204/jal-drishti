@@ -108,7 +108,7 @@ def test_the_two_forms_swap_which_report_is_a_and_never_say_which_is_which():
         ).lower()
         questions = " ".join(content.sections[2].paragraphs).lower()
         assert "ai" not in visible.split() and "template" not in visible + questions
-        assert content.banner  # synthetic example data is labelled (CLAUDE.md §8)
+        assert content.banner  # synthetic example data is labelled (project rules §8)
 
 
 def test_the_survey_form_renders_in_hindi_and_punjabi():

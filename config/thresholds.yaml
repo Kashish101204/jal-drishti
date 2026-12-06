@@ -53,13 +53,13 @@ gaps:
 # Cross-check (P-9): water temperature plausible for natural or tap water in India.
 temperature_plausible: {min: 5, max: 40}   # PROVISIONAL
 
-# Days for the sensor-health score start at midnight IST (CLAUDE.md §6: displayed in IST).
+# Days for the sensor-health score start at midnight IST (project rules §6: displayed in IST).
 health_day_utc_offset_s: 19800      # +05:30
 
 # Alert rules (F10, blueprint §9.3). Loaded and validated by backend/alerts/settings.py.
 # Times are in seconds. Parameter keys are the IS 10500 parameters: ph, tds, turbidity.
 alerts:
-  # CLAUDE.md §7: while true, EVERY alert, summary and broadcast goes only to the team's test
+  # Project rules §7: while true, EVERY alert, summary and broadcast goes only to the team's test
   # group (TELEGRAM_TEST_GROUP_ID), never to residents. Switch off only when the team decides to.
   test_mode: true
   confirm_readings: 2               # §9.3: "two consecutive confirming readings ... before CRITICAL"

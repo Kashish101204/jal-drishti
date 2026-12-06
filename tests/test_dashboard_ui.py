@@ -1,6 +1,6 @@
 """Tests of the redesigned dashboard (S-31, F09): the display functions behind it, its status
 logic, the translation table, and the pages it adds. All data here is synthetic and labelled so
-(CLAUDE.md §8). The honesty rules these guard: statuses come from timestamps, a demo database never
+(project rules §8). They guard: statuses come from timestamps, a demo database never
 claims a connected device, no chart invents a point, and contributions add up to the real WQI.
 """
 
@@ -274,7 +274,7 @@ def test_hindi_and_punjabi_are_written_in_their_own_scripts():
 
 
 def test_translations_contain_no_digit_that_english_does_not():
-    """A wrong digit in a translated label would be a wrong fact (CLAUDE.md §2)."""
+    """A wrong digit in a translated label would be a wrong fact (project rules §2)."""
     for lang in ("hi", "pa"):
         for key, text in i18n.STRINGS[lang].items():
             assert set(re.findall(r"\d", text)) <= set(re.findall(r"\d", i18n.STRINGS["en"][key]))

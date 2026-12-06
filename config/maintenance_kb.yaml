@@ -1,7 +1,7 @@
 # Sensor-health knowledge base (F20, blueprint §8.6): failure causes and what to try.
 # Loaded and validated by backend/genai/sensor_health.py.
 #
-# Written by Claude Code from the blueprint's example ("TDS flatlined at zero: probe dry, loose
+# Written by the coding assistant from the blueprint's example ("TDS flatlined at zero: probe dry, loose
 # signal wire, or module power issue") and the problems met while bringing up this node (pH module
 # unplugged, hotspot on 5 GHz). Approved by the team's instruction on 2026-11-02 (decisions.md D-129).
 #

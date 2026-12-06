@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------
-# SECRETS — never commit (CLAUDE.md §7, blueprint §3.1 and §4.3)
+# SECRETS — never commit (project rules §7, blueprint §3.1 and §4.3)
 # ---------------------------------------------------------------
 .env
 .env.*

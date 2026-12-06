@@ -1,5 +1,5 @@
 """From detections to dated, attributed events (F11 + F12, blueprint §7.1 output, §7.3).
-Written before the code. SYNTHETIC series with bounded deterministic noise (CLAUDE.md §8).
+Written before the code. SYNTHETIC series with bounded deterministic noise (project rules §8).
 """
 
 import json

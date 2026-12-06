@@ -3,7 +3,7 @@
 The firmware's own converted pH and TDS are ignored: the backend recomputes them from the raw
 millivolts with the current calibration ("calibration lives in software", §1.2). Every output
 says honestly what was and was not applied (flags + plain-language notes), so later stages (QC,
-compliance, reports) can label values correctly (CLAUDE.md §8).
+compliance, reports) can label values correctly (project rules §8).
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 """Tests for the structured result schema (F03, blueprint §2 and §8.2).
 
-Written before the schema itself (CLAUDE.md §5). Each test pins one rule that keeps the
+Written before the schema itself (project rules §5). Each test pins one rule that keeps the
 structured result the single, trustworthy source of truth for every output.
 
 Most tests start from the example in docs/schema/structured_result.example.json (synthetic,
@@ -52,7 +52,7 @@ def _invalid(data: dict, match: str) -> None:
 def test_example_validates_and_is_labelled_synthetic(example: dict):
     result = StructuredResult.model_validate(example)
     assert result.schema_version == SCHEMA_VERSION == "1.1.0"
-    assert result.source == "synthetic"  # CLAUDE.md §8: synthetic data is always labelled
+    assert result.source == "synthetic"  # project rules §8: synthetic data is always labelled
 
 
 def test_blueprint_worked_example_verdict(example: dict):
@@ -120,7 +120,7 @@ def test_acceptable_verdict_with_nothing_assessed_is_rejected(example: dict):
 
 
 # ---------------------------------------------------------------------------
-# Every compliance number traces back to the reading (CLAUDE.md §2)
+# Every compliance number traces back to the reading (project rules §2)
 # ---------------------------------------------------------------------------
 
 
@@ -156,7 +156,7 @@ def test_duplicate_compliance_rows_rejected(example: dict):
 
 
 # ---------------------------------------------------------------------------
-# Never invent a measurement (CLAUDE.md §2, blueprint §1.2)
+# Never invent a measurement (project rules §2, blueprint §1.2)
 # ---------------------------------------------------------------------------
 
 

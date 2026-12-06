@@ -81,5 +81,5 @@ def test_sampling_interval_matches_qc_gap_setting():
     [("PIN_PH", 33), ("PIN_TDS", 35), ("PIN_TURBIDITY", 32), ("PIN_DS18B20", 13), ("PIN_SD_CS", 5)],
 )
 def test_frozen_pin_map(name, gpio):
-    """CLAUDE.md §1: hardware is frozen. This test fails if anyone changes a pin."""
+    """project rules §1: hardware is frozen. This test fails if anyone changes a pin."""
     assert constant(SETTINGS_H, name) == gpio

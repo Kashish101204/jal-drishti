@@ -1,15 +1,15 @@
-"""Pre-setup checker for JAL-DRISHTI (CLAUDE.md §0, feature F00).
+"""Pre-setup checker for JAL-DRISHTI (project rules §0, feature F00).
 
 Run from the repository root:
 
     python scripts/check_setup.py
 
 It prints a present / missing table for:
-  * tools from CLAUDE.md §0.1 (git, Python 3.11, PlatformIO, Node.js, Firebase CLI, Java),
+  * tools from project rules §0.1 (git, Python 3.11, PlatformIO, Node.js, Firebase CLI, Java),
   * files the team must create (.env, firmware config.h, the blueprint PDF, legacy code),
   * every variable NAME listed in .env.example, and whether .env gives it a non-empty value.
 
-SAFETY RULE (CLAUDE.md §7): this is the only code allowed to open .env, and it may only
+SAFETY RULE (project rules §7): this is the only code allowed to open .env, and it may only
 report variable NAMES. No function here returns, prints or logs a value. The firmware
 config.h is checked for existence only; it is never opened.
 
@@ -27,10 +27,10 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-# Python version required by blueprint §2.1 and CLAUDE.md §6.
+# Python version required by blueprint §2.1 and project rules §6.
 REQUIRED_PYTHON = (3, 11)
 
-# Minimum Java major version for the Firebase Emulator Suite (CLAUDE.md §0.1).
+# Minimum Java major version for the Firebase Emulator Suite (project rules §0.1).
 MIN_JAVA_MAJOR = 11
 
 # A line in a .env file looks like:  NAME=value   (optionally prefixed with "export ").
@@ -229,8 +229,8 @@ def format_report(sections: dict[str, list[CheckResult]]) -> str:
 
 def main() -> int:
     sections = {
-        "Tools (CLAUDE.md section 0.1)": check_tools(),
-        "Files (CLAUDE.md sections 0.2-0.4)": check_files(REPO_ROOT),
+        "Tools (project rules section 0.1)": check_tools(),
+        "Files (project rules sections 0.2-0.4)": check_files(REPO_ROOT),
         "Environment variables (names only, never values)": check_env_vars(
             REPO_ROOT / ".env.example", REPO_ROOT / ".env"
         ),

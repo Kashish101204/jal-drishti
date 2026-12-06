@@ -122,7 +122,7 @@ def test_settings_need_a_subscription(ctx):
 def test_status_gives_the_verdict_first_in_the_subscriber_language(ctx):
     subscribe(ctx, lang="pa")
     text = cmd.status(ctx, USER).text
-    assert text.startswith(REPORT_TEXT["pa"]["banner"])  # CLAUDE.md §8, in Punjabi (S-41)
+    assert text.startswith(REPORT_TEXT["pa"]["banner"])  # project rules §8, in Punjabi (S-41)
     word = verdict_word(Verdict.ACCEPTABLE, "pa")
     assert GURMUKHI.search(text) and word in text and "ACCEPTABLE" not in text
     assert text.index(word) < text.index("WQI")

@@ -13,7 +13,7 @@ DEMO_MODEL_DIR = REPO_ROOT / "data" / "synthetic" / "models"  # models of the SY
 
 
 def model_dir_for(source: str) -> Path:
-    """Real data uses backend/ml/models; the synthetic demo its own folder (CLAUDE.md §8)."""
+    """Real data uses backend/ml/models; the synthetic demo its own folder (project rules §8)."""
     return MODEL_DIR if source == "real" else DEMO_MODEL_DIR
 
 

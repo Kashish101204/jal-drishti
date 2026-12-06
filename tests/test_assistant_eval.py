@@ -1,7 +1,7 @@
 """Tool-call correctness evaluation (F17 "Done when", blueprint §8.9). Written before the code.
 
 The real measurement needs the paid API (one call per question) and the team's approval
-(CLAUDE.md §7); here the harness itself is tested with scripted clients.
+(Project rules §7); here the harness itself is tested with scripted clients.
 """
 
 from collections import Counter

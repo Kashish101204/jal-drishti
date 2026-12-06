@@ -562,7 +562,7 @@ def main(argv: list[str] | None = None) -> int:
 
         load_dotenv(REPO_ROOT / ".env")  # LLM_PROVIDER, the API key, DATABASE_URL
     db_path = Path(args.db) if args.db else store.sqlite_path_from_url(os.environ["DATABASE_URL"])
-    synthetic = "synthetic" in Path(db_path).parts  # CLAUDE.md §8
+    synthetic = "synthetic" in Path(db_path).parts  # project rules §8
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     conn = store.connect(db_path)

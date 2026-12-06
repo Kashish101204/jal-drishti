@@ -1,7 +1,7 @@
 """Parsing of Firebase /readings records (F02).
 
 Firebase keeps the exact field names of blueprint §4.1, because that is the interface with the
-firmware. Everything after ingestion uses CLAUDE.md §6 names with units (P-4, decisions.md D-021).
+firmware. Everything after ingestion uses project rules §6 names with units (P-4, D-021).
 This module is the ONE place where the two naming schemes meet:
 
     Firebase (§4.1)   ->  SQLite / Python (P-4)

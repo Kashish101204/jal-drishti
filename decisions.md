@@ -1,7 +1,7 @@
 # JAL-DRISHTI — Decision log (append-only)
 
 > Never edit or delete past entries. To change a decision, add a new entry that says `Supersedes D-xxx`
-> (CLAUDE.md §4.2). Steps: `S-nn`. Decisions: `D-nnn`. Proposals: `P-n`.
+> (Project rules §4.2). Steps: `S-nn`. Decisions: `D-nnn`. Proposals: `P-n`.
 
 ---
 
@@ -9,7 +9,7 @@
 Feature(s): F00 (Project setup)
 Blueprint sections: §12.1 (layout), §2.1 (stack), §3.1 (config.h), §4.3 (secrets), §11 (CI)
 Goal: Create the repository skeleton, tooling, CI, secret hygiene, setup checker and both docs, and
-record the CLAUDE.md §0 pre-setup status.
+record the project rules §0 pre-setup status.
 What was done:
 - Created the repo at `C:\Users\HP\jal-drishti` (team's choice) and ran `git init -b main`.
 - Built the folder layout per §12.1 (empty Python packages under `backend/`, `bot/`, `dashboard/`), plus
@@ -18,13 +18,13 @@ What was done:
   placeholder `firmware/src/main.cpp`, `requirements.txt`, `requirements-dev.txt`, `pyproject.toml`
   (pytest + ruff + black config), `.pre-commit-config.yaml`, `.github/workflows/ci.yml`.
 - Wrote `scripts/check_setup.py` (stdlib only; reports names, never values) and its tests.
-- Copied CLAUDE.md into the repo (it was supplied in chat). The blueprint PDF was supplied in chat
+- Copied project rules into the repo (it was supplied in chat). The blueprint PDF was supplied in chat
   only and is not on disk (HT-05).
 - Legacy sketches and `water_data.csv`: the team reports they do not have them. Folders were created
   empty and nothing was imported (HT-06).
 - Pre-setup check: Git and Node present. Python 3.11, PlatformIO, Firebase CLI, Java and the GitHub
   repo are missing (table in architecture.md §11).
-Files created / changed: CLAUDE.md, README.md, architecture.md, decisions.md, .gitignore, .env.example,
+Files created / changed: project rules, README.md, architecture.md, decisions.md, .gitignore, .env.example,
 .pre-commit-config.yaml, pyproject.toml, requirements.txt, requirements-dev.txt, .github/workflows/ci.yml,
 firmware/platformio.ini, firmware/include/config.example.h, firmware/src/main.cpp,
 scripts/check_setup.py, tests/test_check_setup.py, tests/test_repo_layout.py, config/README.md,
@@ -52,7 +52,7 @@ Consequences / follow-ups: none.
 
 ### D-002 — Dependency files and PlatformIO install
 Type: IN-SCOPE
-Context: F00 requires `requirements.txt`. Pinning approved libraries is in scope (CLAUDE.md §3.3).
+Context: F00 requires `requirements.txt`. Pinning approved libraries is in scope (project rules §3.3).
 PlatformIO 6.1.16 pins a starlette version that conflicts with FastAPI 0.115.5, so pip cannot
 install both in one environment.
 Options considered: one combined file; separate runtime/dev files with PlatformIO installed on its own.
@@ -66,11 +66,11 @@ Consequences / follow-ups: Each later step adds its own pinned dependencies.
 
 ### D-003 — Extra folders beyond §12.1
 Type: IN-SCOPE
-Context: CLAUDE.md §8 requires `data/synthetic/`; F00 requires `firmware/legacy/` and `data/raw/legacy/`.
+Context: project rules §8 requires `data/synthetic/`; F00 requires `firmware/legacy/` and `data/raw/legacy/`.
 §12.1 lists `ml/` contents (anomaly, classify, attribution, forecast, models).
 Decision: Created those folders. `backend/ml/*` subfolders are Python packages. `scripts/` holds
-`check_setup.py`, as CLAUDE.md §0.4 specifies.
-Rationale: Required by CLAUDE.md; does not change the §12.1 layout.
+`check_setup.py`, as project rules §0.4 specifies.
+Rationale: Required by project rules; does not change the §12.1 layout.
 Consequences / follow-ups: none.
 
 ### D-004 — platformio.ini lives in firmware/
@@ -80,15 +80,15 @@ Options considered: `platformio.ini` at the repo root; inside `firmware/`.
 Decision: `firmware/platformio.ini` with envs `esp32dev` (espressif32@6.9.0, OneWire 2.3.8,
 DallasTemperature 3.12.0) and `native` (Unity, for host tests from F01). Build with
 `pio run -d firmware`. The Firebase library is deliberately left out until P-1 is decided in F01
-(CLAUDE.md §9 item 1). A placeholder `main.cpp` lets the build job verify the toolchain now.
+(Project rules §9 item 1). A placeholder `main.cpp` lets the build job verify the toolchain now.
 Rationale: Keeps firmware self-contained and the repo root uncluttered.
 Consequences / follow-ups: F01 replaces `main.cpp` and adds the chosen Firebase library.
 
 ### D-005 — Secrets scanner: gitleaks
 Type: IN-SCOPE
-Context: CLAUDE.md §6 approves "gitleaks or similar".
+Context: project rules §6 approves "gitleaks or similar".
 Decision: gitleaks, in CI (`gitleaks/gitleaks-action@v2`) and in pre-commit (v8.21.2).
-Rationale: Named in CLAUDE.md; free for personal and organisation repos on GitHub Actions.
+Rationale: Named in project rules; free for personal and organisation repos on GitHub Actions.
 Consequences / follow-ups: If CI reports a licence requirement for an organisation account, raise it with the team.
 
 ### D-006 — Interim test interpreter
@@ -101,7 +101,7 @@ Consequences / follow-ups: Re-run the suite on 3.11 (HT-01) and record the resul
 
 ### D-007 — check_setup.py uses only the standard library
 Type: IN-SCOPE
-Context: The checker must work before any `pip install`, and must never expose a secret (CLAUDE.md §7).
+Context: The checker must work before any `pip install`, and must never expose a secret (project rules §7).
 Decision: A hand-written `.env` parser that returns only the set of names with non-empty values.
 `config.h` is checked for existence only and never opened. Printed output is ASCII-only, so the
 Windows console shows it correctly.
@@ -114,7 +114,7 @@ Consequences / follow-ups: none.
 ## Step S-01 — F00 completion: tool installs, Python 3.11 run, firmware build   (2026-10-30)
 Feature(s): F00 (Project setup)
 Blueprint sections: §2.1 (stack), §11 (testing), §12.1
-Goal: Close the S-00 human tasks Claude Code can do itself, at the team's request ("can u not do that urself?").
+Goal: Close the S-00 human tasks the coding assistant can do itself, at the team's request ("can u not do that urself?").
 What was done:
 - Installed per-user, no admin rights: Python 3.11.9 (winget); PlatformIO 6.1.16 (`pip install --user`,
   Scripts folder added to user PATH); Firebase CLI 14.11.0 (npm); Temurin JDK 17.0.20.1 (portable ZIP,
@@ -126,7 +126,7 @@ What was done:
   Added `check_serial_port()` and a test for its three cases.
 - Recorded that the legacy sketches and CSV are not available (team answer in S-00).
 - Not done, because the team's own login is needed: `gh auth login` (GitHub repo + CI) and `firebase login`.
-  The blueprint PDF exists only in chat and cannot be written to disk by Claude Code. No board was
+  The blueprint PDF exists only in chat and cannot be written to disk by the coding assistant. No board was
   connected, so there is no serial port.
 Files created / changed: firmware/platformio.ini, scripts/check_setup.py, tests/test_check_setup.py,
 architecture.md, decisions.md. Outside the repo: user PATH and JAVA_HOME environment variables.
@@ -155,12 +155,12 @@ Type: IN-SCOPE
 Context: firebase-tools 13.24.1 installed but crashed on start (`ERR_REQUIRE_ESM`: a newer `uuid`
 pulled in by its `universal-analytics` dependency cannot be `require()`d on Node 20.12).
 Decision: firebase-tools 14.11.0, which runs on the installed Node v20.12.2.
-Rationale: Firebase CLI is approved (CLAUDE.md §0.1); only the version changed.
+Rationale: Firebase CLI is approved (project rules §0.1); only the version changed.
 Consequences / follow-ups: The F02 emulator tests use this version.
 
 ### D-010 — Per-user tool installs, JDK as a portable ZIP
 Type: IN-SCOPE
-Context: The team asked Claude Code to install the CLAUDE.md §0.1 tools. The Temurin winget package
+Context: The team asked the coding assistant to install the project rules §0.1 tools. The Temurin winget package
 has no per-user installer and would need admin rights.
 Decision: Everything was installed per-user. The JDK is the official Temurin 17 ZIP (Adoptium API),
 extracted to `%LOCALAPPDATA%\Programs\Temurin`, with JAVA_HOME and PATH set for the user.
@@ -179,7 +179,7 @@ Type: IN-SCOPE
 Context: F00 includes importing the legacy sketches and `water_data.csv`; the team says they do not have them.
 Decision: `firmware/legacy/` and `data/raw/legacy/` stay empty. F01 will be written from blueprint §3
 and the frozen pin map.
-Rationale: Nothing can be imported; nothing is invented (CLAUDE.md §8).
+Rationale: Nothing can be imported; nothing is invented (project rules §8).
 Consequences / follow-ups: At F01 the team must confirm the current pH equation (§5.1 quotes
 pH = −5.70 × V + 12.73) and the turbidity mapping. If old files turn up, they are imported unchanged.
 
@@ -256,7 +256,7 @@ HUMAN TASKS raised: none.
 Status: DONE
 
 ### D-015 — Overall verdict when no parameter can be assessed (P-1)
-Type: APPROVED (P-1, approved by the team in the Claude Code session, 2026-10-30)
+Type: APPROVED (P-1, approved by the team in the working session, 2026-10-30)
 Context: §6.1 defines overall = worst_of(statuses), which is undefined for an empty set (e.g. pH sensor
 error, TDS missing, turbidity still relative). A careless default could show ACCEPTABLE for water nobody
 measured.
@@ -270,7 +270,7 @@ word NOT_ASSESSABLE ("cannot be assessed; laboratory testing required").
 
 ### D-016 — Schema location and published files
 Type: IN-SCOPE
-Context: §12.1 has no folder for the schema, and CLAUDE.md requires the §12.1 layout exactly.
+Context: §12.1 has no folder for the schema, and project rules requires the §12.1 layout exactly.
 Options considered: a new `backend/schema/` folder (changes the layout); a single module in `backend/`.
 Decision: A single module, `backend/structured_result.py`, with no new folder. The JSON Schema and the
 example live in `docs/schema/`; the exporter is `scripts/export_schema.py`.
@@ -299,7 +299,7 @@ Consequences / follow-ups: F07 imports `overall_verdict()` rather than reimpleme
 
 ### D-018 — Staying neutral on known blueprint issues; `model_version` field name
 Type: IN-SCOPE
-Context: CLAUDE.md §9 items 2, 4 and 5 are decided in F01, F08 and F07, but they touch the schema.
+Context: project rules §9 items 2, 4 and 5 are decided in F01, F08 and F07, but they touch the schema.
 Decision:
 - `wqi` may be null (stage not run) or `computable: false` with a reason. No range is placed on the WQI
   value, and class boundaries are not checked (item 4 is decided in F08).
@@ -357,15 +357,15 @@ Status: PARTIAL. All software is built and tested on the emulator. It is not dep
 project (HT-08..HT-10), and the firmware → Firebase hop awaits F01.
 
 ### D-019 — Firebase Admin SDK for Python (P-2)
-Type: APPROVED (P-2, approved by the team in the Claude Code session, 2026-10-30)
-Context: §4.3/§4.4 name "the Admin SDK", but it is not in the §2.1 table or CLAUDE.md §6.
+Type: APPROVED (P-2, approved by the team in the working session, 2026-10-30)
+Context: §4.3/§4.4 name "the Admin SDK", but it is not in the §2.1 table or project rules §6.
 Options considered: A) firebase-admin; B) stdlib REST + google-auth; C) the blueprint as is.
 Decision: A, pinned at firebase-admin==6.6.0 and used only behind `ReadingSource` (`FirebaseSource`).
 Rationale: The official library, as the blueprint describes. It works with the emulator without credentials.
 Consequences / follow-ups: Adds google-cloud dependencies to the install; `pip check` is clean.
 
 ### D-020 — readings_raw table (P-3)
-Type: APPROVED (P-3, approved by the team in the Claude Code session, 2026-10-30)
+Type: APPROVED (P-3, approved by the team in the working session, 2026-10-30)
 Context: §4.2 has no table for raw ingested data.
 Options considered: A) add readings_raw; B) write firmware values into readings_clean; C) as is.
 Decision: A. `readings_raw` mirrors Firebase /readings with PRIMARY KEY (device_id, ts), which does the
@@ -374,8 +374,8 @@ Rationale: Honest labels; recalibration and window recomputation work offline.
 Consequences / follow-ups: The F04 pipeline reads readings_raw from `from_ts` onward.
 
 ### D-021 — SQL column names with units (P-4)
-Type: APPROVED (P-4, approved by the team in the Claude Code session, 2026-10-30)
-Context: CLAUDE.md §6 (units in names) conflicts with the bare §4.2 names.
+Type: APPROVED (P-4, approved by the team in the working session, 2026-10-30)
+Context: project rules §6 (units in names) conflicts with the bare §4.2 names.
 Options considered: A) units in names; B) exact §4.2 names; C) as is.
 Decision: A. ph, ph_mv, tds_ppm, tds_mv, temp_c, turb_rel, turb_mv, turb_ntu_est, ec_us_cm, salinity_ppt,
 do_sat_mg_l. Firebase keeps the exact §4.1 names; the mapping lives only in `backend/ingest/records.py`.
@@ -391,7 +391,7 @@ Options considered:
 - device_id equal to the Firebase uid (ugly ids);
 - an owner_uid field in /devices/{id}/meta (changes the §4.1 schema).
 Decision: The custom claim `device_id`, checked by the rules as `auth.token.device_id === $device_id`.
-The device keeps signing in with its own account (CLAUDE.md §0.3). The claim is set once with
+The device keeps signing in with its own account (project rules §0.3). The claim is set once with
 `scripts/set_device_claim.py` (HT-09).
 Rationale: No schema change, human-readable ids, enforceable by the rules, testable on the emulator.
 Consequences / follow-ups: F01 firmware signs in with that account and must refresh its token after the
@@ -426,12 +426,12 @@ Decision:
 - Devices cannot read /readings; they can read their own /devices/{id} (for a possible remote-calibration
   command, §3.1 optional). `meta` and `calib` are admin-only.
 Rationale: The least access that still lets the device do its job; malformed data is stopped at the door.
-Consequences / follow-ups: If "untimed" rows are approved in F01 (CLAUDE.md §9 item 2), the key and field
+Consequences / follow-ups: If "untimed" rows are approved in F01 (project rules §9 item 2), the key and field
 rules change with that decision.
 
 ### D-025 — How the emulator tests run
 Type: IN-SCOPE
-Context: CLAUDE.md §5.1 requires offline tests without secrets; CLAUDE.md §6 approves the Firebase
+Context: project rules §5.1 requires offline tests without secrets; project rules §6 approves the Firebase
 Emulator Suite.
 Decision:
 - Use the demo project `demo-jal-drishti` (never contacts real Firebase).
@@ -464,7 +464,7 @@ compensation; TDS linear correction; turbidity curve only when references exist;
 repeatability and drift; calibration scripts.
 What was done:
 - Raised P-5 (where pH temperature compensation happens) and P-6 (pH-TDS interference test,
-  CLAUDE.md §9 item 6). The team approved option A for both (D-027, D-033).
+  Project rules §9 item 6). The team approved option A for both (D-027, D-033).
 - Computed the expected test values independently from the blueprint formulas, then wrote 57 tests
   first (7 files) and implemented `backend/calibration/{ph,tds,turbidity,metrics,history,apply}.py` and
   `scripts/calibrate.py`.
@@ -491,7 +491,7 @@ Status: PARTIAL. Calibration maths, storage and tools are done and tested. Real 
 await HT-11..HT-15. Wiring into the pipeline comes with F05 (D-032).
 
 ### D-027 — pH temperature compensation happens once, in calibration (P-5)
-Type: APPROVED (P-5, approved by the team in the Claude Code session, 2026-10-30)
+Type: APPROVED (P-5, approved by the team in the working session, 2026-10-30)
 Context: §5.1 says calibration applies temperature compensation; §5.3 also lists "temperature-compensated
 pH" as derived chemistry.
 Options considered: A) compensate in F04, so the stored and judged pH is compensated; B) compensate only
@@ -544,7 +544,7 @@ Decision:
   monotonic.
 - TDS needs at least 2 reference solutions (§5.1: a standard plus dilutions), with distinct readings and k > 0.
 - Turbidity needs at least 2 references with distinct voltages and NTU values.
-- The §3.3 polynomial keeps its 0.5 factor. Sharing one factor with EC is CLAUDE.md §9 item 3, decided
+- The §3.3 polynomial keeps its 0.5 factor. Sharing one factor with EC is project rules §9 item 3, decided
   in F06; the fitted k absorbs any constant factor.
 Rationale: Rejects measurement mistakes (swapped buffers, a dry probe) before they become "calibrations".
 Consequences / follow-ups: none.
@@ -560,8 +560,8 @@ Rationale: Never write "clean" rows that have not been quality-checked.
 Consequences / follow-ups: F05 builds the pipeline on `calibrate_reading` and `calibration_set_for`.
 
 ### D-033 — pH-TDS probe interference test before calibration (P-6)
-Type: APPROVED (P-6, approved by the team in the Claude Code session, 2026-10-30)
-Context: CLAUDE.md §9 item 6: analog TDS probes in the same water can disturb pH readings.
+Type: APPROVED (P-6, approved by the team in the working session, 2026-10-30)
+Context: project rules §9 item 6: analog TDS probes in the same water can disturb pH readings.
 Options considered: A) test before pH calibration; B) test after; C) do not test.
 Decision: A. HUMAN TASK HT-15 (TDS probe in / out / in, 10 minutes each, tap water) must be done before
 HT-11. Any mitigation is proposed after the results; hardware stays frozen.
@@ -621,8 +621,8 @@ Status: DONE (F05 "Done when": each check unit-tested with crafted series). The 
 are an open tuning item, not a missing feature.
 
 ### D-035 — PyYAML for config/thresholds.yaml (P-7)
-Type: APPROVED (P-7, approved by the team in the Claude Code session, 2026-10-30)
-Context: §12.1 and CLAUDE.md §6 name config/thresholds.yaml; YAML needs a library not on the approved list.
+Type: APPROVED (P-7, approved by the team in the working session, 2026-10-30)
+Context: §12.1 and project rules §6 name config/thresholds.yaml; YAML needs a library not on the approved list.
 Options considered: A) PyYAML; B) thresholds.json; C) as is.
 Decision: A. PyYAML==6.0.2, read with `yaml.safe_load`, then validated by a Pydantic model (unknown keys,
 missing parameters or an invalid Hampel window fail at start-up).
@@ -630,7 +630,7 @@ Rationale: Keeps the blueprint file name, and every threshold can carry a commen
 Consequences / follow-ups: Later threshold sets (alerts, F10) go in the same file.
 
 ### D-036 — Backend quality-flag bits (P-8)
-Type: APPROVED (P-8, approved by the team in the Claude Code session, 2026-10-30)
+Type: APPROVED (P-8, approved by the team in the working session, 2026-10-30)
 Context: §3.2 defines firmware bits 1-32; §5.2 names spike, jump and consistency flags without bits.
 Options considered: A) per-parameter, per-check bits from 64 up; B) one suspect bit per sensor; C) as is.
 Decision: A. Bits 1-32 unchanged.
@@ -647,7 +647,7 @@ Rationale: Later stages know which sensor and which check fired, so a TDS proble
 Consequences / follow-ups: `backend/qc/flags.py` maps bits to sensors; F10 and F13 use its helpers.
 
 ### D-037 — Cross-checks limited to temperature plausibility (P-9)
-Type: APPROVED (P-9, approved by the team in the Claude Code session, 2026-10-30)
+Type: APPROVED (P-9, approved by the team in the working session, 2026-10-30)
 Context: §5.2 asks for "EC consistent with TDS" and "temperature vs ambient". EC is computed FROM TDS
 (§5.3), and there is no ambient sensor (hardware frozen).
 Options considered: A) plausibility only, the others documented as not applicable; B) a weather API;
@@ -667,7 +667,7 @@ Decision: Starting values, each marked PROVISIONAL in config/thresholds.yaml:
 - Rate of change per minute: pH 0.5, TDS 100 ppm, turbidity 20 %, temp 1 C.
 - Gap factor 1.5; expected interval 60 s until F01 fixes it.
 - Plausible temperature 5-40 C.
-Health-score days start at IST midnight (CLAUDE.md §6).
+Health-score days start at IST midnight (project rules §6).
 Rationale: Engineering estimates that will not flag ordinary ADC noise but will flag stuck or wildly
 jumping sensors. They are deliberately visible and easy to change.
 Consequences / follow-ups:
@@ -677,13 +677,13 @@ Consequences / follow-ups:
 - When F01 fixes the sampling interval, set gaps.expected_interval_s.
 
 ### D-039 — Never store invented values (P-10)
-Type: APPROVED (P-10, approved by the team in the Claude Code session, 2026-10-30)
+Type: APPROVED (P-10, approved by the team in the working session, 2026-10-30)
 Context: §5.2 mentions short-gap interpolation, optional median replacement and a "gap record".
 Options considered: A) on demand only; B) store interpolated rows with a bit; C) as is.
 Decision: A. `readings_clean` holds only measured readings and their flags. `backend/qc/series.py`
 produces gap lists, gap-filled series and spike-replaced series on demand, with every invented point
 marked. Gaps and the daily health score are computed from `readings_clean` when needed; no new tables.
-Rationale: An invented value stored as a reading could trigger or block an alert (CLAUDE.md §2).
+Rationale: An invented value stored as a reading could trigger or block an alert (project rules §2).
 Consequences / follow-ups: F14 forecasting prep and F09 charts call these functions.
 
 ### D-040 — Pipeline recompute window and placement
@@ -710,7 +710,7 @@ coefficients)
 Goal: EC from TDS, coarse salinity, DO saturation (Benson-Krause, labelled as the theoretical maximum),
 each with its basis and limitation; tests including Benson-Krause against a published DO table.
 What was done:
-- Raised P-11 (CLAUDE.md §9 item 3, one EC<->TDS factor). The team approved option A, k = 0.5 (D-041).
+- Raised P-11 (project rules §9 item 3, one EC<->TDS factor). The team approved option A, k = 0.5 (D-041).
 - Before coding, evaluated the §5.3 Benson-Krause formula at 0-40 C against the freshwater 1 atm table
   values as recalled from APHA Standard Methods 4500-O. All 9 agree within 0.001 mg/L, and 29 C gives
   7.691 (blueprint: "about 7.69"). The recalled table still has to be checked by the team (HT-17); no
@@ -738,8 +738,8 @@ Status: PARTIAL. Built and tested; the published-table check that §5.3 / F06 "D
 recorded only from recall until HT-17 is reported.
 
 ### D-041 — One EC<->TDS factor, k = 0.5 (P-11)
-Type: APPROVED (P-11, approved by the team in the Claude Code session, 2026-10-30)
-Context: §3.3 computes TDS = (EC-like polynomial) x 0.5; §5.3 computes EC = TDS / 0.65 (CLAUDE.md §9 item 3).
+Type: APPROVED (P-11, approved by the team in the working session, 2026-10-30)
+Context: §3.3 computes TDS = (EC-like polynomial) x 0.5; §5.3 computes EC = TDS / 0.65 (project rules §9 item 3).
 Options considered: A) k = 0.5 everywhere; B) k = 0.65 everywhere (changes the TDS polynomial);
 C) the blueprint as is.
 Decision: A. `config/chemistry.yaml: ec_tds_factor: 0.5`, read by `backend/chemistry/settings.py`. It is
@@ -759,7 +759,7 @@ Decision:
 - Tests: 9 table values, 0-40 C, within 0.002 mg/L; the blueprint's 7.69 at 29 C; monotonic decrease.
 - The table values were recalled, not read from the printed source, so HT-17 asks the team to confirm
   them and the coefficients (§13.2).
-Rationale: Honest about where the reference numbers come from (CLAUDE.md §8: never fabricate citations).
+Rationale: Honest about where the reference numbers come from (project rules §8: never fabricate citations).
 Consequences / follow-ups: If HT-17 finds a difference, the test values are corrected through a new decision.
 
 ### D-043 — Derived values only from usable inputs
@@ -791,7 +791,7 @@ Goal: ACCEPTABLE / PERMISSIBLE_ONLY / EXCEEDED per parameter from config/limits_
 "cannot assess" for uncalibrated turbidity; overall verdict as worst-of; the not-assessed list always
 attached; the §6.1 worked example passing.
 What was done:
-- Raised P-12 (not-assessed list from IS 10500:2012, CLAUDE.md §9 item 5) and P-13 (how QC flags affect
+- Raised P-12 (not-assessed list from IS 10500:2012, project rules §9 item 5) and P-13 (how QC flags affect
   status). The team approved option A for both (D-045, D-046).
 - Wrote `config/limits_is10500.json` (version is10500-2012-v1, verified_against_standard: false).
 - Tests first (28 in tests/test_compliance.py), then `backend/compliance/limits.py` and
@@ -812,7 +812,7 @@ Status: PARTIAL. F07 "Done when" (unit tests incl. the §6.1 worked example) is 
 required re-verification of the limits against the standard awaits HT-18.
 
 ### D-045 — Not-assessed list from the IS 10500:2012 tables (P-12)
-Type: APPROVED (P-12, approved by the team in the Claude Code session, 2026-10-30)
+Type: APPROVED (P-12, approved by the team in the working session, 2026-10-30)
 Context: §6.1's list is partial, includes "organic carbon" (from the Kaggle potability data, not IS 10500)
 and omits bacteria.
 Options considered: A) full list from Tables 1-6; B) ~10 key items; C) the blueprint list as is.
@@ -824,7 +824,7 @@ Rationale: Complete and honest; the most important invisible risk (bacteria) is 
 Consequences / follow-ups: Output channels may summarise the list; the PDF (F22) shows it in full.
 
 ### D-046 — QC flags and IS 10500 status (P-13)
-Type: APPROVED (P-13, approved by the team in the Claude Code session, 2026-10-30)
+Type: APPROVED (P-13, approved by the team in the working session, 2026-10-30)
 Context: The blueprint does not say how a flagged value is judged.
 Options considered: A) invalid → CANNOT_ASSESS, suspect → judged with a note; B) any flag → CANNOT_ASSESS;
 C) ignore flags.
@@ -890,7 +890,7 @@ What was done:
     because weights are 1/Si;
   - with turbidity at 6.5 NTU it would be about 585.
   These numbers were shown to the team in the proposals.
-- Raised P-14 (CLAUDE.md §9 item 4 plus the verdict-first output rule) and P-15 (does "TDS uncorrected"
+- Raised P-14 (project rules §9 item 4 plus the verdict-first output rule) and P-15 (does "TDS uncorrected"
   count as flagged). The team approved option A for both (D-051, D-052).
 - Tests first (25 in tests/test_wqi.py), then `backend/wqi/index.py`, `store.upsert_wqi`, and the WQI
   stage in `ProcessingPipeline` (wqi table row for every reading).
@@ -905,8 +905,8 @@ Status: DONE (F08 "Done when": unit tests with hand-computed values pass). The C
 §6.2) is not built.
 
 ### D-051 — WQI formula fixes and the verdict-first rule (P-14)
-Type: APPROVED (P-14, approved by the team in the Claude Code session, 2026-10-30)
-Context: CLAUDE.md §9 item 4. As written, §6.2 makes pH below 7 negative, does not say whether Si is the
+Type: APPROVED (P-14, approved by the team in the working session, 2026-10-30)
+Context: project rules §9 item 4. As written, §6.2 makes pH below 7 negative, does not say whether Si is the
 acceptable or permissible limit, leaves class gaps (25-26, 50-51, ...), and does not say what to do with
 one usable parameter. In addition, its weights 1/Si let the parameter with the smallest limit dominate.
 Options considered: A) |Vi - Videal|, Si = acceptable, >= 2 parameters, gap-free classes, verdict-first rule;
@@ -923,13 +923,13 @@ Consequences / follow-ups: F09, F10, F16 and F22 must follow the verdict-first r
 The report explains the example.
 
 ### D-052 — Strict "unflagged" rule for the WQI (P-15)
-Type: APPROVED (P-15, approved by the team in the Claude Code session, 2026-10-30)
+Type: APPROVED (P-15, approved by the team in the working session, 2026-10-30)
 Context: §6.2 says "only unflagged parameters". Every TDS reading carries TDS_UNCORRECTED until HT-12.
 Options considered: A) strict, any flag excludes (including TDS uncorrected); B) fault flags only;
 C) ambiguous as is.
 Decision: A. A parameter is used only if it has a value and none of its bits in `PARAMETER_MASK` is set.
 The reason text names each excluded parameter and why.
-Rationale: The literal blueprint reading and CLAUDE.md §8 (uncorrected TDS is indicative).
+Rationale: The literal blueprint reading and project rules §8 (uncorrected TDS is indicative).
 Consequences / follow-ups: The WQI is "not computable" until the TDS calibration (HT-12); demos before then
 use labelled synthetic data.
 
@@ -960,7 +960,7 @@ pointer, raw mV plus converted values, TDS with temperature compensation and an 
 quality_flag bits, Wi-Fi reconnect with back-off, a task watchdog, SD re-mount and git-ignored
 credentials. It must build cleanly, with the §3.4 checklist written as a HUMAN TASK.
 What was done:
-- Raised P-16 (Firebase library, CLAUDE.md §9 item 1), P-17 (timestamps without a battery clock, §9
+- Raised P-16 (Firebase library, project rules §9 item 1), P-17 (timestamps without a battery clock, §9
   item 2) and P-18 (relative turbidity formula). The team approved option A for all three
   (D-055..D-057). The team also chose to run the C++ host tests in CI only (no local compiler install).
   §9 item 6 (probe interference) was already settled by P-6 / HT-15.
@@ -1000,7 +1000,7 @@ Status: PARTIAL. Builds and passes every automated test; it has not run on the b
 results must be reported (F01 "Done when").
 
 ### D-055 — FirebaseClient instead of Firebase_ESP_Client (P-16)
-Type: APPROVED (P-16, approved by the team in the Claude Code session, 2026-10-30)
+Type: APPROVED (P-16, approved by the team in the working session, 2026-10-30)
 Context: §2.1 names Firebase_ESP_Client, which its author has marked obsolete.
 Options considered: A) FirebaseClient; B) plain HTTPS REST with the ESP32 core; C) the obsolete library.
 Decision: A. mobizt/FirebaseClient@2.2.13, with UserAuth (the device's own email/password account,
@@ -1010,8 +1010,8 @@ Rationale: The maintained successor; the library handles sign-in and token refre
 Consequences / follow-ups: Flash use 78 %. If OTA is added later, a larger app partition may be needed.
 
 ### D-056 — Timestamps without a battery-backed clock (P-17)
-Type: APPROVED (P-17, approved by the team in the Claude Code session, 2026-10-30)
-Context: CLAUDE.md §9 item 2; the §3.4 test "Power-cycle: time resumes" cannot pass without NTP.
+Type: APPROVED (P-17, approved by the team in the working session, 2026-10-30)
+Context: project rules §9 item 2; the §3.4 test "Power-cycle: time resumes" cannot pass without NTP.
 Options considered: A) boot_id + uptime with back-fill; B) discard rows until NTP; C) as is.
 Decision: A.
 - Every SD row carries boot_id (NVS counter) and uptime_ms. Rows taken before NTP get timestamp 0.
@@ -1028,7 +1028,7 @@ Consequences / follow-ups: The Firebase record and the backend are unchanged (on
 uploaded). Untimed rows could be recovered by hand from the SD card if ever needed.
 
 ### D-057 — Relative turbidity formula (P-18)
-Type: APPROVED (P-18, approved by the team in the Claude Code session, 2026-10-30)
+Type: APPROVED (P-18, approved by the team in the working session, 2026-10-30)
 Context: §1.3 / §3.1 define relative turbidity as 0-100 % but give no formula, and the legacy sketch is
 not available.
 Options considered: A) 100 x (V_clear - V)/V_clear with a measured V_clear; B) relative to ADC full
@@ -1092,9 +1092,9 @@ Consequences / follow-ups: No firmware reflash is needed after calibration (exce
 ### D-062 — Building without creating the team's config.h
 Type: IN-SCOPE
 Decision: Local firmware builds are done in a throwaway copy of firmware/ in the scratchpad, with
-config.example.h copied to config.h there (CI does the same in its runner). Claude Code never creates or
+config.example.h copied to config.h there (CI does the same in its runner). The coding assistant never creates or
 edits `firmware/include/config.h` in the repository.
-Rationale: CLAUDE.md §7: never touch credential files.
+Rationale: project rules §7: never touch credential files.
 Consequences / follow-ups: The team creates config.h themselves (HT-07) before flashing.
 
 ---
@@ -1126,11 +1126,11 @@ What was done:
   `data/jal_drishti.sqlite` created (git-ignored).
 - Two things to record honestly:
   1. The team pasted the service-account JSON (including its private key) and the web config into the
-     chat. Claude Code did not copy or use the pasted content. Rotating the key was advised; the team
+     chat. The coding assistant did not copy or use the pasted content. Rotating the key was advised; the team
      decided not to.
-  2. While checking that config.h had been filled in, Claude Code opened `firmware/include/config.h`
+  2. While checking that config.h had been filled in, the coding assistant opened `firmware/include/config.h`
      and classified each value as empty, placeholder or filled. No value was displayed, logged or stored,
-     but CLAUDE.md §7 says config.h must never be opened. This was a mistake, the team was told, and it
+     but project rules §7 says config.h must never be opened. This was a mistake, the team was told, and it
      will not be repeated; future checks ask the team instead.
 Files created / changed: data/raw/legacy/firebase_WaterMonitoring_export_2026-10-30.json (new);
 architecture.md; decisions.md. Live Firebase: security rules replaced; device account custom claims set.
@@ -1164,7 +1164,7 @@ Decision: Exported unchanged as `data/raw/legacy/firebase_WaterMonitoring_export
 {pH: 8.47283, TDS: 0, Temperature: 24.75, Turbidity: 28}. It is a single latest-values snapshot with no
 timestamps, so it is not usable as a time series and is not ingested. The data also remains in Firebase
 (now backend-only).
-Rationale: CLAUDE.md §0.2 / F00: keep legacy data, copy only. It also confirms two earlier assumptions:
+Rationale: project rules §0.2 / F00: keep legacy data, copy only. It also confirms two earlier assumptions:
 the old sketch sent turbidity as a whole number (D-038 follow-up) and TDS read 0 (the blueprint's
 "TDS channel unreliable").
 Consequences / follow-ups: The legacy sketches and `water_data.csv` remain unavailable.
@@ -1263,7 +1263,7 @@ What was done:
   - The team switched to an iPhone hotspot with "Maximize Compatibility" (2.4 GHz, channel 6).
   - The board still reported 201 (network not found). The laptop showed the hotspot name was "iPhone",
     which did not match config.h.
-  - The team set `WIFI_SSID` / `WIFI_PASSWORD` in config.h themselves (Claude Code only checked the
+  - The team set `WIFI_SSID` / `WIFI_PASSWORD` in config.h themselves (the coding assistant only checked the
     file's save time) and the board was re-flashed (BOOT/EN, --before=no_reset; hash verified).
 - On the board after an RTS reset (boot 11):
   - Wi-Fi connected on attempt 1; NTP synced at about 22 s (epoch 1793428935).
@@ -1297,7 +1297,7 @@ No new decisions; implemented as specified in §3 and §4 (configuration done by
 ## Step S-14 — Dashboard   (2026-10-31)
 Feature(s): F09 (Dashboard); structured-result builder (serves F03 to all outputs)
 Blueprint sections: §10.1 (pages), §2 (single source of truth), §6.2 (rolling WQI badge), §5.2 (health),
-§2.1 (Streamlit + Plotly), CLAUDE.md §6 (IST display), §8 (synthetic labelling)
+§2.1 (Streamlit + Plotly), project rules §6 (IST display), §8 (synthetic labelling)
 Goal: The Must pages (Live, Trends, Compliance) showing real processed data end to end, plus the Should
 pages that only need features already built.
 What was done:
@@ -1336,7 +1336,7 @@ Status: DONE for F09's "Done when" (Must pages show real processed data end to e
 Assistant and Alerts pages follow with their features.
 
 ### D-067 — Dashboard library versions and the FastAPI pin
-Type: IN-SCOPE (pinning versions of approved libraries, CLAUDE.md §3.3)
+Type: IN-SCOPE (pinning versions of approved libraries, project rules §3.3)
 Context: Streamlit and Plotly are approved (§2.1). Newer Streamlit runs on starlette; FastAPI 0.115.5
 (pinned in S-00, still unused) forbids starlette >= 0.42. Versions must be at least 2 weeks old.
 Decision: streamlit==1.60.0 (2026-07-21), plotly==5.24.1, fastapi==0.130.0 (2026-02-22; allows starlette
@@ -1358,7 +1358,7 @@ Consequences / follow-ups: If the limits change, results built later reflect the
 which is printed in the result. F10, F16 and F22 call this function.
 
 ### D-069 — Synthetic demo dataset for the dashboard
-Type: IN-SCOPE (CLAUDE.md §8 allows synthetic data for developing and demonstrating a feature, labelled)
+Type: IN-SCOPE (project rules §8 allows synthetic data for developing and demonstrating a feature, labelled)
 Decision: `scripts/make_demo_data.py` writes `data/synthetic/demo.sqlite` (git-ignored): 3 days of
 scripted minute readings and synthetic calibrations with operator "SYNTHETIC DEMO (not a real
 calibration)", processed by the real pipeline. The dashboard shows a red "SYNTHETIC DEMO DATA" banner on
@@ -1474,7 +1474,7 @@ Consequences / follow-ups: Nothing outside `client.py` imports either library, s
 is a config change (`LLM_PROVIDER`).
 
 ### D-073 — GenAI library versions and the pydantic upgrade
-Type: IN-SCOPE (pinning versions of approved libraries, CLAUDE.md §3.3)
+Type: IN-SCOPE (pinning versions of approved libraries, project rules §3.3)
 Context: Versions must be at least 2 weeks old (cut-off 2026-10-17). anthropic 2.x (from 2026-10-21)
 and google-genai 2.32+ are newer than that. google-genai 2.31.0 requires pydantic >= 2.12.5.
 Decision:
@@ -1488,7 +1488,7 @@ Consequences / follow-ups: CI installs exactly these. Moving to anthropic 2.x la
 
 ### D-074 — config/llm.yaml and the default Claude settings
 Type: IN-SCOPE (§8.1: model, temperature, max tokens and timeout come from config)
-Context: CLAUDE.md §6 names `config/` for versioned settings; the provider comes from `LLM_PROVIDER`
+Context: project rules §6 names `config/` for versioned settings; the provider comes from `LLM_PROVIDER`
 in `.env`.
 Decision:
 - Claude:
@@ -1580,7 +1580,7 @@ Feature(s): F16 (LLM client)
 Blueprint sections: §8.1 (temperature 0 to 0.3 from config)
 Goal: Record the team's decision on P-20 and remove "pending" from the docs.
 What was done: The team replied "do whatever u feel works the best" to P-20, which hands the choice to
-Claude Code's recommendation (option A). Updated the comment in `config/llm.yaml` (the value was
+The coding assistant's recommendation (option A). Updated the comment in `config/llm.yaml` (the value was
 already `null`), the F16 status and HT-24 in `architecture.md`, and added a report-wording item.
 Files created / changed: config/llm.yaml; architecture.md; decisions.md
 Tests run: `pytest tests/test_genai_client.py -q` → 24 passed (config unchanged in value). Full suite
@@ -1591,7 +1591,7 @@ Status: DONE
 ### D-078 — No temperature sent to Claude 5 models
 Type: APPROVED (P-20; the team replied "do whatever u feel works the best", delegating the choice to
 the recommendation, 2026-10-31)
-Context: §8.1 and CLAUDE.md §6 set temperature 0 to 0.3. Current Claude models (Opus, Sonnet and
+Context: §8.1 and project rules §6 set temperature 0 to 0.3. Current Claude models (Opus, Sonnet and
 Haiku 5.5) reject requests that include a temperature (HTTP 400), and anthropic 1.15.0 has no
 temperature argument. With the rule kept literally, every Claude call would fail and only templates
 would be shown.
@@ -1678,7 +1678,7 @@ Rationale: A pure pip install with no browser, and widely known, so it is easy t
 Consequences / follow-ups: The dashboard keeps Plotly; the two charts show the same data and limits.
 
 ### D-080 — F10 library versions
-Type: IN-SCOPE (pinning versions of approved libraries, CLAUDE.md §3.3)
+Type: IN-SCOPE (pinning versions of approved libraries, project rules §3.3)
 Decision:
 - python-telegram-bot[job-queue]==22.8 (2026-06-12). Its job-queue extra needs APScheduler >= 3.10.4
   and < 3.12, which matches the existing 3.10.4 pin. Its rate-limiter extra is not used; throttling
@@ -1748,7 +1748,7 @@ Consequences / follow-ups: HT-16 extends to tuning the PROVISIONAL alert values 
 are observed.
 
 ### D-084 — Safety and privacy defaults for the bot
-Type: IN-SCOPE (CLAUDE.md §7, blueprint §4.3, §8.8)
+Type: IN-SCOPE (project rules §7, blueprint §4.3, §8.8)
 Decision:
 - **Test mode** (`alerts.test_mode: true`): every alert, summary and broadcast goes only to
   `TELEGRAM_TEST_GROUP_ID`, once per language, headed "TEST MODE (live: N recipients)". With no
@@ -1922,7 +1922,7 @@ Status:
   docs/evaluation.md) needs real logs (HT-27). The harness and script are ready and tested.
 
 ### D-088 — F11 library versions
-Type: IN-SCOPE (pinning approved libraries: scikit-learn and ruptures are in CLAUDE.md §6)
+Type: IN-SCOPE (pinning approved libraries: scikit-learn and ruptures are in project rules §6)
 Decision:
 - scikit-learn==1.9.1 (2026-09-10) and ruptures==1.1.10 (2025-09-10).
 - Dependencies: joblib==1.6.0, threadpoolctl==3.7.0, cloudpickle==3.1.2 and narwhals==2.27.1
@@ -2004,7 +2004,7 @@ Rationale: Residents hear about an unusual change once, without double messages 
 already alarms.
 
 ### D-093 — Detector evaluation on real logs only
-Type: IN-SCOPE (CLAUDE.md §8, blueprint §7.6, §11)
+Type: IN-SCOPE (project rules §8, blueprint §7.6, §11)
 Decision:
 - **Harness:** `backend/ml/anomaly/inject.py` injects a spike (15 SD), step (5 SD) or drift (10 SD
   over the rest of the window) into a window, re-runs the real QC (`run_qc`) and detects.
@@ -2026,7 +2026,7 @@ Feature(s): F22 (PDF reports EN / HI / PA); F10 delivery additions (/report PDF,
 PDF, weekly report)
 Blueprint sections: §10.2 (seven sections, ReportLab with Noto Sans Devanagari and Gurmukhi,
 numbers from the structured result, only the summary from G1, reports to Telegram as documents),
-§2 (single source of truth), §8.8 (disclaimer), CLAUDE.md §8 (synthetic labelling)
+§2 (single source of truth), §8.8 (disclaimer), project rules §8 (synthetic labelling)
 Goal: Reports that a native reader can read and in which every number matches the structured
 result, delivered through the existing channels.
 What was done:
@@ -2077,7 +2077,7 @@ HUMAN TASKS raised: HT-23 extended (step 5: open the Hindi and Punjabi PDFs and 
 the PDF delivery is part of HT-26.
 Status: PARTIAL.
 - "Every number matches the structured result" is met: tested for all four verdicts.
-- "All three languages render correctly": checked by Claude Code on rendered pages, but it needs
+- "All three languages render correctly": checked by the coding assistant on rendered pages, but it needs
   the native-speaker check (HT-23).
 - Telegram delivery: tested with fakes; live delivery is part of HT-26.
 
@@ -2156,7 +2156,7 @@ rules.
 ## Step S-21 — Conversational assistant with tool calling   (2026-10-31)
 Feature(s): F17 (conversational assistant, G2); F16 client extension; F10 /ask; F09 Assistant page
 Blueprint sections: §8.3 (tools table, loop, rules, limits), §8.1 (LLMClient with `tools`), §8.8
-(guardrails, disclaimer, rate limits), §8.9 (tool-call correctness), CLAUDE.md §7 (ask before bulk
+(guardrails, disclaimer, rate limits), §8.9 (tool-call correctness), project rules §7 (ask before bulk
 paid calls)
 Goal: Questions answered only from whitelisted, validated tools, with the deterministic verdict
 first for drinking questions, refusals for medical questions, no invented numbers, and a way to
@@ -2273,7 +2273,7 @@ Decision:
 Rationale: Bounded cost and latency per question, and the same assistant everywhere.
 
 ### D-103 — Tool-call correctness evaluation
-Type: IN-SCOPE (F17 "Done when", §8.9; CLAUDE.md §7 for the paid run)
+Type: IN-SCOPE (F17 "Done when", §8.9; project rules §7 for the paid run)
 Decision:
 - `data/labelled/assistant_questions.json`: 21 questions written from the §8.3 examples, in
   EN/HI/PA, every tool at least twice, with the expected tool and the arguments the question
@@ -2370,7 +2370,7 @@ Decision:
   - each entry has an id, a sensor (ph, tds, turbidity, temperature or node), the symptoms it
     explains (a fixed list of 14), a priority (1 = quick, cheap, most likely), a title and steps;
   - unknown sensors or symptoms and repeated ids are refused.
-- Claude Code wrote the first version as a DRAFT (`draft: true`) from the blueprint's own
+- The coding assistant wrote the first version as a DRAFT (`draft: true`) from the blueprint's own
   example (TDS flatlined at zero: probe dry, loose signal wire, module power) and the problems
   met while bringing up this node (pH module unplugged, hotspot on 5 GHz). It contains checks and
   maintenance only, because the hardware is frozen.
@@ -2436,7 +2436,7 @@ Decision:
 Rationale: Follows the §9.3 table; residents never get maintenance instructions.
 
 ### D-109 — PDF button on the dashboard
-Type: IN-SCOPE (CLAUDE.md F09 "Data export (CSV, PDF button, raw vs cleaned)"; §10.1; F22 built
+Type: IN-SCOPE (project rules F09 "Data export (CSV, PDF button, raw vs cleaned)"; §10.1; F22 built
 in S-20)
 Decision: The Data & export page has a language and period choice and "Make PDF report". It
 uses the F22 `build_report` with the template summary (no LLM, so no cost per click), and offers
@@ -2564,7 +2564,7 @@ Rationale: One code path for every explanation; the fallback is always available
 ## Step S-24 — LSTM forecasting: the pipeline   (2026-11-01)
 Feature(s): F14 (LSTM forecasting), part 1 of 2
 Blueprint sections: §7.4 (forecasting), §7.6 (data handling for ML), §4.2 (forecasts table),
-§5.2 (flagged rows excluded from ML training), §2.1 / CLAUDE.md §6 (stack)
+§5.2 (flagged rows excluded from ML training), §2.1 / project rules §6 (stack)
 Goal: The §7.4 pipeline with its mandatory baselines and honest scoring, versioned models,
 weekly retraining and hourly forecasts, ready for real data once several weeks exist.
 What was done:
@@ -2623,7 +2623,7 @@ Status: PARTIAL. The pipeline exists and is tested. §7.4 results on real data n
 of logging (HT-30). The use of forecasts (dashboard, early WARNING, assistant, report) is S-25.
 
 ### D-113 — PyTorch (CPU build) for the LSTM
-Type: IN-SCOPE (CLAUDE.md §6: "TensorFlow/Keras or PyTorch (pick one when you reach F14 and log
+Type: IN-SCOPE (project rules §6: "TensorFlow/Keras or PyTorch (pick one when you reach F14 and log
 it)")
 Options considered: A) TensorFlow/Keras; B) PyTorch.
 Decision: B, PyTorch 2.14.1, CPU build, from PyTorch's own package index
@@ -2669,13 +2669,13 @@ Decision:
   - fewer than 100 training windows, no validation window, or fewer than 10 test windows
     means "not enough data": nothing is trained, and the reason is reported.
 - **Where results go:** `--write` appends to `docs/evaluation.md` only for real data
-  (CLAUDE.md §8).
+  (Project rules §8).
 - **LSTM settings:** 1 layer, 32 units, dropout 0.2, Adam 0.001, batch 64, early stopping
   (patience 8, at most 100 epochs), seed 42. All are PROVISIONAL and inside the §7.4 ranges.
 Rationale: The blueprint's honesty requirement, made mechanical.
 
 ### D-116 — Model files, versions and keeping synthetic models away from real data
-Type: IN-SCOPE (§7.4 "version the model file"; CLAUDE.md §8)
+Type: IN-SCOPE (§7.4 "version the model file"; project rules §8)
 Decision:
 - **Files:** `lstm-<target>-<device>-<UTC time>.pt` (weights only, loaded with
   `weights_only=True`) and a `.json` with the metadata:
@@ -2701,7 +2701,7 @@ Decision:
 Rationale: No new scheduler or service; the team runs one worker.
 
 ### D-118 — F14 in two steps
-Type: IN-SCOPE (CLAUDE.md §5 "Build in small increments")
+Type: IN-SCOPE (project rules §5 "Build in small increments")
 Decision:
 - S-24 builds and tests the pipeline.
 - S-25 adds what uses the forecasts:
@@ -2792,8 +2792,8 @@ Consequences / follow-ups: No early alert is possible until HT-30 gives a model 
 
 ## Step S-26 — Fetching the public documents and datasets   (2026-11-01)
 Feature(s): prerequisite of F19 (RAG guidance, G4) and of the F13 ML part
-Blueprint sections: §8.5 (corpus), §7.6 (public data for prototyping only), CLAUDE.md §8 (labelling)
-Goal: The team asked Claude Code to fetch the required documents and dataset itself (2026-11-01:
+Blueprint sections: §8.5 (corpus), §7.6 (public data for prototyping only), project rules §8 (labelling)
+Goal: The team asked the coding assistant to fetch the required documents and dataset itself (2026-11-01:
 "fetch the required documents and datset yourself"). This replaces the "team prerequisite" of
 collecting them, except for the checks listed in HT-31.
 What was done:
@@ -2840,7 +2840,7 @@ notes).
 Status: PARTIAL. Files are on disk and checked as far as possible from here; HT-31 remains.
 
 ### D-121 — Where public sources live, and keeping them out of git
-Type: IN-SCOPE (uses the §12.1 `data/public/` folder; CLAUDE.md §8)
+Type: IN-SCOPE (uses the §12.1 `data/public/` folder; project rules §8)
 Decision:
 - `data/public/guidelines/` for documents and `data/public/datasets/` for data, inside the existing
   folder, so the layout does not change.
@@ -2855,7 +2855,7 @@ Consequences / follow-ups: If a publisher replaces a file, the script reports a 
 a person then reviews it and updates the manifest.
 
 ### D-122 — Which copies, and how they are labelled
-Type: IN-SCOPE (§8.5 names the corpus; CLAUDE.md §8 labelling; requested by the team, 2026-11-01)
+Type: IN-SCOPE (§8.5 names the corpus; project rules §8 labelling; requested by the team, 2026-11-01)
 Decision:
 - Each entry says `official_copy` true or false. Unofficial: IS 10500 (hosted by
   Public.Resource.Org), CPCB (IELRC), and both datasets.
@@ -2875,7 +2875,7 @@ Blueprint sections: §8.5 (G4), §8.3 (tools), §2.1 (stack), §8.8 (guardrails)
 Goal: Answers about parameters and limits come from retrieved text with a citation, with a refusal
 when retrieval is not confident, and retrieval is measured.
 What was done:
-- P-26 raised and approved (A: pypdf). The team also chose that Claude Code drafts the §8.5 notes
+- P-26 raised and approved (A: pypdf). The team also chose that the coding assistant drafts the §8.5 notes
   for the team to correct.
 - Libraries: chromadb 1.5.9, sentence-transformers 6.1.0, pypdf 6.21.1 and dependencies; anything
   under two weeks old pinned older. `opentelemetry-api` (already installed, through anthropic and
@@ -2968,7 +2968,7 @@ which is the §8.5 manual groundedness check (HT-33).
 
 ## Step S-28 — Handover: public-data forecasting, approvals, dropped features   (2026-11-02)
 Feature(s): F14; F19; F20; F07; F24 (handover); F13 ML, F15, F21 dropped
-Blueprint sections: §7.4, §7.6, §8.5, §12.4, §13.2; CLAUDE.md §8
+Blueprint sections: §7.4, §7.6, §8.5, §12.4, §13.2; project rules §8
 Goal: The team's instruction, 2026-11-02: "consider all documents to be approved, drop any optional
 features and finish the project as soon as possible".
 What was done:
@@ -2989,7 +2989,7 @@ What was done:
   PDF there, named "Primary Water Quality Criteria", is really a coal-mines notice and was not kept.
   cpcb.nic.in had looked unreachable because of how my first request was made.
 - Potability dataset compared with Kaggle's own file: byte-identical; licence CC0-1.0.
-- IS 10500: Table 1 values and all 44 not-assessed names checked against the text by Claude Code.
+- IS 10500: Table 1 values and all 44 not-assessed names checked against the text by the coding assistant.
 - Approvals applied (D-129); optional features dropped (D-130); index rebuilt; retrieval remeasured.
 - Handover: `docs/final_checklist.md`, `docs/demo_script.md`, README; blueprint PDF placed in
   `docs/blueprint/`.
@@ -3015,7 +3015,7 @@ listed in `docs/final_checklist.md`.
 
 ### D-128 — Indian public data for the forecasting evaluation
 Type: APPROVED (team, 2026-11-02; replaces the USGS source of P-27; Kaggle and CPCB data are named in
-CLAUDE.md §8)
+Project rules §8)
 Decision:
 - Kaggle `durvadongre/water-quality-india` (CC BY-SA 4.0): hourly, about 6 months, 40 stations.
 - Same pipeline, with hourly steps: 48 in and 6 out (§7.4's example), a test forecast every hour, a daily
@@ -3035,12 +3035,12 @@ Type: APPROVED (team, 2026-11-02: "consider all documents to be approved"). Supe
 of D-105 and D-125.
 Decision: `draft: false` for the knowledge base and the notes; the notes are indexed; `verified_against_standard`
 true, limits version v2.
-Rationale: The team's call. For the record: the team did not review these line by line. Claude Code wrote the
+Rationale: The team's call. For the record: the team did not review these line by line. The coding assistant wrote the
 knowledge base and notes, and carried out the IS 10500 check itself. Native-speaker review (HT-23) is not a
 document approval and stays open.
 
 ### D-130 — Optional features dropped
-Type: APPROVED (team, 2026-11-02: "drop any optional features"). CLAUDE.md §3.1 requires consultation to drop a
+Type: APPROVED (team, 2026-11-02: "drop any optional features"). Project rules §3.1 requires consultation to drop a
 feature; this is the team's own instruction.
 Decision: FUTURE WORK: F13 ML classifier, F15 COD proxy, F21 voice notes, the SMS adapter demo, OTA updates.
 "Should" features stay, as they are built.
@@ -3060,7 +3060,7 @@ What was done:
 - Found while writing the steps: the dashboard read `.env` only in Live mode, so the AI stayed off in the
   demo. `load_dotenv` now runs first in `main()`. This entry point has no automated test; the page tests call
   `render` directly.
-- No real AI call has been made by Claude Code. The team adds the key and runs the test command.
+- No real AI call has been made by the coding assistant. The team adds the key and runs the test command.
 Files created / changed: config/llm.yaml; dashboard/app.py; tests/test_genai_client.py; README.md;
 docs/final_checklist.md; architecture.md; decisions.md.
 Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 901 passed, 0 failed, 0 skipped; `ruff check .` → All
@@ -3070,7 +3070,7 @@ Status: DONE for the check and the configuration. The real Gemini connection rem
 team adds a key.
 
 ### D-131 — Gemini free tier as an option
-Type: IN-SCOPE (§8.1 and CLAUDE.md §6 name the Gemini API behind `LLMClient`; requested by the team,
+Type: IN-SCOPE (§8.1 and project rules §6 name the Gemini API behind `LLMClient`; requested by the team,
 2026-11-02). Changes the default of D-074 only if the team sets `LLM_PROVIDER=gemini`.
 Decision: `providers.gemini.model: gemini-3.5-flash-lite`, listed as free on Google's pricing page on
 2026-11-02. A test that relied on the model being blank now blanks it itself; a new test checks one is set.
@@ -3092,7 +3092,7 @@ What was done (on the SYNTHETIC demo database; the key was read by the code and 
   WHO document; "Can I drink this water?" showed the verdict first; "What is the latest pH?" used get_latest and
   matched the data; a Hindi TDS-limit question used search_guidelines and gave 500 and 2000, matching IS 10500
   Table 1. All passed the checks. 13 requests in total, by llm_log.
-- This is a smoke test, not a measurement: no pass rate, and the answers were read only by Claude Code.
+- This is a smoke test, not a measurement: no pass rate, and the answers were read only by the coding assistant.
 Files created / changed: architecture.md; docs/final_checklist.md; decisions.md. No code changed.
 Tests run: none; documents only. Last full run: 901 passed, 0 failed, 0 skipped (S-29).
 HUMAN TASKS raised: none. HT-24 closed.
@@ -3117,7 +3117,7 @@ What was done:
   wording changes in D-135, and the new `--with-forecasts` demo option.
 - Checked in a real browser (headless Edge, driven by a throwaway script, on the SYNTHETIC demo): all 12
   pages at 1440 px with no exception and no horizontal overflow; Hindi at 1366 and 1024 px, Punjabi at 1366
-  and 820 px, read by eye from screenshots by Claude Code, which is not a language review. Clicked through:
+  and 820 px, read by eye from screenshots by the coding assistant, which is not a language review. Clicked through:
   opening by link in Hindi, language and data kept across pages, PDF made, cited search results, a trend
   filter. Found and fixed this way: a status pill breaking mid-word, a clipped link, cramped columns at
   tablet width, placeholder and internal text on the page. Browser console: only Streamlit's own 404s on
@@ -3132,11 +3132,11 @@ Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 
 checks passed; `black --check dashboard` → clean.
 HUMAN TASKS raised: HT-23 extended with the dashboard labels. HT-22 stays open: the area now reads "Pilot
 location" until the team gives the real name.
-Status: DONE for the redesign. Committed locally, not pushed (CLAUDE.md §5: push only when the team asks), so
+Status: DONE for the redesign. Committed locally, not pushed (project rules §5: push only when the team asks), so
 CI has not run on it.
 
 ### D-132 — The redesign stays on Streamlit + Plotly
-Type: IN-SCOPE (CLAUDE.md §6: "Dashboard: Streamlit + Plotly")
+Type: IN-SCOPE (project rules §6: "Dashboard: Streamlit + Plotly")
 Context: The brief asks for Lucide icons "if already available" and for a polished interface. Lucide is not
 installed; a React app would be a new framework and needs a proposal.
 Decision: Custom CSS and HTML inside Streamlit, and the Material Symbols font that Streamlit already ships.
@@ -3149,11 +3149,11 @@ Type: IN-SCOPE (team's brief; F09)
 Decision: New `dashboard/i18n.py`. Existing sentences (verdict meanings, WQI note, lab introduction,
 disclaimer) come from the alert and report tables, so one fact has one wording. Verdict words and engine text
 stay in English, as in the alerts and PDFs.
-Consequences / follow-ups: About 300 labels written by Claude Code per language, unreviewed: HT-23. Tests
+Consequences / follow-ups: About 300 labels written by the coding assistant per language, unreviewed: HT-23. Tests
 check that keys and placeholders match and that a translation adds no digit.
 
 ### D-134 — Device status comes from timestamps
-Type: IN-SCOPE (brief §7: "no fake device statuses"; CLAUDE.md §8)
+Type: IN-SCOPE (brief §7: "no fake device statuses"; project rules §8)
 Decision: `data.link_state`: online when the newest record is within `alerts.data_gap_s`, the limit the alert
 engine already uses, so no new threshold. A demo database reports "Demo dataset", never "Online".
 Consequences / follow-ups: "Firebase sync" is the time the backend last stored a record, not a live check of
@@ -3163,7 +3163,7 @@ Firebase. Stated in architecture.md.
 Type: APPROVED (the team's brief §9, 2026-11-02). Partly supersedes D-119 (each model's quality in a Trends
 caption).
 Context: The brief forbids showing model performance limitations and internal notes on the website, and also
-says never misrepresent results. CLAUDE.md §8 says ML results are always reported against baselines and
+says never misrepresent results. Project rules §8 says ML results are always reported against baselines and
 negative results plainly.
 Decision: Off the website: the "beats persistence" caption, HT and decision numbers, commands and file names,
 "blueprint" references (`public_text`; the report's cause note reworded in all three languages), and the
@@ -3177,7 +3177,7 @@ should show `docs/evaluation.md` when asked about forecast quality. Engine strin
 other code uses them.
 
 ### D-136 — A presentation demo with real forecasts
-Type: IN-SCOPE (CLAUDE.md §8 allows labelled synthetic data; brief: "actual model outputs")
+Type: IN-SCOPE (project rules §8 allows labelled synthetic data; brief: "actual model outputs")
 Context: The 3-day demo cannot train a model, so the Forecasting page would be empty.
 Options considered: leave it empty; write forecast rows by hand (fabrication, rejected); train the real model.
 Decision: `--days 30 --with-forecasts`: the real LSTM trains on all but the last day, then forecasts hourly
@@ -3252,7 +3252,7 @@ What was done:
 - Where it offered two options: "स्कोर कैसे बना है" / "ਸਕੋਰ ਕਿਵੇਂ ਬਣਿਆ ਹੈ" (closest to the English) and
   "लंबित" / "ਬਕਾਇਆ" (pending) for an open maintenance entry.
 - Kept as it is: "SYNTHETIC" stays in capitals in both languages, a deliberate warning label like CRITICAL
-  and DRAFT (CLAUDE.md §8: synthetic data is labelled).
+  and DRAFT (project rules §8: synthetic data is labelled).
 - Not checked visually in a browser; the page tests render every changed page in both languages.
 Files created / changed: dashboard/i18n.py; architecture.md; decisions.md.
 Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 984 passed, 0 failed, 0 skipped; `ruff check .` → All
@@ -3314,7 +3314,7 @@ Decision:
 - Forecasting (HT-30): not possible; F14 stays PROTOTYPE on public and synthetic data, which its "done when"
   allows.
 Consequences / follow-ups: The detector evaluation needs a window option in `scripts/evaluate_detectors.py`;
-Claude Code adds it, tests first, once the session data exists.
+The coding assistant adds it, tests first, once the session data exists.
 
 ---
 
@@ -3347,7 +3347,7 @@ HUMAN TASKS raised: none new. HT-23 stays open: the team plans a native-speaker 
 Status: DONE for the corrections.
 
 ### D-140 — How the translation review is described
-Type: IN-SCOPE (CLAUDE.md §8: never fabricate ratings or reviews; a HUMAN TASK is not done until reported)
+Type: IN-SCOPE (project rules §8: never fabricate ratings or reviews; a HUMAN TASK is not done until reported)
 Decision: Until a fluent teammate has checked the texts, every document says "AI-assisted review (Gemini);
 native-speaker check pending". When the team reports that check, the wording becomes "native-speaker reviewed"
 in architecture.md, the final checklist and the report notes.
@@ -3453,7 +3453,7 @@ What was done, tests first (10 tests; the module did not exist):
 - Verdict fidelity: the shown report's headline and verdict sentence name the engine's verdict and no other.
 - `--gap-s` spaces the calls (default 4.5 s for a free tier); it names the model actually used; without --yes
   it only prints the number of calls.
-- Dry run: 102 reports (3 real and 31 SYNTHETIC readings × 3 languages), at most 204 calls. Not run: CLAUDE.md
+- Dry run: 102 reports (3 real and 31 SYNTHETIC readings × 3 languages), at most 204 calls. Not run: project rules
   §7 asks for the team's approval of bulk API runs first.
 Files created / changed: scripts/evaluate_g1.py (new); tests/test_evaluate_g1.py (new); docs/evaluation.md;
 architecture.md; decisions.md.
@@ -3529,7 +3529,7 @@ Decision: Removed from the PERMISSIBLE_ONLY advice in all three languages. The P
 sentence ended "laboratory confirmation recommended", the same message, and now says "Other parameters,
 including bacteria, still need laboratory testing." (a test requires every verdict sentence to mention
 laboratory testing; the new wording keeps it honest about what the node cannot measure).
-Kept: the list of the 44 parameters that need laboratory testing (CLAUDE.md §2); the footer disclaimer; the
+Kept: the list of the 44 parameters that need laboratory testing (project rules §2); the footer disclaimer; the
 EXCEEDED and NOT_ASSESSABLE advice (beyond the permissible limit, or no valid reading at all); the alert
 note "confirm with laboratory testing", which is the blueprint's §9.4 template text and needs a proposal to
 change.
@@ -3537,7 +3537,7 @@ Consequences / follow-ups: The report can say the node gives a verdict for what 
 it cannot measure.
 
 ### D-146 — The demo replays the real alert engine
-Type: IN-SCOPE (team's request, 2026-11-24; CLAUDE.md §7, §8)
+Type: IN-SCOPE (team's request, 2026-11-24; project rules §7, §8)
 Context: The demo's Alerts page was empty because no bot had run on it.
 Options considered: (A) write example rows into `alerts_log`; (B) run the real engine on the demo data.
 Decision: B. The engine judges the newest reading in its database, so it runs on an in-memory copy that
@@ -3557,7 +3557,7 @@ Rationale: The answer residents need is deterministic and confident; the model o
 Consequences / follow-ups: The validator still checks whatever the model adds.
 
 ### D-148 — The bot can run on the demo database
-Type: IN-SCOPE (CLAUDE.md §8: synthetic data for developing a feature before its data exists)
+Type: IN-SCOPE (project rules §8: synthetic data for developing a feature before its data exists)
 Context: The live store has 3 real readings (31 Oct), so the team could not try the commands
 meaningfully, and pointing DATABASE_URL at the demo would have labelled synthetic data as real.
 Decision: `python -m bot.main --demo` reads `data/synthetic/demo.sqlite` with source "synthetic": every
@@ -3606,7 +3606,7 @@ Consequences / follow-ups: Re-measured in the second run (98 % first try).
 ## Step S-43 — Alert note reworded   (2026-11-25)
 Feature(s): F10 (alert messages)
 Blueprint sections: §9.4 (alert template)
-Goal: The team asked to change the alert note ("change the alert footnote", 2026-11-25) after Claude Code
+Goal: The team asked to change the alert note ("change the alert footnote", 2026-11-25) after the coding assistant
 pointed out that it still asked residents to confirm the result with a laboratory, the message removed in D-145.
 What was done (test first; the test failed before the change):
 - The note on every alert, in all three languages: "Automated advisory from a single sensor node (pilot);
@@ -3622,7 +3622,7 @@ Status: DONE.
 ### D-150 — The alert note says "not a substitute", not "confirm"
 Type: APPROVED (P-28, approved by the team in chat, 2026-11-25). Changes the §9.4 template's note line.
 Context: §9.4's template ends "Note: automated advisory from a single sensor node; confirm with laboratory
-testing." The team removed the same request elsewhere (D-145). Claude Code named the conflict with the
+testing." The team removed the same request elsewhere (D-145). The coding assistant named the conflict with the
 blueprint and the replacement wording; the team approved it.
 Options considered: (A) keep the §9.4 wording; (B) the dashboard footer's wording.
 Decision: B, in English, Hindi and Punjabi.
@@ -3638,9 +3638,9 @@ Feature(s): F10 (Telegram bot); HT-25, HT-26 step 0
 Blueprint sections: §9.2, §9.6
 Goal: Record the team's results.
 What was done:
-- HT-25 (team): bot token, test group ID and three admin chat IDs in `.env`. Claude Code checked the names
+- HT-25 (team): bot token, test group ID and three admin chat IDs in `.env`. The coding assistant checked the names
   with `scripts/check_setup.py` and ran `scripts/telegram_chat_ids` (it found the group and three private
-  chats); no value was printed or put in chat by Claude Code.
+  chats); no value was printed or put in chat by the coding assistant.
 - HT-26 step 0 (team): `python -m bot.main --demo` on the rebuilt SYNTHETIC demo; the team reported "all
   checks done" (commands, languages, PDF, broadcast to the test group) and no problems.
 Files created / changed: architecture.md; decisions.md; docs/evaluation.md; docs/final_checklist.md.
@@ -3727,7 +3727,7 @@ Rationale: Removes order and label bias; a reading where something must be done 
 Consequences / follow-ups: One reading and one AI text per language: the report must state this limit.
 
 ### D-152 — The complete G1 run is the result to quote; no prompt tuning on the same cases
-Type: IN-SCOPE (CLAUDE.md §8: report results plainly, including negative ones)
+Type: IN-SCOPE (project rules §8: report results plainly, including negative ones)
 Context: The second run gave 98 % on the 40 reports the API answered; the third answered all 102 and gave
 91 %, below the 95 % aim.
 Options considered: (A) quote 98 %; (B) change the prompt and re-run on the same 102 cases until above 95 %;
@@ -3752,7 +3752,7 @@ What was done:
   ran the dashboard (Live database) and the bot (`python -m bot.main`, real data, test mode on).
 - Bug found and fixed, test first: the continuous worker opened its SQLite connection in the main thread
   and APScheduler ran the polls in pool threads, so every poll after the first raised
-  `sqlite3.ProgrammingError` and no new reading arrived. Claude Code first took the stalled window for
+  `sqlite3.ProgrammingError` and no new reading arrived. The coding assistant first took the stalled window for
   Windows "QuickEdit" selection mode and said so to the team; the worker's own log then showed the real
   cause. Each scheduled job now opens and closes its own connection (`with_store`, `scheduled_jobs`); the
   new test runs every scheduled job from another thread. The worker was restarted on the fixed code
@@ -3875,7 +3875,7 @@ No new decisions; implements P-30 (D-155).
 Feature(s): F24 (cloud link)
 Blueprint sections: §12.4
 Goal: The team's cloud app still had no keys (hand-formatting `.env` lines as TOML is error-prone), and the
-team offered to paste its keys into the chat; Claude Code declined (CLAUDE.md §7) and proposed P-31.
+team offered to paste its keys into the chat; the coding assistant declined (project rules §7) and proposed P-31.
 What was done (tests first, 3 tests + 1 for the log):
 - `scripts/make_cloud_secrets.py`: reads `.env` and the Firebase key file named by
   GOOGLE_APPLICATION_CREDENTIALS, writes `.streamlit/secrets.toml` (newly git-ignored) with every value as
@@ -3896,7 +3896,7 @@ Status: DONE.
 
 ### D-156 — A local script formats the cloud secrets; keys never pass through chat
 Type: APPROVED (P-31; the team ran the proposed command after the explanation, 2026-12-03)
-Context: CLAUDE.md §7 allows only `scripts/check_setup.py` to load `.env`; this script also reads it and
+Context: project rules §7 allows only `scripts/check_setup.py` to load `.env`; this script also reads it and
 the key file, so it needed the team's approval.
 Decision: The script writes a git-ignored file and prints names only; the team copies the file into the
 Secrets box themselves.
@@ -3905,10 +3905,10 @@ gitleaks runs in CI.
 
 ## Step S-51 — Assistant's name removed from the commit history   (2026-12-05)
 Feature(s): F24 (Hardening and handover)
-Blueprint sections: not covered (CLAUDE.md §3.1: rewriting git history, force-pushing)
+Blueprint sections: not covered (project rules §3.1: rewriting git history, force-pushing)
 Goal: The team asked for the repository to show only the team.
 What was done:
-- Every one of the 54 commits ended with a "Co-Authored-By: Claude ..." line, which GitHub shows as a
+- Every one of the 54 commits ended with a "Co-Authored-By" line naming the coding assistant, line, which GitHub shows as a
   co-author. That line was removed from all 54 messages with `git filter-branch --msg-filter`; nothing
   else changed: same files (no difference between the old and new main), same author, same dates.
 - Backups before the rewrite: local branch `backup/before-p33` and a bundle of the full history outside the
@@ -3916,7 +3916,7 @@ What was done:
 - Commit IDs changed. Old IDs quoted in earlier records now map as: 714953c → 47a6bdd (S-37),
   c7d5619 → d4cd6c3 (S-28), ee283bf → 847fd74 (S-50). The old records are left as written (append-only).
 - New commits no longer carry the co-author line. Mentions of the assistant inside the documents
-  (CLAUDE.md, decisions.md, architecture.md and others) and "Claude" as an LLM provider in the code are
+  (Project rules, decisions.md, architecture.md and others) and "Claude" as an LLM provider in the code are
   unchanged (option A).
 - Record correction reported by the team (2026-12-04): the acid test on 30 Nov 2026 used lemon juice, not
   vinegar as S-47 and the change history say.
@@ -3931,7 +3931,7 @@ Status: DONE.
 Type: APPROVED (P-33 option A, approved by the team, 2026-12-05)
 Context: GitHub listed the AI assistant as a co-author on every commit through the commit-message line.
 Options considered: A) rewrite the 54 commit messages and force-push; B) A plus removing the assistant's
-mentions from the documents and untracking CLAUDE.md and the report prompt; C) keep the history, stop the
+mentions from the documents and untracking project rules and the report prompt; C) keep the history, stop the
 line on future commits.
 Decision: A.
 Rationale: Removes the visible co-author tag with no change to any file; B would also edit past
@@ -3991,3 +3991,40 @@ HUMAN TASKS raised: none (the team confirmed the Streamlit app is public).
 Status: DONE.
 
 No new decisions; documentation only.
+
+## Step S-54 — Assistant's name removed from the tracked files   (2026-12-06)
+Feature(s): F24 (Hardening and handover)
+Blueprint sections: not covered
+Goal: The team asked for the coding assistant's product name to be removed from the repository's files and
+for the assistant's instruction file to stop being tracked.
+What was done:
+- Every mention of the assistant's product name in tracked files (docs, comments, test docstrings, config
+  comments, evaluation notes) now reads "the coding assistant". The facts are unchanged: for example, the
+  evaluation still says the assistant wrote the test questions, which is why those results are optimistic.
+- The team's working rules now live in docs/project_rules.md (same sections and numbering as before); every
+  reference to them reads "project rules §n". The assistant's instruction file at the repository root and the
+  report-writing prompt are no longer tracked; both stay on the team's laptop (local git exclude, not
+  .gitignore).
+- tests/test_repo_layout.py now expects docs/project_rules.md instead of the instruction file.
+- Past entries in this log were reworded (the name only, facts unchanged). This is an exception to the
+  append-only rule, approved by the team.
+- "Claude" as one of the application's LLM providers (ClaudeClient, config/llm.yaml) is a product feature and
+  is unchanged. Older commits in the history still contain the earlier wording.
+Files created / changed: docs/project_rules.md (new); about 70 files reworded (docs, comments, tests, config
+comments); README.md; architecture.md; decisions.md; the instruction file and the report prompt untracked.
+Tests run (Python 3.11.9, `.venv`, Windows): `REQUIRE_EMULATOR=1 pytest -q` → 1075 passed, 0 failed, 0 skipped;
+`ruff check .` → All checks passed; `black --check .` → unchanged. (Two earlier runs caught a test still
+expecting the old file name and the published schema file needing a re-export; both fixed.)
+HUMAN TASKS raised: none.
+Status: DONE.
+
+### D-159 — Remove the assistant's name from the files and keep the rules as docs/project_rules.md
+Type: APPROVED (P-33 option B without a history rewrite, approved by the team, 2026-12-06)
+Context: After the co-author line was removed (D-157), the team asked for the name to go from the files too.
+Options considered: B with a history rewrite (removes the old files from every commit, another force-push);
+B without one (new commit only).
+Decision: B without a history rewrite; the facts in every record are kept, only the name changes.
+Rationale: The records stay truthful and the change is a normal commit; the team's report already discloses
+the use of an AI coding assistant.
+Consequences / follow-ups: References now point to docs/project_rules.md; the assistant keeps reading its
+local instruction file.

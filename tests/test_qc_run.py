@@ -54,7 +54,7 @@ def test_firmware_bits_are_kept():
 
 
 def test_uncorrected_tds_keeps_its_flag_on_every_row():
-    """§3.3 / CLAUDE.md §8: TDS keeps its quality flag until a reference fit exists."""
+    """§3.3 / project rules §8: TDS keeps its quality flag until a reference fit exists."""
     rows = [replace(r, tds_corrected=False) for r in series()]
     assert all(f & Q.TDS_UNCORRECTED for f in run_qc(rows, TH))
 

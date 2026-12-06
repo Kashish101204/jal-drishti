@@ -160,7 +160,7 @@ READABILITY SURVEY: 5 to 10 non-technical people (family, neighbours, campus sta
 - Afterwards type each person's answers into readability_responses.csv (P1, P2, ...; no names).
 - The reading on the form is SYNTHETIC demo data, labelled on the form; people judge the wording.
 
-Then tell Claude Code "ratings done" or "survey done". It runs:
+Then tell the coding assistant "ratings done" or "survey done". It runs:
     python -m scripts.score_human_ratings --write
 """
 

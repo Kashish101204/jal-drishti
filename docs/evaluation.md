@@ -1,6 +1,6 @@
 # JAL-DRISHTI — Evaluation results
 
-Real results only (CLAUDE.md §8, F23). Synthetic data may test a pipeline, never support a claimed
+Real results only (project rules §8, F23). Synthetic data may test a pipeline, never support a claimed
 accuracy; nothing measured on synthetic data is recorded here. Each section names the data used.
 Blueprint §11 lists the test levels; §8.9 the GenAI metrics.
 
@@ -38,7 +38,7 @@ script once at least 48 h of real logs exist.
 - Refused when not covered: 6/8.
 - Missed: en05, en23, hi01, hi02, hi04, pa01, pa02.
 - Answered although not covered: no05, no06.
-- Limits: Claude Code wrote the questions and expected pages, and chose the threshold on this same set, so this is optimistic. Hit rate is retrieval only; answer groundedness needs the team's manual check.
+- Limits: the coding assistant wrote the questions and expected pages, and chose the threshold on this same set, so this is optimistic. Hit rate is retrieval only; answer groundedness needs the team's manual check.
 
 ## F19 guidance search: retrieval (2026-11-02)
 
@@ -47,7 +47,7 @@ script once at least 48 h of real logs exist.
 - Refused when not covered: 6/8.
 - Missed: en05, en23, hi01, hi02, hi04, pa01, pa02.
 - Answered although not covered: no05, no06.
-- Limits: Claude Code wrote the questions and expected pages, and chose the threshold on this same set, so this is optimistic. Hit rate is retrieval only; answer groundedness needs the team's manual check.
+- Limits: the coding assistant wrote the questions and expected pages, and chose the threshold on this same set, so this is optimistic. Hit rate is retrieval only; answer groundedness needs the team's manual check.
 
 ## F19 guidance search: retrieval (2026-11-13)
 
@@ -62,7 +62,7 @@ script once at least 48 h of real logs exist.
 - Tried and not used: also naming the clause of the overlap a chunk starts with. Alone, it lowered the
   hit rate to 28/36 (pa04 lost) and left refusals at 6/8, because the longer label is embedded with the
   text.
-- Limits: as before. Claude Code wrote the questions and expected pages and chose the threshold on this
+- Limits: as before. The coding assistant wrote the questions and expected pages and chose the threshold on this
   same set, so this is optimistic. The hit rate is retrieval only; groundedness needs the team (HT-33).
 
 ## F14 forecasting on public Indian river data (2026-11-02)
@@ -292,7 +292,7 @@ Notes: turbidity is not tested, because the dataset has none. Hourly steps: 48 i
 - Per tool (right tool / questions): check_compliance 4/4, get_events 3/3, get_forecast 2/2, get_latest 4/4, get_sensor_health 3/3, get_trend 3/3, search_guidelines 2/2
 - Wrong: none
 - No answer from the API: none (counted as wrong above)
-- Limits: Claude Code wrote the 21 questions and their expected tools and arguments; only the model's first
+- Limits: the coding assistant wrote the 21 questions and their expected tools and arguments; only the model's first
   turn is scored; one run of one model (gemini-3.5-flash-lite, free tier, calls 4.5 s apart). A small set,
   so 100 % here is not a guarantee.
 

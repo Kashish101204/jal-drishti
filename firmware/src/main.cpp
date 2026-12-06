@@ -271,7 +271,7 @@ void serviceSampling(uint32_t now) {
 
 void startCloudOnce() {
     if (cloud_started) return;
-    configTime(0, 0, NTP_SERVER_1, NTP_SERVER_2);  // UTC; stored as epoch seconds (CLAUDE.md §6)
+    configTime(0, 0, NTP_SERVER_1, NTP_SERVER_2);  // UTC; stored as epoch seconds (project rules §6)
     // KNOWN LIMITATION (decisions.md): TLS certificates are not verified yet. To be replaced by the
     // Google root CA in hardening (F24).
     ssl_client.setInsecure();

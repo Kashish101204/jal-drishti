@@ -1,5 +1,5 @@
 ---
-draft: false # written by Claude Code from the fetched documents; approved by the team's instruction, 2026-11-02
+draft: false # written by the coding assistant from the fetched documents; approved by the team's instruction, 2026-11-02
 version: notes-2026-11-02
 ---
 

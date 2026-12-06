@@ -270,9 +270,7 @@ def main(argv: list[str] | None = None) -> int:
             "answer fails the validator; a report is asked again only when the API gave no answer)."
         )
         if not args.yes:
-            print(
-                "Nothing was sent. Add --yes to run it (needs the team's approval, CLAUDE.md §7)."
-            )
+            print("Nothing was sent. Add --yes to run it (needs team approval, project rules §7).")
             return 2
         client = client_from_env()
         if client is None:

@@ -6,7 +6,7 @@
 Every 24 h window that has a 24 h baseline before it is analysed once as it is (anything found
 there is a real event or a false alarm) and once per kind (spike, step, drift) with one injected
 event of a random size sign, field and time (fixed by --seed, so runs repeat exactly).
---write appends the table to docs/evaluation.md, and only for real data (CLAUDE.md §8).
+--write appends the table to docs/evaluation.md, and only for real data (project rules §8).
 
 One logging session (S-37, D-139): the team cannot log for days, so --window-hours and
 --baseline-hours shorten the windows for this evaluation only (the detectors in production keep

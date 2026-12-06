@@ -8,7 +8,7 @@ expected source clauses; measure answer groundedness (manual check) and retrieva
 
 The hit rate is about retrieval only: does an expected passage come back? It says nothing about
 whether a written answer is right, which is what the team's groundedness check on the sheet is for.
-The questions and expected pages were written by Claude Code, and `min_similarity` was chosen by
+The coding assistant wrote the questions and expected pages, and `min_similarity` was chosen by
 looking at this same set, so these numbers are optimistic until the team's own questions are added.
 """
 
@@ -160,9 +160,9 @@ def report_text(r: Report, n_chunks: int, model: str, threshold: float, top_k: i
             f"- Refused when not covered: {r.correct_refusals}/{r.unanswerable}.",
             f"- Missed: {', '.join(r.missed) or 'none'}.",
             f"- Answered although not covered: {', '.join(r.wrongly_answered) or 'none'}.",
-            "- Limits: Claude Code wrote the questions and expected pages, and chose the threshold "
-            "on this same set, so this is optimistic. Hit rate is retrieval only; answer "
-            "groundedness needs the team's manual check.",
+            "- Limits: the coding assistant wrote the questions and expected pages, and chose "
+            "the threshold on this same set, so this is optimistic. Hit rate is retrieval only; "
+            "answer groundedness needs the team's manual check.",
         ]
     )
 

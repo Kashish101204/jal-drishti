@@ -1,6 +1,6 @@
 """Alert rules: severity, confirmation, cooldown, escalation, hysteresis, recovery (F10, §9.3).
 
-Written before the code (CLAUDE.md §5: alert cooldown and hysteresis are deterministic modules).
+Written before the code (project rules §5: alert cooldown and hysteresis are deterministic modules).
 Uses the real config/thresholds.yaml values: CRITICAL needs 2 consecutive readings or a
 corroborating parameter, WARNING needs 30 min of PERMISSIBLE_ONLY, cooldown 6 h, clearing needs
 30 min back inside the limit with a margin (pH 6.6-8.4, TDS <= 475).
@@ -51,7 +51,7 @@ def sent(conn, decision, ts):
 
 
 def test_settings_come_from_the_config_file():
-    assert SETTINGS.test_mode is True  # CLAUDE.md §7: test group only until the team decides
+    assert SETTINGS.test_mode is True  # project rules §7: test group only until the team decides
     assert SETTINGS.confirm_readings == 2  # §9.3
     assert SETTINGS.cooldown_s == 6 * 3600  # §9.3 "for example 6 hours"
     assert set(SETTINGS.clear_margin) == {"ph", "tds", "turbidity"}

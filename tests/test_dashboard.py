@@ -1,6 +1,6 @@
 """Dashboard tests (F09, blueprint §10.1): data functions, the synthetic demo dataset, and the
 pages rendered headless with Streamlit's AppTest. All data here is synthetic and labelled so
-(CLAUDE.md §8).
+(Project rules §8).
 """
 
 from pathlib import Path

@@ -1,5 +1,5 @@
 """Dashboard pages (F09, blueprint §10.1). Every number shown comes from the structured result or
-the processed store; nothing is computed here except drawing (CLAUDE.md §2).
+the processed store; nothing is computed here except drawing (project rules §2).
 
 Rules every page follows:
 * the IS 10500 verdict is shown before the WQI, and the WQI always carries its note (P-14);
@@ -203,7 +203,7 @@ def _show_verdict(ctx: Context, result, meta: str = "") -> None:
 
 
 def _turbidity(df=None, reading=None) -> tuple[str, str, str]:
-    """(field, name, unit): "estimated NTU" only after calibration (CLAUDE.md §8)."""
+    """(field, name, unit): "estimated NTU" only after calibration (project rules §8)."""
     calibrated = (
         reading.turb_ntu_est is not None
         if reading is not None

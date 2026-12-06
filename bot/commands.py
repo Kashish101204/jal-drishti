@@ -31,7 +31,7 @@ from backend.results import Area, NoDataError, build_structured_result
 from bot import texts
 from bot.trend_chart import render_trend_png
 
-SYNTHETIC_BANNER = "SYNTHETIC DEMO DATA (not a real measurement)\n\n"  # CLAUDE.md §8
+SYNTHETIC_BANNER = "SYNTHETIC DEMO DATA (not a real measurement)\n\n"  # project rules §8
 WEEK_S = 7 * 86_400
 
 
@@ -102,7 +102,7 @@ def _area_for(ctx: BotContext, chat_id: str) -> Area | None:
 
 
 def _banner(ctx: BotContext, lang: str = "en") -> str:
-    """CLAUDE.md §8: synthetic data is always labelled, in the subscriber's language (S-41)."""
+    """project rules §8: synthetic data is always labelled, in the subscriber's language (S-41)."""
     if ctx.source != "synthetic":
         return ""
     return SYNTHETIC_BANNER if lang == "en" else f"{REPORT_TEXT[lang]['banner']}\n\n"

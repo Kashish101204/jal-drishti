@@ -7,7 +7,7 @@ known correct tool and arguments").
 
 For each question in data/labelled/assistant_questions.json, the model gets the assistant's own
 system prompt and tools, and only its FIRST turn is scored: did it call the expected tool, and with
-the expected arguments? CLAUDE.md §7: bulk paid calls only with the team's approval (--yes).
+the expected arguments? Project rules §7: bulk paid calls only with the team's approval (--yes).
 """
 
 from __future__ import annotations
@@ -127,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
         "LLM_PROVIDER in .env chooses)."
     )
     if not args.yes:
-        print("Nothing was sent. Add --yes to run it (needs the team's approval, CLAUDE.md §7).")
+        print("Nothing was sent. Add --yes to run it (needs team approval, project rules §7).")
         return 2
 
     from dotenv import load_dotenv

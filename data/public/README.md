@@ -8,7 +8,7 @@ some are not ours to redistribute. To get them on a fresh clone:
     python -m scripts.fetch_public_sources --check   # only check what is on disk
 
 - `guidelines/`: documents for the document search (F19, blueprint §8.5). Not measurements.
-- `datasets/`: public data, **prototyping only** (CLAUDE.md §8, blueprint §7.6). They say nothing
+- `datasets/`: public data, **prototyping only** (project rules §8, blueprint §7.6). They say nothing
   about this project's water or sensors and are never used for claimed accuracy.
 
 `datasets/kaggle_india_hourly/` is what the forecasting evaluation uses

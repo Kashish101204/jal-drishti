@@ -9,7 +9,7 @@ local Ollama client is not built.
 
 Model name, temperature, max tokens and timeout come from config/llm.yaml, not code (§8.1). The
 API key is read by the provider library from .env (ANTHROPIC_API_KEY / GEMINI_API_KEY); this module
-never reads, prints or logs it (CLAUDE.md §7).
+never reads, prints or logs it (project rules §7).
 
 Every failure (timeout, HTTP error, refusal, cut-off or empty answer) raises LLMError. The G1 code
 then uses the fixed template (§8.8: "Fixed multilingual templates used when the API fails, times
@@ -32,7 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "llm.yaml"
 
-# §8.1 and CLAUDE.md §6: "LLM temperature 0-0.3".
+# §8.1 and project rules §6: "LLM temperature 0-0.3".
 MAX_TEMPERATURE = 0.3
 
 # Claude API beta: a declined request is re-run on another Claude model in the same call

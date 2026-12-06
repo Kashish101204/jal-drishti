@@ -8,7 +8,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 
 # Folders required by blueprint §12.1, plus data/synthetic and the legacy folders
-# (CLAUDE.md §8, F00).
+# (Project rules §8, F00).
 REQUIRED_DIRS = [
     "firmware",
     "backend/ingest",
@@ -42,7 +42,7 @@ REQUIRED_DIRS = [
 ]
 
 REQUIRED_FILES = [
-    "CLAUDE.md",
+    "docs/project_rules.md",
     "architecture.md",
     "decisions.md",
     ".gitignore",
@@ -86,7 +86,7 @@ def _git_ignores(rel: str) -> bool:
     ],
 )
 def test_secret_files_are_ignored(rel: str):
-    assert _git_ignores(rel), f"{rel} must be git-ignored (CLAUDE.md §7)"
+    assert _git_ignores(rel), f"{rel} must be git-ignored (project rules §7)"
 
 
 @pytest.mark.parametrize("rel", [".env.example", "firmware/include/config.example.h"])

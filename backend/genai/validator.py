@@ -1,6 +1,6 @@
 """Mandatory post-generation validator for G1 reports (F16, blueprint §8.2, §8.8).
 
-Deterministic code decides whether an LLM answer may be shown (CLAUDE.md §2). The blueprint's
+Deterministic code decides whether an LLM answer may be shown (project rules §2). The blueprint's
 four checks:
 
     nums_out <= allowed                  every number must appear in the input JSON

@@ -1,5 +1,5 @@
 """Data functions behind the dashboard pages (F09). Pure reads from the processed store, tested on
-their own. Times are stored as UTC epoch seconds and shown in IST (CLAUDE.md §6).
+their own. Times are stored as UTC epoch seconds and shown in IST (project rules §6).
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 """Pipeline: readings_raw -> calibration -> QC -> readings_clean (F05 + F04, blueprint §2, §4.4).
 
-Synthetic readings only (CLAUDE.md §8).
+Synthetic readings only (project rules §8).
 """
 
 import pytest

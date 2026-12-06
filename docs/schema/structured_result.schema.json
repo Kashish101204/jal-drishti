@@ -78,7 +78,7 @@
       "type": "object"
     },
     "DataSource": {
-      "description": "Where the data came from (CLAUDE.md §8: real, public and synthetic are never mixed up).",
+      "description": "Where the data came from (project rules §8: real, public and synthetic never mix).",
       "enum": [
         "real",
         "synthetic",

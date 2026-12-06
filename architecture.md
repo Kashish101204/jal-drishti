@@ -1,7 +1,7 @@
 # JAL-DRISHTI — Architecture (as built)
 
 > This file describes what **actually exists** in the repository right now, not plans.
-> It is updated after every step (CLAUDE.md §4.1). Secret values never appear here; only variable names.
+> It is updated after every step (project rules §4.1). Secret values never appear here; only variable names.
 
 ---
 
@@ -117,7 +117,7 @@ flowchart LR
 
 ```
 jal-drishti/
-  CLAUDE.md  README.md  architecture.md  decisions.md
+  README.md  architecture.md  decisions.md
   .gitignore  .env.example  .pre-commit-config.yaml  pyproject.toml
   firebase.json                   Firebase CLI config: rules file + local emulator (F02)
   requirements.txt  requirements-dev.txt
@@ -245,6 +245,7 @@ jal-drishti/
   data/chroma/                    the search index (git-ignored; made by backend.genai.rag.index)
   docs/guidance/parameter_notes.md   notes per parameter, indexed (F19)
   docs/final_checklist.md  docs/demo_script.md   handover (F24)
+  docs/project_rules.md           the team's working rules (testing, honesty, secrets, proposals)
   data/public/SOURCES.json  README.md   what was downloaded, from where, checksums, licence notes
   data/public/guidelines/  data/public/datasets/   the downloads themselves (git-ignored)
   data/labelled/assistant_questions.json   21 questions with the expected tool (F17)
@@ -307,13 +308,13 @@ jal-drishti/
 ### 5.0 Project tooling and setup checker (F00)
 
 - **Purpose and status:** repository skeleton, dependency pins, CI, secret hygiene and a checker that
-  tells the team which pre-setup items (CLAUDE.md §0) are present. PROTOTYPE.
+  tells the team which pre-setup items (project rules §0) are present. PROTOTYPE.
 - **Inputs:** the local machine (tool versions), the repo folder, `.env.example`, `.env` (names only).
 - **Outputs:** a PRESENT / MISSING table on stdout. Never any secret value.
 - **Key files:** `scripts/check_setup.py`, `.github/workflows/ci.yml`, `.gitignore`,
   `pyproject.toml`, `requirements*.txt`, `firmware/platformio.ini`, `.pre-commit-config.yaml`.
 - **Formulas and constants:** `REQUIRED_PYTHON = (3, 11)` (blueprint §2.1); `MIN_JAVA_MAJOR = 11`
-  (CLAUDE.md §0.1, Firebase emulator requirement).
+  (Project rules §0.1, Firebase emulator requirement).
 - **Config files used:** `.env.example` (names), `.env` (names that have a non-empty value).
 - **Tests:**
   - `tests/test_check_setup.py`: name parsing, empty vs filled detection, a fake secret value never
@@ -383,7 +384,7 @@ jal-drishti/
   - Window, event, forecast and WQI consistency.
   - The published JSON Schema is up to date.
 - **Known limitations:**
-  - Timestamps are required integers, so "untimed" rows (CLAUDE.md §9 item 2) cannot be represented
+  - Timestamps are required integers, so "untimed" rows (project rules §9 item 2) cannot be represented
     yet. If P-2 is approved in F01, this needs a schema version bump.
   - Event `severity` is a free string until F11 defines its values.
   - Sensor-health scores (F05) are not in the schema yet. Adding them is a minor version bump.
@@ -601,7 +602,7 @@ jal-drishti/
   | Rate of change | \|change\| per minute > limit; flags the later sample | pH 0.5, TDS 100 ppm, turb 20 %, temp 1 C per minute (provisional) |
   | Gaps | step > 1.5 x expected interval; interpolate only gaps up to 5 min, on demand | interval 60 s (until F01), 1.5 (provisional), 300 s (§5.2) |
   | Cross-check (P-9) | temperature outside a plausible water range | 5-40 C (provisional). EC vs TDS and temp vs ambient: not applicable (EC is derived from TDS; no ambient sensor) |
-  | TDS status | no TDS reference fit yet | always set until HT-12 (§3.3, CLAUDE.md §8) |
+  | TDS status | no TDS reference fit yet | always set until HT-12 (§3.3, project rules §8) |
   | NTU status | NTU outside the curve's valid range | from F04 (D-028) |
   | Health score | fraction of samples per IST day with a fault bit, per sensor | §5.2; calibration-status bits excluded |
 
@@ -955,7 +956,7 @@ jal-drishti/
   stay. A long pause breaks the line (`break_gaps`) instead of joining the two sides.
 - **Languages (D-133):** `dashboard/i18n.py`. Sentences the system already has come from the alert and
   report tables. Verdict words and engine text stay in English, as in the alerts and PDFs.
-- **Honesty (CLAUDE.md §8):** demo data always shows a red "SYNTHETIC DEMO DATA" banner. Times are
+- **Honesty (project rules §8):** demo data always shows a red "SYNTHETIC DEMO DATA" banner. Times are
   shown in IST. Turbidity is labelled "relative" unless calibrated. The badge names the verdict and
   never says "safe".
 - **Synthetic demo (D-069):** 3 days of minute rows with scripted events (acid discharge →
@@ -1083,7 +1084,7 @@ jal-drishti/
 - **Known limitations:**
   - No real LLM output has been produced or evaluated yet. The §8.9 number-consistency rate (100+
     results) is F23 work and needs approval for the paid calls.
-  - Hindi and Punjabi templates, the disclaimer and the "safe" word lists are written by Claude Code
+  - Hindi and Punjabi templates, the disclaimer and the "safe" word lists are written by the coding assistant
     and were native-speaker reviewed by the team (HT-23, 2026-11-25).
   - The validator can only check numbers and keywords. It cannot judge whether the wording is
     misleading in some other way, so the team should read real outputs (HT-24).
@@ -1101,7 +1102,7 @@ jal-drishti/
 - **Purpose and status:** tells residents of the pilot area, in their language, when the water does
   not meet IS 10500, and answers simple commands (§9). PROTOTYPE: everything is built and tested
   without Telegram. The real bot has not run yet (needs the token and the test group, HT-25), and
-  `test_mode` is on, so every message goes only to the team's test group (CLAUDE.md §7).
+  `test_mode` is on, so every message goes only to the team's test group (project rules §7).
 - **Inputs:**
   - the processed store: `compliance` statuses, `readings_clean` values and flags, `subscribers`,
     `alerts_log`;
@@ -1389,7 +1390,7 @@ jal-drishti/
 - **Purpose and status:** daily and weekly reports a resident or official can keep or print
   (§10.2). IMPLEMENTED:
   - built, and every number tested against the structured result;
-  - Claude Code checked the rendering of real and demo reports with the Windows PDF renderer;
+  - The coding assistant checked the rendering of real and demo reports with the Windows PDF renderer;
   - the Hindi and Punjabi pages were native-speaker reviewed (HT-23), and /report delivered the PDF in
     the team's live Telegram test (HT-26 step 0); the scheduled daily and weekly sends are not yet seen live.
 - **Inputs:** the structured result for the period (24 h or 7 days), the G1 outcome (LLM or
@@ -1718,7 +1719,7 @@ jal-drishti/
   `scripts/evaluate_forecast_public.py`;
   `backend/ingest/worker.py` (`forecast_all`, `retrain_all`); `backend/store.py`
   (`save_forecasts`).
-- **Library:** PyTorch 2.14.1, CPU build (CLAUDE.md §6 leaves the choice to F14; D-113), and
+- **Library:** PyTorch 2.14.1, CPU build (project rules §6 leaves the choice to F14; D-113), and
   statsmodels 0.15.0 for Holt-Winters.
 - **Data preparation (`prep.py`, §7.4):**
   - each 10-minute step is the mean of its QC-passed readings, labelled by the step's END time;
@@ -1868,7 +1869,7 @@ jal-drishti/
   - The two wrongly answered: "does boiling reduce TDS?" and "COD limit for river water". Passages
     come back that do not answer them, so the model must say "not covered" (told so, not yet
     tested on the real model). This is why the groundedness check matters.
-  - Optimistic: Claude Code wrote the questions and expected pages, and chose the threshold and
+  - Optimistic: the coding assistant wrote the questions and expected pages, and chose the threshold and
     re-rank weight on this same set.
   - Timing on this laptop: about 19 s for the first search after a start (loading), then 0.02 s.
 - **Tests (`test_rag.py`, 55; plus 1 dashboard test):** text cleaning; heading detection,
@@ -1938,7 +1939,7 @@ jal-drishti/
 | Field | Type | Notes |
 |---|---|---|
 | `schema_version` | "1.1.0" | fixed (1.1.0 added backend flag bits, P-8) |
-| `source` | real / synthetic / public | honesty label (CLAUDE.md §8) |
+| `source` | real / synthetic / public | honesty label (project rules §8) |
 | `device_id`, `area_id` | string | |
 | `generated_at` | int | UTC epoch seconds |
 | `window` | {start_ts, end_ts} | data period the result describes |
@@ -2072,7 +2073,7 @@ Git-ignored secret patterns: `.env`, `.env.*` (except the example), `**/config.h
 
 | Folder | Holds | Status |
 |---|---|---|
-| `data/raw/` | Real device logs; never modified (CLAUDE.md §7) | empty |
+| `data/raw/` | Real device logs; never modified (project rules §7) | empty |
 | `data/raw/legacy/` | Legacy data from the mid-sem system | `firebase_WaterMonitoring_export_2026-10-30.json`: the old Firebase sketch's single latest-values snapshot (pH, TDS, Temperature, Turbidity; no timestamps), copied unchanged (D-064). No `water_data.csv` exists. |
 | `data/cleaned/` | QC-passed data | empty |
 | `data/labelled/` | Labelled data for ML | empty |
@@ -2200,7 +2201,7 @@ new environment and run `streamlit run cloud/streamlit_app.py` with `RUN_BOT=0`.
 
 ## 11. Open issues, HUMAN TASKS and pre-setup status
 
-### Pre-setup status (CLAUDE.md §0), re-checked by Claude Code on 2026-10-30 (S-11)
+### Pre-setup status (project rules §0), re-checked by the coding assistant on 2026-10-30 (S-11)
 
 | Item | Status | Notes |
 |---|---|---|
@@ -2221,16 +2222,16 @@ new environment and run `streamlit run cloud/streamlit_app.py` with `RUN_BOT=0`.
 ### HUMAN TASKS
 
 Closed in S-28, by the team's instruction of 2026-11-02 ("consider all documents to be approved",
-D-129): HT-18 (limits, checked by Claude Code against the text), HT-29 (knowledge base), HT-31
+D-129): HT-18 (limits, checked by the coding assistant against the text), HT-29 (knowledge base), HT-31
 (sources), HT-32 (notes). These were accepted without the team's line-by-line review. HT-05 closed:
 the blueprint PDF is in `docs/blueprint/`. HT-24 closed: key added, first real runs done (S-30). HT-22 closed: the pilot location is "Thapar Institute of Engineering and Technology" (S-34). HT-28 closed: assistant evaluation run, 21/21 (S-39). Summary of what is left: `docs/final_checklist.md`.
 
-Closed in S-01 (done by Claude Code at the team's request): HT-01 Python 3.11, HT-02 PlatformIO and
+Closed in S-01 (done by the coding assistant at the team's request): HT-01 Python 3.11, HT-02 PlatformIO and
 firmware build, HT-03 Firebase CLI and Java installs, HT-06 legacy files (confirmed not available).
-Closed in S-02: HT-04 (team logged in to GitHub; Claude Code created the private repo and pushed).
+Closed in S-02: HT-04 (team logged in to GitHub; the coding assistant created the private repo and pushed).
 Closed in S-11:
 - HT-07: `.env` and `config.h` created by the team.
-- HT-08: rules deployed by Claude Code with the service account, with the team's go-ahead.
+- HT-08: rules deployed by the coding assistant with the service account, with the team's go-ahead.
 - HT-09: device account tagged `device_id = jd-node-01`.
 - HT-10: anonymous read and write of `/`, `/WaterMonitoring` and `/readings` all return "Permission
   denied".
@@ -2264,7 +2265,7 @@ Open:
   - **Manual flashing mode** if auto-reset fails: hold BOOT, press and release EN, release BOOT.
 - **HT-20 First flash and run (F01).** Needs HT-02b and HT-07 (`config.h` with Wi-Fi and the device's
   own Firebase account; `DEFAULT_DEVICE_ID` must equal the claim set in HT-09). Insert a FAT32 SD card.
-  1. Tell Claude Code the COM port; it asks for confirmation, then flashes with
+  1. Tell the coding assistant the COM port; it asks for confirmation, then flashes with
      `pio run -d firmware -e esp32dev -t upload --upload-port COMx`.
   2. Open `pio device monitor -d firmware` and report the lines you see in the first 3 minutes. Expected:
      a `JAL-DRISHTI F01-1 device=... boot=1 sd=ok` line, `[wifi] connected`, `[time] NTP synced`, then
@@ -2277,7 +2278,7 @@ Open:
   distilled water for 5 minutes and get the mean `turb_mv`
   (`python -m scripts.calibrate window-stats --device jd-node-01 --column turb_mv --start S --end E`).
   Then dip it in visibly muddy water: `turb_mv` must DROP (if it rises, report it; the formula
-  direction changes). Report both numbers; Claude Code sets `TURB_V_CLEAR_MV` and you reflash.
+  direction changes). Report both numbers; the coding assistant sets `TURB_V_CLEAR_MV` and you reflash.
 - **HT-21 §3.4 acceptance tests (F01; amended by P-17).** Report what you observe for each:
   1. **Wi-Fi outage:** switch the router (or hotspot) off for 30 minutes, then on. Expected: within a
      few minutes every missed row appears in Firebase in order, about 60 s apart, with no duplicates.
@@ -2299,7 +2300,7 @@ Open:
      note the time. Window B: TDS probe OUT.
   4. Put the TDS probe back. Note the time; log 10 minutes; note the time. Window C: TDS probe IN again.
   5. For each window run `window-stats --device jd-node-01 --column ph_mv --start S --end E`.
-  6. Report the three `n= mean= sd=` lines. Claude Code compares them and proposes what to do next.
+  6. Report the three `n= mean= sd=` lines. The coding assistant compares them and proposes what to do next.
 - **HT-11 pH buffer calibration (after HT-15).** Buffers 4.01, 6.86, 9.18; distilled water for rinsing.
   1. Rinse the pH probe; put it in buffer 6.86 (with the TDS probe in or out as HT-15 decides).
      Wait 5 minutes, then note the time; log 5 minutes; note the time. Also note the buffer temperature
@@ -2311,7 +2312,7 @@ Open:
   5. Validation: later the same day, measure buffer 6.86 again (and a tap-water sample checked with a
      handheld pH meter, if one is available). Run
      `validate --device jd-node-01 --parameter ph --check MV:6.86:T [...]`.
-  6. Report the outputs of steps 3-5. Claude Code logs them in decisions.md.
+  6. Report the outputs of steps 3-5. The coding assistant logs them in decisions.md.
 - **HT-12 TDS reference solutions (no lab needed; about 30 minutes).** Buy a ready-made TDS
   calibration solution: 342 ppm NaCl (§5.1), or a 1413 µS/cm conductivity standard, which is 707 ppm
   on this system's NaCl scale (k = 0.5, `config/chemistry.yaml`). Also distilled water (chemist or
@@ -2367,7 +2368,7 @@ Open:
      1).
   9. Document search (F19): `NOT_COVERED` in `backend/genai/assistant.py`, and the Hindi and
      Punjabi questions in `data/labelled/guidance_questions.json`.
-  10. Reports corrections as text in the chat; Claude Code applies them and re-runs the tests.
+  10. Reports corrections as text in the chat; the coding assistant applies them and re-runs the tests.
 - **HT-34 done (S-42, S-46):** G1 measured on Gemini; the third run answered all 102 reports (91 % on the
   first try). Results in `docs/evaluation.md`.
 - **HT-27 One logging session for the detector evaluation (F11; one day, mostly waiting).**
@@ -2378,14 +2379,14 @@ Open:
      start-up for the clock.
   2. During it, do the HT-21 Wi-Fi outage test (hotspot off for 30 minutes, then on).
   3. Write down anything you do to the water or the probes (time, what).
-  4. Afterwards, run `python -m backend.ingest.worker --once` and tell Claude Code. Claude Code then
+  4. Afterwards, run `python -m backend.ingest.worker --once` and tell the coding assistant. The coding assistant then
      runs `python -m scripts.evaluate_detectors --window-hours 4 --baseline-hours 2 --repeats 10
      --write` (S-37): injected events on the real readings, and the table says which windows were
      used. The production setting (24 h against the previous 24 h) needs two days of data and stays
      unmeasured on real data.
 - **HT-37 Publish the free cloud link (F24, P-30; about 20 minutes).** Follow `docs/deploy_cloud.md`:
   sign in at share.streamlit.io with GitHub, create the app (main file `cloud/streamlit_app.py`, Python
-  3.11), paste the secrets yourselves, deploy, make it public, stop the laptop's bot. Tell Claude Code
+  3.11), paste the secrets yourselves, deploy, make it public, stop the laptop's bot. Tell the coding assistant
   the link (it is not a secret) and what each page shows.
 - **HT-35 Translation ratings (F23, §8.9 "Native speaker rates 20 Hindi and 20 Punjabi outputs (1 to 5)";
   about 1 hour per language).** Made by `python -m scripts.make_rating_sheets --yes` (S-46).
@@ -2393,20 +2394,20 @@ Open:
      `data/labelled/ratings_and_survey_HOWTO.txt`.
   2. A native speaker of each language rates each AI-written report 1 to 5, marks "Meaning wrong?"
      yes/no against the English reference, and adds initials.
-  3. Save and tell Claude Code "ratings done"; it runs `python -m scripts.score_human_ratings --write`.
+  3. Save and tell the coding assistant "ratings done"; it runs `python -m scripts.score_human_ratings --write`.
 - **HT-36 Readability survey (F23, §8.9 "Short survey of 5 to 10 non-technical people vs a plain
   template"; about 2 hours including finding people).**
   1. Print `data/reports/readability_survey_<language>_form1.pdf` and `..._form2.pdf`.
   2. Give each person (not the team; family, neighbours, campus staff) one form in the language
      they read best, alternating form 1 and form 2. Do not say which report is AI-written.
   3. Type the answers into `data/labelled/readability_responses.csv` (P1, P2, ...; no names).
-  4. Tell Claude Code "survey done"; it scores both sheets into `docs/evaluation.md`.
+  4. Tell the coding assistant "survey done"; it scores both sheets into `docs/evaluation.md`.
 - **HT-33 Groundedness check (F19, §8.5; about 1 hour).** The answers are in (S-39).
   1. Open `data/labelled/groundedness_sheet.csv` (Excel). For each of the 44 rows, compare the answer with the
      retrieved passages and fill in grounded (yes/partly/no), right source (yes/no) and your name.
   2. Look closely at no05 (boiling and TDS): the right answer is "not covered", and the answer adds general
      TDS facts.
-  3. Report the counts; Claude Code adds them to `docs/evaluation.md`, and F19 can then be IMPLEMENTED.
+  3. Report the counts; the coding assistant adds them to `docs/evaluation.md`, and F19 can then be IMPLEMENTED.
 - **HT-30 Forecasting on this node's data: not possible within the project (team, 2026-11-13).**
   A first PRELIMINARY model needs about a week of unbroken logging, a full one 21 days. F14 stays
   PROTOTYPE: evaluated on public Indian river data (`docs/evaluation.md`) and demonstrated on the
@@ -2421,7 +2422,7 @@ Open:
      `python -m scripts.telegram_chat_ids` and copy the IDs into `.env`: the group's
      (negative) ID as `TELEGRAM_TEST_GROUP_ID`, the members' IDs, comma-separated, as
      `TELEGRAM_ADMIN_CHAT_IDS`.
-  4. Tell Claude Code "HT-25 done" (no IDs or token needed in chat).
+  4. Tell the coding assistant "HT-25 done" (no IDs or token needed in chat).
 - **HT-26 F10 live checks in the test group (after HT-25; about 1 hour, mostly waiting).**
   0. DONE (team, 2026-11-25: all checks done, no problems reported). No hardware needed (S-41): rebuild the demo (`python -m scripts.make_demo_data --days 30
      --with-forecasts`, about 2 minutes) and start `python -m bot.main --demo`. Each member does step 1
@@ -2440,7 +2441,7 @@ Open:
   3. Rinse and put the probe back in normal water. About 30 minutes later a "[INFO] Back to
      normal" message should arrive, once per language, and nothing in between (cooldown).
   4. Report: did each step happen, how do the messages look on a phone, and any wording issues.
-     Then the team decides when to switch `test_mode` off (Claude Code changes it only on
+     Then the team decides when to switch `test_mode` off (the coding assistant changes it only on
      your instruction).
 - **HT-17 Verify the DO-saturation table (F06; about 10 minutes; no hardware).** In APHA Standard Methods,
   section 4500-O, find the table of oxygen solubility in fresh water at 1 atm (library or mentor).
@@ -2462,7 +2463,7 @@ Open:
 - **Report wording (P-11):** wherever the project report says EC = TDS / 0.65, change it to the single
   factor 0.5 and add the one-line reason (it matches the TDS formula and the NaCl standard).
 - **HT-16 Tune QC thresholds (F05, after F01 has logged at least a few days).** Nothing to do now.
-  Once real logs exist, Claude Code will report the flag rates per check, and the team decides which
+  Once real logs exist, the coding assistant will report the flag rates per check, and the team decides which
   PROVISIONAL values in `config/thresholds.yaml` to change. The same applies to the `alerts:`,
   `anomaly:` and `attribution:` values once HT-26 and HT-27 have produced real alerts and events.
 - **Housekeeping (team, when convenient):**
@@ -2537,3 +2538,4 @@ Open:
 | 2026-12-05 | S-51 | P-33: "Co-Authored-By" line removed from all 54 commit messages (history rewritten, files unchanged, force-pushed); team correction: the 30 Nov acid test used lemon juice, not vinegar |
 | 2026-12-06 | S-52 | README rewritten for visitors: live-app link, architecture diagram, dashboard and Telegram screenshots, node photo (EXIF removed), real lemon-juice test chart, results, team |
 | 2026-12-06 | S-53 | README reorganised around the software: at-a-glance table, verdict invariant from the schema, AI safety flow (Mermaid), repository layout, testing and CI; hardware moved to a short section |
+| 2026-12-06 | S-54 | Assistant's product name removed from tracked files ("the coding assistant"); rules moved to docs/project_rules.md and referenced as "project rules §n"; instruction file and report prompt untracked |

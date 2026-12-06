@@ -281,7 +281,7 @@ def run_training(
             "device_id": device_id,
             "target": target,
             "field": s.targets[target],
-            "source": source,  # CLAUDE.md §8: real, synthetic or public, never mixed up
+            "source": source,  # project rules §8: real, synthetic or public, never mixed up
             "trained_at": now_ts,
             "data_start": ev.data_start,
             "data_end": ev.data_end,
@@ -425,7 +425,7 @@ def main(argv: list[str] | None = None) -> int:
     text = evaluation_markdown(results, args.device, source)
     print(text)
     if args.write:
-        if source != "real":  # CLAUDE.md §8: synthetic data is never used for claimed accuracy
+        if source != "real":  # project rules §8: synthetic data is never used for claimed accuracy
             print("\nNot written: docs/evaluation.md takes results on real data only.")
             return 1
         with open(EVALUATION, "a", encoding="utf-8", newline="\n") as f:

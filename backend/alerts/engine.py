@@ -6,7 +6,7 @@
         texts = compose_alert(...) per language   # messages.py (§9.4)
         deliver(...)                               # throttled, 429/403 handled, alerts_log row
 
-Safety (CLAUDE.md §7): while `test_mode` is on (config/thresholds.yaml), every message goes only to
+Safety (project rules §7): while `test_mode` is on (thresholds.yaml), every message goes only to
 the team's test group, never to residents. Each test message says how many people it would reach.
 """
 

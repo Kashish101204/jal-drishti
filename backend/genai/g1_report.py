@@ -176,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
 
         load_dotenv(REPO_ROOT / ".env")  # LLM_PROVIDER, the API key, DATABASE_URL
     db_path = Path(args.db) if args.db else store.sqlite_path_from_url(os.environ["DATABASE_URL"])
-    source = "synthetic" if "synthetic" in Path(db_path).parts else "real"  # CLAUDE.md §8
+    source = "synthetic" if "synthetic" in Path(db_path).parts else "real"  # project rules §8
 
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")  # Hindi and Punjabi on a Windows console

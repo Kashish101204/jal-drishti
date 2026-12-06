@@ -2,7 +2,7 @@
 
 Blueprint §2: "STRUCTURED RESULT (JSON) <-- verdict and numbers are FINAL here".
 The dashboard, Telegram alerts, PDF reports and every GenAI text may only show numbers
-copied from a `StructuredResult` (CLAUDE.md §2, blueprint §8.2).
+copied from a `StructuredResult` (project rules §2, blueprint §8.2).
 
 The schema enforces these rules, each covered by tests/test_structured_result.py:
 
@@ -36,7 +36,7 @@ SCHEMA_VERSION = "1.1.0"
 # The standard every verdict refers to (blueprint §6.1).
 IS10500_STANDARD = "IS 10500:2012"
 
-# UTC epoch seconds (CLAUDE.md §6: timestamps stored as UTC, displayed in IST).
+# UTC epoch seconds (project rules §6: timestamps stored as UTC, displayed in IST).
 EpochSeconds = Annotated[int, Field(ge=0, description="UTC epoch seconds")]
 
 
@@ -77,7 +77,7 @@ class QualityFlag(IntFlag):
 
 
 class DataSource(StrEnum):
-    """Where the data came from (CLAUDE.md §8: real, public and synthetic are never mixed up)."""
+    """Where the data came from (project rules §8: real, public and synthetic never mix)."""
 
     REAL = "real"
     SYNTHETIC = "synthetic"
@@ -412,7 +412,7 @@ class StructuredResult(_Frozen):
         _require_unique([d.name for d in self.derived], "derived value")
         _require_unique([s.parameter for s in self.window_stats], "window_stats entry")
 
-        # Every compliance number is exactly the number in the reading (CLAUDE.md §2).
+        # Every compliance number is exactly the number in the reading (project rules §2).
         for row in self.compliance:
             field = READING_FIELD[row.parameter]
             reading_value = getattr(self.reading, field)

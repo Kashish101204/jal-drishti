@@ -5,7 +5,7 @@
 
 namespace jd {
 
-// ---- Frozen hardware (CLAUDE.md §1; blueprint §3). A test fails if any of these change. ----
+// ---- Frozen hardware (project rules §1; blueprint §3). A test fails if any of these change. ----
 constexpr int PIN_PH = 33;
 constexpr int PIN_TDS = 35;
 constexpr int PIN_TURBIDITY = 32;

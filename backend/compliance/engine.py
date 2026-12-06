@@ -17,7 +17,7 @@ names the flags. The alert engine (F10) uses those flags to demand confirmation.
 
 The overall verdict is the worst status (overall_verdict in the F03 schema), or NOT_ASSESSABLE when
 nothing could be judged (P-1). The not-assessed list is always attached. ML and GenAI never change
-any of this (CLAUDE.md §2).
+any of this (project rules §2).
 """
 
 from __future__ import annotations

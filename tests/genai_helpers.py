@@ -1,7 +1,7 @@
 """SYNTHETIC structured results and a scripted LLM for the GenAI tests (F16).
 
 The results are built with the real deterministic stages (F06 chemistry, F07 engine, F08 WQI), so
-every verdict below is the one the engine gives. Nothing here calls a real LLM (CLAUDE.md §5.1).
+every verdict below is the one the engine gives. Nothing here calls a real LLM (project rules §5.1).
 """
 
 from __future__ import annotations

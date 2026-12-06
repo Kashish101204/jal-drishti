@@ -1,5 +1,5 @@
 {
-  "description": "F17 tool-call correctness set (blueprint §8.3 / §8.9 'Test questions with known correct tool and arguments'). Hand-written by Claude Code from the §8.3 example questions; expected_args lists only the arguments the question fixes. Hindi and Punjabi wording native-speaker reviewed (HT-23).",
+  "description": "F17 tool-call correctness set (blueprint §8.3 / §8.9 'Test questions with known correct tool and arguments'). Hand-written by the coding assistant from the §8.3 example questions; expected_args lists only the arguments the question fixes. Hindi and Punjabi wording native-speaker reviewed (HT-23).",
   "version": "assistant-questions-2026-10-31",
   "questions": [
     {"id": "q01", "language": "en", "question": "Is the water okay right now?", "expected_tool": "get_latest", "expected_args": {"device_id": "jd-node-01"}},

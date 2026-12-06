@@ -38,7 +38,7 @@ def make_forecasts(
 ) -> list[Forecast]:
     """Forecast every target that has a model and recent, unbroken data; store and return them.
 
-    Only a model trained on the same kind of data is used (CLAUDE.md §8: a model trained on the
+    Only a model trained on the same kind of data is used (project rules §8: a model trained on the
     synthetic demo never forecasts the real node, even though both are called jd-node-01)."""
     made_at = now_ts // s.step_s * s.step_s  # the end of the last complete step
     window_ends = made_at - s.step_s * np.arange(s.input_steps - 1, -1, -1)

@@ -1,7 +1,7 @@
 """LLMClient implementations and their config (F16, blueprint §8.1).
 
 The provider libraries are replaced by small fakes, so these tests make no network calls and cost
-nothing (CLAUDE.md §5.1). They check that each request is built from config/llm.yaml and that every
+nothing (project rules §5.1). They check that each request is built from llm.yaml and that every
 kind of failure becomes an LLMError (which sends G1 to the fixed template).
 """
 

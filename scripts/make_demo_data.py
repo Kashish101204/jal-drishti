@@ -1,4 +1,4 @@
-"""Create a SYNTHETIC demo database for the dashboard (F09). Not real measurements (CLAUDE.md §8).
+"""Create a SYNTHETIC demo database for the dashboard (F09); not real data (project rules §8).
 
     python -m scripts.make_demo_data            # writes data/synthetic/demo.sqlite (3 days)
     python -m scripts.make_demo_data --days 30 --with-forecasts   # the full presentation demo
@@ -184,7 +184,7 @@ def make_demo(
 
 
 class RecordingChannel:
-    """An alert channel that only counts messages: the demo never sends anything (CLAUDE.md §7)."""
+    """An alert channel that only counts messages; the demo sends nothing (project rules §7)."""
 
     def __init__(self):
         self.sent = 0

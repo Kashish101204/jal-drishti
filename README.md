@@ -261,6 +261,7 @@ sets per-sensor quality flags and recovers from Wi-Fi drops on its own.
 
 - [architecture.md](architecture.md): the system as built, module by module, and how to run every part
 - [decisions.md](decisions.md): every step and design decision, in order
+- [docs/project_rules.md](docs/project_rules.md): the team's working rules (testing, honesty, secrets, proposals)
 - [docs/evaluation.md](docs/evaluation.md): measured results
 - [docs/schema/](docs/schema/): the structured-result JSON Schema and an example
 - [docs/deploy_cloud.md](docs/deploy_cloud.md): deploying the free cloud app

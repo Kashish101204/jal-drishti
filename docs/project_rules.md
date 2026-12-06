@@ -1,15 +1,14 @@
-# CLAUDE.md — JAL-DRISHTI (CPG 109, TIET Patiala)
+# Project rules — JAL-DRISHTI (CPG 109, TIET Patiala)
 
-> Read this whole file at the start of every session, before doing anything else.
-> It defines how you work in this repository and overrides your defaults.
-> If this file and the blueprint ever conflict, stop and raise it as a proposal (Section 3).
+> The working rules for everyone who changes this repository.
+> If these rules and the blueprint ever conflict, stop and raise it as a proposal (Section 3).
 
 ---
 
 ## 0. Pre-actions before starting the software
 
 > The hardware and the Firebase project are already built. These are the only things the team must finish before F00. Prerequisites that matter only for a later feature (for example the Telegram bot or lab materials) are listed under that feature in Section 10 as "Team prerequisites".
-> **Claude Code:** while building F00, check the items you can verify (tool versions, files present) and report what is missing. Before starting any feature, remind the team of its open "Team prerequisites". Never mark a team item done yourself.
+> While building F00, check the items that can be verified (tool versions, files present) and report what is missing. Before starting any feature, check its open "Team prerequisites". A team item is done only when the team reports it.
 
 ### 0.1 Tools on the laptop the ESP32 plugs into
 - [ ] Git (`git --version`) and a GitHub repository for the project (CI runs there).
@@ -175,7 +174,7 @@ If a step involved no decisions, write: `No new decisions; implemented as specif
 
 ## 5. How to run every session
 
-1. Read `CLAUDE.md`, `architecture.md`, the last five entries of `decisions.md`, and the blueprint sections for the feature the team asked for.
+1. Read these rules, `architecture.md`, the last five entries of `decisions.md`, and the blueprint sections for the feature the team asked for.
 2. Tell the team: which feature you are working on, its dependencies and whether they are met, any open "Team prerequisites" for it, the blueprint sections involved, and any out-of-context item you foresee (raise it as a proposal now, not mid-way).
 3. Plan before coding. Use plan mode for anything larger than a single file.
 4. Build in small increments. For deterministic modules (calibration, QC, chemistry, compliance, WQI, GenAI validator, alert cooldown and hysteresis), **write the tests first** with known inputs and expected outputs.

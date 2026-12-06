@@ -1,4 +1,4 @@
-"""Public documents and datasets (F19 prerequisite; CLAUDE.md §8). Written before the code.
+"""Public documents and datasets (F19 prerequisite; project rules §8). Written before the code.
 
 No network here: downloads are faked. The files themselves are git-ignored, so these tests check
 the manifest and the fetching rules, not the files.
@@ -47,7 +47,7 @@ def test_the_manifest_covers_what_the_blueprint_names():
     assert any(p.startswith("guidelines/is10500/") for p in paths)  # §8.5 IS 10500:2012
     assert any(p.startswith("guidelines/who/") for p in paths)  # WHO summaries
     assert any(p.startswith("guidelines/cpcb/") for p in paths)  # CPCB criteria
-    assert any(p.startswith("datasets/potability/") for p in paths)  # CLAUDE.md §8 Kaggle
+    assert any(p.startswith("datasets/potability/") for p in paths)  # project rules §8 Kaggle
     for item in items:
         assert item.url.startswith("https://") and len(item.sha256) == 64
         assert item.licence and item.publisher and item.retrieved.startswith("2026-11-")
@@ -63,7 +63,7 @@ def test_copies_that_are_not_official_say_so():
 
 
 def test_datasets_are_labelled_prototyping_only():
-    """CLAUDE.md §8: public datasets are labelled "prototyping only"."""
+    """project rules §8: public datasets are labelled "prototyping only"."""
     for item in load_manifest(MANIFEST):
         if item.path.startswith("datasets/"):
             assert item.use == "prototyping only"

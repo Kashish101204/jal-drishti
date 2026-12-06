@@ -449,7 +449,7 @@ def main(argv: list[str] | None = None) -> int:
     db_path = Path(args.db) if args.db else store.sqlite_path_from_url(os.environ["DATABASE_URL"])
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    if "synthetic" in Path(db_path).parts:  # CLAUDE.md §8
+    if "synthetic" in Path(db_path).parts:  # project rules §8
         print("SYNTHETIC DEMO DATA (not a real measurement)\n")
     conn = store.connect(db_path)
     try:

@@ -1,6 +1,6 @@
 """LSTM forecasting pipeline (F14, blueprint §7.4). Written before the code.
 
-All data here is SYNTHETIC (a daily cycle plus noise), used only to test the pipeline (CLAUDE.md
+All data here is SYNTHETIC (a daily cycle plus noise), used only to test the pipeline (project rules
 §8): no accuracy is claimed from it, and nothing is written to docs/evaluation.md.
 """
 
@@ -343,7 +343,7 @@ def test_retraining_happens_only_when_due(trained, tmp_path):
     assert latest_meta(tmp_path, DEVICE, "tds")["model_version"] != version
 
 
-# --- command line: synthetic results never reach docs/evaluation.md (CLAUDE.md §8) ----------------
+# --- command line: synthetic results never reach docs/evaluation.md (project rules §8) ------------
 
 
 def test_command_line_never_writes_synthetic_results(tmp_path, monkeypatch, capsys):

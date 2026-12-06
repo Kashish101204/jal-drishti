@@ -1,6 +1,6 @@
 """G1 prompt input and the mandatory post-generation validator (F16, blueprint §8.2).
 
-Written before the code (CLAUDE.md §5). The validator is deterministic: it decides whether an LLM
+Written test-first (project rules §5). The validator is deterministic: it decides whether an LLM
 answer may be shown. Adversarial cases required by F16's "Done when": invented number, softened
 verdict, "safe" claim when the verdict is not ACCEPTABLE, missing not-assessed mention.
 """

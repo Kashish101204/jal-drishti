@@ -69,7 +69,7 @@ def test_connect_twice_is_safe(tmp_path: Path):
 
 
 def test_column_names_carry_units(conn):
-    """P-4: SQL columns follow CLAUDE.md §6 names, the same as the structured result."""
+    """P-4: SQL columns follow project rules §6 names, the same as the structured result."""
     assert _columns(conn, "readings_raw") == [
         "device_id",
         "ts",

@@ -1,7 +1,7 @@
 # Final checklist (blueprint §13.2)
 
 Status on 2026-11-14. "Done" means it was checked and the evidence is named. "Team" means it needs hardware, an
-account, people, or physical work that Claude Code cannot do, and it has not been reported as done.
+account, people, or physical work that the coding assistant cannot do, and it has not been reported as done.
 
 | §13.2 item | Status | Evidence, or what is left |
 |---|---|---|

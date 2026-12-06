@@ -5,7 +5,7 @@
 
 §7.6 allows synthetic events injected into REAL logs to test detectors, never for claimed
 accuracy on their own. `write_results` therefore refuses anything but real data
-(CLAUDE.md §8: docs/evaluation.md holds real results only).
+(Project rules §8: docs/evaluation.md holds real results only).
 """
 
 from __future__ import annotations
@@ -163,7 +163,7 @@ def evaluate_frame(
 
 
 def write_results(path: Path, results: dict[str, Any], *, source: str, description: str) -> None:
-    """Append a results table to docs/evaluation.md. Real data only (CLAUDE.md §8)."""
+    """Append a results table to docs/evaluation.md. Real data only (project rules §8)."""
     if source != "real":
         raise ValueError("only results on real logs may be written to docs/evaluation.md")
     today = datetime.now(IST).strftime("%Y-%m-%d")

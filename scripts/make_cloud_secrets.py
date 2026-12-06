@@ -8,7 +8,7 @@ FIREBASE_SERVICE_ACCOUNT_JSON (the cloud has no key file), and none of the lapto
 (DATABASE_URL, GOOGLE_APPLICATION_CREDENTIALS). Open that file, copy everything, paste it into the
 app's Settings -> Secrets, save, reboot.
 
-It prints only the NAMES it wrote and what is missing, never a value (CLAUDE.md §7). The file is
+It prints only the NAMES it wrote and what is missing, never a value (project rules §7). The file is
 also read by Streamlit when the cloud app runs locally.
 """
 

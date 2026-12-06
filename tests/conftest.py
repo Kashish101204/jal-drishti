@@ -4,7 +4,7 @@ Firebase Realtime Database emulator (F02)
 -----------------------------------------
 Tests that need Firebase use the local emulator with the demo project "demo-jal-drishti".
 Firebase never sends "demo-" projects to real servers, so these tests need no keys and touch
-no real data (CLAUDE.md §5.1: tests run offline, without secrets).
+no real data (project rules §5.1: tests run offline, without secrets).
 
 * If an emulator is already listening on 127.0.0.1:9000, it is reused (for example under
   `firebase emulators:exec`, as in CI).

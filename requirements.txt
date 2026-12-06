@@ -1,4 +1,4 @@
-# Backend runtime dependencies (blueprint §2.1, CLAUDE.md §6). Python 3.11.
+# Backend runtime dependencies (blueprint §2.1, project rules §6). Python 3.11.
 # Only the core backend stack is listed now. Libraries for later features
 # (Firebase Admin SDK, scikit-learn, ruptures, statsmodels, python-telegram-bot,
 # Streamlit, Plotly, ReportLab, sentence-transformers, ChromaDB, LLM SDKs) are
@@ -52,7 +52,7 @@ cloudpickle==3.1.2
 reportlab[shaping]==5.0.1
 uharfbuzz==0.56.3
 charset-normalizer==3.5.2
-# F14 forecasting (blueprint §2.1 / §7.4). CLAUDE.md §6: "TensorFlow/Keras or PyTorch (pick one
+# F14 forecasting (blueprint §2.1 / §7.4). Project rules §6: "TensorFlow/Keras or PyTorch (pick one
 # when you reach F14 and log it)": PyTorch, CPU build (decisions.md D-113). The CPU build comes
 # from PyTorch's own package index; the plain PyPI wheel for Linux pulls in gigabytes of CUDA
 # libraries. statsmodels for the Holt-Winters baseline (§7.4).

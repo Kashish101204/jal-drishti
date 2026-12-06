@@ -1,6 +1,6 @@
 """Tests for the ingestion worker logic (F02, blueprint §4.4), using an in-memory fake source.
 
-All records here are synthetic (CLAUDE.md §8). The emulator-based end-to-end test is in
+All records here are synthetic (project rules §8). The emulator-based end-to-end test is in
 tests/test_ingest_emulator.py.
 """
 

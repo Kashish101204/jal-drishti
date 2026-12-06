@@ -1,6 +1,6 @@
 """Alert delivery: recipients, test mode, quiet mode, channels, messages, alerts_log (F10, §9).
 
-A fake channel replaces Telegram (CLAUDE.md §5.1). The real TelegramChannel is tested with a fake
+Telegram is faked (project rules §5.1). The real TelegramChannel is tested with a fake
 bot that raises the library's own errors (429 RetryAfter, 403 Forbidden).
 """
 

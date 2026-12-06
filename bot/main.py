@@ -48,7 +48,7 @@ from bot import commands as cmd
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 # Written by scripts.make_demo_data (SYNTHETIC). Lets the team try every command before the node
-# has logged real data; replies and alerts then carry the synthetic banner (CLAUDE.md §8).
+# has logged real data; replies and alerts then carry the synthetic banner (project rules §8).
 DEMO_PATH = REPO_ROOT / "data" / "synthetic" / "demo.sqlite"
 # §9.2 resident commands, then the admin commands.
 COMMANDS = (
